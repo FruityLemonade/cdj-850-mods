@@ -1,27 +1,38 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * browse (CDJ-350 MAIN 1.14): played markers and TRACK sorting in the
+ * browse (CDJ-350 MAIN 1.14): played markers and BPM / key order of every
+ * USB track list (TRACK, playlists, an album's tracks, ...) in the
  * rekordbox USB browser (see ../patch.py and docs/cdj350.md, "Browse").
  *
  * The rekordbox DB client is the same library as the CDJ-850's, so the
  * played table and the sort hooks follow mods/browse/cdj850/payload/browse.c.
  * What differs on the CDJ-350: the played time counts in the 1 ms key tick
  * (no display-pass hook), the sort order is a UTILITY item (SORT DEFAULT /
- * BPM / KEY, saved; the CDJ-350's MENU key is DISPLAY), and the title order
- * of the results is undone in their heap comparator (finish_results is
- * called directly, not through a pool word).
+ * BPM / KEY, saved; the CDJ-350's MENU key is DISPLAY), and the sort hooks
+ * a span inside finish_results (called with bsr, not through a pool word).
  */
 #include "c350_ui.h"
 
 #define PLAYED_MS       20001u
 #define HISTORY_SIZE    1024u
 #define TITLE_WORDS     128
-#define DB_TITLE_COL    4u
+#define DB_ID_COL       0u
 #define DB_BPM_COL      8u
 #define DB_KEY_COL      0x14u
 #define DB_USB_DRIVE    3u
 #define DB_USB_TRACKS   0x0301u                 /* drive 3, rekordbox DB kind 1 */
 #define CACHE_TITLE_OFF 0x14u                   /* UTF-16 title after a cache entry's track id */
+#define DB_REQUEST_SPARE_ARG 7u                 /* menu cache key word, zero in USB browse requests */
+#define DB_ITEM_TRACK   0x04u
+
+/* finish_results' results object and its 0x14-byte rows (as the CDJ-850's) */
+#define RESULTS_COUNT(r)     C350_U16((r) + 2)
+#define RESULTS_SELECTION(r) C350_U32((r) + 0xC)
+#define RESULTS_INDEX(r)     C350_U32((r) + 0x2C)  /* u16 row numbers in display order */
+#define RESULTS_ROWS(r)      C350_U32((r) + 0x44)
+#define ROW_SIZE             0x14u
+#define ROW_ID(row)          C350_U32(row)          /* content ID of a track row */
+#define ROW_TYPE(row)        C350_U8((row) + 0x0C)  /* item type, 4 = track */
 
 #define TICK_MS         C350_U32(0x0CD2DCC0)    /* +1 per 1 ms tick */
 #define VIEW_SHOWN      C350_U8(0x0CD48534)     /* 1: the track view shows 0x0CD48546 */
@@ -34,8 +45,11 @@
 #define STOCK_UNMOUNT       C350_FN(0x0C04CA9C, int, (u32, u32))
 #define STOCK_MENU_CACHE    C350_FN(0x0C0B083C, int, (u32, u32, u32, volatile u32 *))
 #define STOCK_TRACK_QUERY   C350_FN(0x0C073C68, u32, (u32, u32, u32, u32, u32, u32))
-#define STOCK_SORT_CURSOR   C350_FN(0x0C1073C4, int, (u32, u32, const u32 *, const u8 *))
-#define STOCK_RESULT_CMP    C350_FN(0x0C0AF72E, int, (u32, u32, u32))
+#define STOCK_CURSOR_NEXT   C350_FN(0x0C107712, u32, (u32, u32 *))
+#define STOCK_ROW_COLUMN    C350_FN(0x0C107786, u32 *, (u32, u32, u8 *))
+#define STOCK_CURSOR_CLOSE  C350_FN(0x0C10753C, int, (u32))
+#define STOCK_MALLOC        C350_FN(0x0C07F49C, void *, (u32))   /* edbmalloc */
+#define STOCK_FREE          C350_FN(0x0C07F508, void, (void *))  /* edbfree, NULL ok */
 
 volatile u32 browse_on = 1;
 
@@ -53,7 +67,7 @@ static volatile u32 history_generation;
 static u32 previous_id;
 
 volatile u32 browse_marked;             /* evidence: titles prefixed */
-volatile u32 browse_sorted;             /* evidence: sorted TRACK lists */
+volatile u32 browse_sorted;             /* evidence: sorted USB track lists */
 
 /* Pool 0x0C053D94 (read at 0x0C053CAC): the successful export.pdb open
  * loads the sort menu; a new USB export clears the played table. */
@@ -171,14 +185,11 @@ int browse_add_item(u32 reply, u32 type, u32 attr, u32 title)
     return STOCK_ADD_ITEM(reply, type, attr, (u32)marked_title);
 }
 
-/* ---- TRACK sort ---- */
+/* ---- track list sort ---- */
 
 enum sort_mode { SORT_DEFAULT, SORT_BPM, SORT_KEY };
 
-static u8 active_sort;      /* database task: the order of the open track list */
-static u8 request_sort;     /* database task, latched in the menu cache call */
-static u8 query_sort;       /* database task, valid inside browse_track_query */
-static u8 preserve_cursor;  /* database task: the results keep the cursor order */
+static u8 request_sort;     /* database task: the order of the request being served */
 
 static u32 selected_sort(void)
 {
@@ -187,70 +198,168 @@ static u32 selected_sort(void)
     return s <= SORT_KEY ? s : SORT_DEFAULT;
 }
 
-/* Pool 0x0C04F478 (read at 0x0C04F434): the menu cache. The chosen order
- * goes into the TRACK request's cache key, so a list reopened in another
- * order is built again. */
+static int usb_request(u32 selection)
+{
+    return browse_on && export_mounted && (selection & 0xFFFFu) == DB_USB_TRACKS;
+}
+
+/* Pool 0x0C04F478 (read at 0x0C04F434): every database request passes the
+ * menu cache, which compares the request, the selection's media byte and
+ * argument words 1..7 (0x0C0AF370). Word 7 is zero in every USB browse
+ * request, so it carries the order: a list cached in one order is never
+ * reused in another. Playlists (0x1105) skip the cache and are rebuilt.
+ * An open list keeps its order: scrolling reads the built results and sends
+ * no request, so a SORT change shows when a list is next opened. */
 int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *arguments)
 {
-    int r;
-
     request_sort = SORT_DEFAULT;
-    preserve_cursor = 0;
-    if (browse_on && request == 0x1004 && (selection & 0xFFFFu) == DB_USB_TRACKS && export_mounted) {
-        if ((selection >> 16 & 0xFFu) == 1)
-            active_sort = (u8)selected_sort();
-        request_sort = active_sort;
-        arguments[1] = request_sort;
+    if (usb_request(selection)) {
+        request_sort = (u8)selected_sort();
+        arguments[DB_REQUEST_SPARE_ARG] = request_sort;
     }
-    r = STOCK_MENU_CACHE(cache, selection, request, arguments);
-    preserve_cursor = 0;
-    return r;
+    return STOCK_MENU_CACHE(cache, selection, request, arguments);
 }
 
-/* Pool 0x0C06CB34 (read at 0x0C06C8F8 and 0x0C06C96C): the track query.
- * Bit 7 of the flags asks for a materialized cursor the engine can sort. */
-u32 browse_track_query(u32 flags, u32 kind, u32 filter1, u32 filter2, u32 filter3, u32 selection)
-{
-    u32 cursor;
+struct id_row {
+    u32 id;
+    u32 row;
+};
 
-    if (kind != 4 || (selection & 0xFFFFu) != DB_USB_TRACKS || !export_mounted)
-        return STOCK_TRACK_QUERY(flags, kind, filter1, filter2, filter3, selection);
-    query_sort = request_sort;
-    cursor = STOCK_TRACK_QUERY(flags | (query_sort ? 0x80u : 0u), kind, filter1, filter2, filter3, selection);
-    if (!cursor && query_sort) {
-        request_sort = SORT_DEFAULT;
-        query_sort = SORT_DEFAULT;
-        cursor = STOCK_TRACK_QUERY(flags, kind, filter1, filter2, filter3, selection);
+static void sort_id_rows(struct id_row *v, u32 n)
+{
+    u32 gap, i, j;
+
+    for (gap = n / 2; gap; gap /= 2)
+        for (i = gap; i < n; i++) {
+            struct id_row t = v[i];
+
+            for (j = i; j >= gap && t.id < v[j - gap].id; j -= gap)
+                v[j] = v[j - gap];
+            v[j] = t;
+        }
+}
+
+static const struct id_row *find_id(const struct id_row *v, u32 n, u32 id)
+{
+    u32 lo = 0, hi = n;
+
+    while (lo < hi) {
+        u32 mid = (lo + hi) / 2;
+
+        if (v[mid].id < id)
+            lo = mid + 1;
+        else
+            hi = mid;
     }
-    preserve_cursor = cursor && request_sort;
-    if (preserve_cursor)
-        browse_sorted++;
-    query_sort = SORT_DEFAULT;
-    return cursor;
+    return lo < n && v[lo].id == id ? &v[lo] : 0;
 }
 
-/* Pool 0x0C07411C (read at 0x0C073F5A, 0x0C073FF6, 0x0C07406E): sorts the
- * cursor; during the TRACK query by BPM or key, then title. */
-int browse_sort_fields(u32 cursor, u32 count, const u32 *columns, const u8 *ascending)
+static u32 column_u32(u32 row, u32 column)
 {
-    static const u32 bpm_columns[] = { DB_BPM_COL, DB_TITLE_COL };
-    static const u32 key_columns[] = { DB_KEY_COL, DB_TITLE_COL };
+    u8 converted = 0;
+    u32 *value = STOCK_ROW_COLUMN(row, column, &converted);
+    u32 v = value ? *value : 0;
 
-    if (query_sort == SORT_BPM)
-        columns = bpm_columns;
-    else if (query_sort == SORT_KEY)
-        columns = key_columns;
-    return STOCK_SORT_CURSOR(cursor, count, columns, ascending);
+    if (converted)
+        STOCK_FREE(value);
+    return v;
 }
 
-/* Pool 0x0C0AFAB4 (read at 0x0C0AFA90 in finish_results 0x0C0AFA30): the
- * heap comparator that orders the TRACK results by title. A sorted TRACK
- * list keeps the cursor's order: row index order. */
-int browse_result_compare(u32 results, u32 a, u32 b)
+/* One pass over djdbContent: the sort value of every result row, by the
+ * row's content ID. Rows whose ID the table lacks keep 0xFFFFFFFF (last). */
+static int content_values(u32 selection, const struct id_row *ids, u32 count, u32 *values)
 {
-    if (!preserve_cursor)
-        return STOCK_RESULT_CMP(results, a, b);
-    return (int)(a & 0xFFFFu) - (int)(b & 0xFFFFu);
+    u32 column = request_sort == SORT_BPM ? DB_BPM_COL : DB_KEY_COL;
+    u32 cursor, row, error = 0, i;
+
+    for (i = 0; i < count; i++)
+        values[i] = 0xFFFFFFFFu;
+    cursor = STOCK_TRACK_QUERY(0, 4, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, selection);
+    if (!cursor)
+        return 0;
+    while ((row = STOCK_CURSOR_NEXT(cursor, &error)) != 0) {
+        const struct id_row *hit = find_id(ids, count, column_u32(row, DB_ID_COL));
+
+        if (hit) {
+            u32 v = column_u32(row, column);
+            const struct id_row *first = hit;
+
+            /* a playlist may hold the same track twice */
+            while (first > ids && first[-1].id == hit->id)
+                first--;
+            for (; first < ids + count && first->id == hit->id; first++)
+                values[first->row] = v;
+        }
+    }
+    STOCK_CURSOR_CLOSE(cursor);
+    return 1;
+}
+
+/* Reorder the index by value, keeping the stock order (title, playlist
+ * position, ...) among equal values. */
+static void order_index(volatile u16 *index, u32 count, const u32 *values, struct id_row *work)
+{
+    u32 gap, i, j;
+
+    for (i = 0; i < count; i++) {
+        work[i].id = values[index[i]];
+        work[i].row = (i << 16) | index[i];
+    }
+    for (gap = count / 2; gap; gap /= 2)
+        for (i = gap; i < count; i++) {
+            struct id_row t = work[i];
+
+            for (j = i; j >= gap && (t.id < work[j - gap].id ||
+                 (t.id == work[j - gap].id && t.row < work[j - gap].row)); j -= gap)
+                work[j] = work[j - gap];
+            work[j] = t;
+        }
+    for (i = 0; i < count; i++)
+        index[i] = (u16)work[i].row;
+}
+
+static void sort_results(u32 results)
+{
+    volatile u16 *index = (volatile u16 *)RESULTS_INDEX(results);
+    u32 rows = RESULTS_ROWS(results);
+    u32 count = RESULTS_COUNT(results);
+    struct id_row *ids;
+    u32 *values;
+    u32 i;
+
+    if (!index || !rows || count < 2)
+        return;
+    for (i = 0; i < count; i++)
+        if (ROW_TYPE(rows + i * ROW_SIZE) != DB_ITEM_TRACK)
+            return;     /* not a track list (artists, playlists, keys, ...) */
+    ids = STOCK_MALLOC(count * sizeof *ids);
+    values = STOCK_MALLOC(count * sizeof *values);
+    if (ids && values) {
+        for (i = 0; i < count; i++) {
+            ids[i].id = ROW_ID(rows + i * ROW_SIZE);
+            ids[i].row = i;
+        }
+        sort_id_rows(ids, count);
+        if (content_values(RESULTS_SELECTION(results), ids, count, values)) {
+            order_index(index, count, values, ids);
+            browse_sorted++;
+        }
+    }
+    STOCK_FREE(ids);
+    STOCK_FREE(values);
+}
+
+/* Hook on finish_results (0x0C0AFA30, called with bsr) at 0x0C0AFB5A, the
+ * success path after the index (+0x2C) is built in the list's own order and
+ * before the rows are numbered from it. results_hook.s passes the results
+ * (r12 there) as the third argument. Track lists are reordered by BPM or
+ * key: TRACK, playlists, an artist's or album's tracks, a key's tracks, ... */
+void browse_sort_results(u32 *regs, u32 *sp, u32 results)
+{
+    (void)regs;
+    (void)sp;
+    if (results && request_sort != SORT_DEFAULT && usb_request(RESULTS_SELECTION(results)))
+        sort_results(results);
 }
 
 /* UTILITY: SORT DEFAULT / BPM / KEY (c350_ui.c owns the list). */

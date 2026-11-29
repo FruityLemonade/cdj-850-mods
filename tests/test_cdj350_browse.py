@@ -5,12 +5,13 @@
   are shared), the browse pool words are outside the boot-critical closure, and the image passes
   the validator;
 * the payload on the SH-2A interpreter: the 1 ms tick counts the loaded track's play time only
-  while it plays, a title played more than 20 s gets a '*' in the reply, the TRACK request's
-  cache key carries the chosen order, the cursor sort takes BPM or key columns only inside the
-  TRACK query, the results comparator keeps row order only for a sorted list, and UTILITY SORT
-  cycles DEFAULT, BPM, KEY in the mod flags.
-Live (QEMU, by hand, docs/cdj350.md): UTILITY SORT BPM lists "BBB 128", "AAA 200", "CCC 400";
-after 20 s of play the list shows "*BBB 128".
+  while it plays, a title played more than 20 s gets a '*' in the reply, every USB request's
+  cache key carries the order chosen now (word 7), the finish_results hook (r12 = results)
+  reorders a track list's index by BPM or key keeping the stock order among equal values and
+  leaves other lists and the DEFAULT order alone, and UTILITY SORT cycles DEFAULT, BPM, KEY in
+  the mod flags.
+Live (QEMU, by hand, docs/cdj350.md): UTILITY SORT BPM lists TRACK and a playlist by BPM, a SORT
+change applies inside an open list; after 20 s of play the list shows "*BBB 128".
 """
 import struct
 import sys
@@ -29,15 +30,18 @@ from test_cdj850_hot_cues import _stub  # noqa: E402
 
 MAIN = ROOT / "extract" / "cdj350" / "c350_main_unpacked.bin"
 BASE = 0x0C000000
-BROWSE = ["browse_played", "browse_rows", "browse_mount", "browse_unmount", "browse_sort",
-          "browse_sort_cache", "browse_sort_fields", "browse_sort_order", "browse_utility_scroll",
+BROWSE = ["browse_played", "browse_rows", "browse_mount", "browse_unmount",
+          "browse_sort_cache", "browse_sort_results", "browse_utility_scroll",
           "browse_utility_select", "browse_utility_draw"]
 OTHERS = ["quant_loops", "quant_loops_utility_scroll", "quant_loops_utility_select", "quant_loops_utility_draw",
           "info_order_page0", "info_order_page1", "info_order_scroll", "info_order_meta"]
-POOLS = [0x0C0AE44C, 0x0C02CE98, 0x0C053D94, 0x0C0542E4, 0x0C06CB34, 0x0C04F478, 0x0C07411C, 0x0C0AFAB4]
+POOLS = [0x0C0AE44C, 0x0C02CE98, 0x0C053D94, 0x0C0542E4, 0x0C04F478]
+HOOK_SPAN = (0x0C0AFB5A, 0x0C0AFB66)                     # browse_sort_results, in finish_results
 SETTINGS = 0x0C9BE004
 LOG = 0x0DDFE000
 REC, CACHE, ARGS = 0x0F100000, 0x0F101000, 0x0F102000
+RESULTS, ROWS, INDEX, DBROWS, HEAP = 0x0F103000, 0x0F103100, 0x0F103300, 0x0F103400, 0x0F104000
+NEXT_PTR = 0x0F103F00
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj350/c350_main_unpacked.bin is not present")
@@ -50,6 +54,7 @@ def test_pool_words_outside_the_boot_closure():
     bc = bootcrit.closure(img, BASE, byteorder=">")
     for pool in POOLS:
         assert not bc.hit(pool - BASE, pool - BASE + 4), hex(pool)
+    assert not bc.hit(HOOK_SPAN[0] - BASE, HOOK_SPAN[1] - BASE)
 
 
 @needs_main
@@ -112,7 +117,8 @@ def _mem(p):
     m = Memory()
     m.add(0x0DE00020, p.blob)
     m.add(0x0DDFD000, bytes(0x3000))
-    m.add(0x0F100000, bytes(0x4000))
+    m.add(0x0F100000, bytes(0x8000))
+    m.put32(HEAP, HEAP + 0x10)
     m.add(SETTINGS, b"\xC3\x02\x10" + bytes(0x15))
     m.add(0x0CD48500, bytes(0x80))                        # view track, VIEW_SHOWN
     m.add(0x0C9B8160, bytes(0x10))
@@ -124,9 +130,37 @@ def _mem(p):
     _stub(m, 0x0C06CC04, _log(2))                         # load sort menu
     _stub(m, 0x0C04CA9C, _log(3))                         # unmount
     _stub(m, 0x0C0B083C, _log(4))                         # menu cache
-    _stub(m, 0x0C073C68, _log(5, 0x1234))                 # track query
-    _stub(m, 0x0C1073C4, _log(6))                         # cursor sort
-    _stub(m, 0x0C0AF72E, _log(7, 99))                     # title comparator
+    _stub(m, 0x0C073C68, _log(5, 0x1234))                 # content query
+    _stub(m, 0x0C107712, """
+        mov.l   1f,r1
+        mov.l   @r1,r2
+        mov.l   @r2+,r0
+        rts
+        mov.l   r2,@r1
+        .align 2
+1:      .long   %#x
+""" % NEXT_PTR)                                           # cursor next: the next row of a 0-ended list
+    _stub(m, 0x0C107786, """
+        mov     r5,r0
+        shll2   r0
+        rts
+        add     r4,r0
+""")                                                      # row column: the word at row + 4 * column
+    _stub(m, 0x0C10753C, _log(6))                         # cursor close
+    _stub(m, 0x0C07F49C, """
+        mov.l   1f,r1
+        mov.l   @r1,r0
+        mov     r0,r2
+        add     r4,r2
+        add     #3,r2
+        mov     #-4,r3
+        and     r3,r2
+        rts
+        mov.l   r2,@r1
+        .align 2
+1:      .long   %#x
+""" % HEAP)                                               # edbmalloc: a bump allocator
+    _stub(m, 0x0C07F508, _log(7))                         # edbfree
     _stub(m, 0x0C06BD38, _log(8, REC))                    # record_of_track
     _stub(m, 0x0C084DE4, _log(9, 1))                      # settings_save
     _stub(m, 0x0C06777A, _log(10))                        # display_request
@@ -214,35 +248,105 @@ def test_paused_or_unmounted_does_not_count(p):
     assert _call(p, m, "browse_played", 42) == 0
 
 
-def test_sort_setting_and_track_chain(p):
+def _hook(p, m, results):
+    cpu = Sh2a(m)
+    cpu.r[15] = 0x0DDFFF00
+    cpu.r[4], cpu.r[5], cpu.r[12] = 0x0DDFFE00, 0x0DDFFF00, results
+    cpu.run(_sym(p, "browse_results_hook"), Sh2a.RET)
+
+
+# (content ID, BPM x100, key ID), in the list's own (title / playlist) order
+TRACKS = [(11, 20000, 5), (12, 12800, 9), (13, 40000, 1), (14, 12800, 2)]
+
+
+def _results(m, tracks, selection=0x00010301, kind=0x04):
+    m.write(RESULTS, bytes(0x50))
+    m.write(RESULTS + 2, struct.pack(">H", len(tracks)))
+    m.put32(RESULTS + 0xC, selection)
+    m.put32(RESULTS + 0x2C, INDEX)
+    m.put32(RESULTS + 0x44, ROWS)
+    for i, (rid, _, _) in enumerate(tracks):
+        row = ROWS + 0x14 * i
+        m.write(row, bytes(0x14))
+        m.put32(row, rid)
+        m.write(row + 0x0C, bytes([kind]))
+        m.write(INDEX + 2 * i, struct.pack(">H", i))
+    # djdbContent in its own order (ID order here, reversed), plus an unrelated track
+    db = list(reversed(tracks)) + [(99, 100, 3)]
+    for i, (rid, bpm, key) in enumerate(db):
+        rec = DBROWS + 0x80 * i
+        m.put32(rec, rid)
+        m.put32(rec + 4 * 8, bpm)
+        m.put32(rec + 4 * 0x14, key)
+        m.put32(DBROWS + 0x800 + 4 * i, rec)
+    m.put32(DBROWS + 0x800 + 4 * len(db), 0)
+    m.put32(NEXT_PTR, DBROWS + 0x800)
+
+
+def _order(m, n):
+    return [struct.unpack(">H", bytes(m.read(INDEX + 2 * i, 2)))[0] for i in range(n)]
+
+
+def _request(p, m, sort, selection=0x00010301, request=0x1105):
+    m.write(SETTINGS + 0x17, bytes([0x50 | sort << 2]))
+    m.write(ARGS, bytes(32))
+    _call(p, m, "browse_track_cache", 0x10, selection, request, ARGS)
+    return m.u32(ARGS + 28)
+
+
+def test_sort_setting_cycles(p):
     m = _mem(p)
-    assert _call(p, m, "browse_mount_export", 3) is not None
+    _call(p, m, "browse_mount_export", 3)
     for want in (0x54, 0x58, 0x00):                        # SORT: BPM, KEY, DEFAULT
         _call(p, m, "c350_ui_utility_select", 3, 5)        # SORT is item 5 in a browse-only build
         assert m.read(SETTINGS + 0x17, 1) == bytes([want])
-    _call(p, m, "c350_ui_utility_select", 3, 5)            # -> BPM
-    m.write(ARGS, bytes(16))
-    _call(p, m, "browse_track_cache", 0x10, 0x00010301, 0x1004, ARGS)
-    assert m.u32(ARGS + 4) == 1 and _calls(m, 4) == 1      # the order in the cache key
-    # inside the cache call: the query asks for a sortable cursor and the sort takes BPM
-    _call(p, m, "browse_track_query", 0x01, 4, 0, 0, stack=(0, 0x00010301))
-    assert _arg(m, 5, 0) == 0x81
-    cols = 0x0F103000
-    m.put32(cols, 4)
-    _call(p, m, "browse_sort_fields", 0x1234, 1, cols, 0)
-    assert _arg(m, 6, 2) == cols                           # outside the TRACK query: stock columns
-    assert _call(p, m, "browse_result_compare", 0x1000, 7, 3) == 4    # keeps row order
-    assert _calls(m, 7) == 0
 
 
-def test_default_order_is_stock(p):
+def test_cache_key_carries_the_current_order(p):
     m = _mem(p)
     _call(p, m, "browse_mount_export", 3)
-    m.write(ARGS, bytes(16))
-    _call(p, m, "browse_track_cache", 0x10, 0x00010301, 0x1004, ARGS)
-    assert m.u32(ARGS + 4) == 0
-    _call(p, m, "browse_track_query", 0x01, 4, 0, 0, stack=(0, 0x00010301))
-    assert _arg(m, 5, 0) == 0x01
-    assert _call(p, m, "browse_result_compare", 0x1000, 7, 3) == 99 and _calls(m, 7) == 1
-    _call(p, m, "browse_track_query", 0x01, 2, 0, 0, stack=(0, 0x00010301))   # not TRACK
-    assert _arg(m, 5, 0) == 0x01
+    assert _request(p, m, 1, request=0x1004) == 1 and _calls(m, 4) == 1
+    # a later page of the open list (selection byte 2 != 1) takes a changed SORT at once
+    assert _request(p, m, 2, selection=0x00020301, request=0x1004) == 2
+    assert _request(p, m, 1, request=0x1202) == 1          # an album's tracks
+    assert _request(p, m, 0) == 0
+    assert _request(p, m, 1, selection=0x00010201) == 0    # not the USB library
+
+
+@pytest.mark.parametrize("sort,want", [(1, [1, 3, 0, 2]), (2, [2, 3, 0, 1])])
+def test_track_list_sorted_by_bpm_or_key(p, sort, want):
+    m = _mem(p)
+    _call(p, m, "browse_mount_export", 3)
+    _request(p, m, sort)
+    _results(m, TRACKS)
+    _hook(p, m, RESULTS)
+    # BPM: 128 (12), 128 (14, after 12: list order), 200, 400; key: 1, 2, 5, 9
+    assert _order(m, 4) == want
+    assert _arg(m, 5, 0) == 0 and _arg(m, 5, 1) == 4       # one kind-4 content cursor
+    assert _calls(m, 6) == 1                               # closed
+    assert _calls(m, 7) == 2                               # both buffers freed
+
+
+def test_playlist_with_a_track_twice(p):
+    m = _mem(p)
+    _call(p, m, "browse_mount_export", 3)
+    _request(p, m, 1)
+    _results(m, [(13, 40000, 1), (12, 12800, 9), (13, 40000, 1)])
+    _hook(p, m, RESULTS)
+    assert _order(m, 3) == [1, 0, 2]
+
+
+def test_default_and_other_lists_keep_stock_order(p):
+    m = _mem(p)
+    _call(p, m, "browse_mount_export", 3)
+    _request(p, m, 0)
+    _results(m, TRACKS)
+    _hook(p, m, RESULTS)
+    assert _order(m, 4) == [0, 1, 2, 3] and _calls(m, 5) == 0
+    _request(p, m, 1)
+    _results(m, TRACKS, kind=0x08)                          # playlists, not tracks
+    _hook(p, m, RESULTS)
+    assert _order(m, 4) == [0, 1, 2, 3] and _calls(m, 5) == 0
+    _results(m, TRACKS, selection=0x00010201)               # another medium
+    _hook(p, m, RESULTS)
+    assert _order(m, 4) == [0, 1, 2, 3] and _calls(m, 5) == 0
