@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Played markers and TRACK sorting for the CDJ-350 USB browser on MAIN 1.14.
+"""Played markers and BPM / key order of every USB track list (TRACK,
+playlists, an album's tracks, ...) for the CDJ-350 USB browser on MAIN 1.14.
 
-Code is C in payload/browse.c plus the shared payload/common/c350_ui.c (the
-SORT item in UTILITY); every patch is a pool-word redirect. docs/cdj350.md,
-"Browse".
+Code is C in payload/browse.c (and payload/results_hook.s) plus the shared
+payload/common/c350_ui.c (the SORT item in UTILITY); every patch but
+browse_sort_results is a pool-word redirect. docs/cdj350.md, "Browse".
 
 * browse_played: pool 0x0C0AE44C (keys_tick_1ms 0x0C0C6EBC, read at 0x0C0AE422
   in the 1 ms tick): counts the loaded USB track's play time.
@@ -12,14 +13,15 @@ SORT item in UTILITY); every patch is a pool-word redirect. docs/cdj350.md,
 * browse_mount / browse_unmount: pools 0x0C053D94 (load sort menu 0x0C06CC04
   after export.pdb opens) and 0x0C0542E4 (DB unmount 0x0C04CA9C): reset and
   drop the played table.
-* browse_sort: pool 0x0C06CB34 (the track query 0x0C073C68), browse_sort_cache:
-  0x0C04F478 (menu cache 0x0C0B083C), browse_sort_fields: 0x0C07411C (cursor
-  sort 0x0C1073C4), browse_sort_order: 0x0C0AFAB4 (the results' title
-  comparator 0x0C0AF72E in finish_results): TRACK in BPM or key order.
+* browse_sort_cache: pool 0x0C04F478 (menu cache 0x0C0B083C): the order goes
+  into argument word 7 of every USB request's cache key.
+* browse_sort_results: a hook at 0x0C0AFB5A in finish_results 0x0C0AFA30:
+  a USB list whose rows are all tracks gets its index reordered by the rows'
+  BPM or key ID from one pass over a content cursor.
 * browse_utility_scroll / _select / _draw: the shared UTILITY list (as
   quant_loops'), item SORT DEFAULT / BPM / KEY, saved in the mod flags.
 """
-from sigpatch import Anchor, PoolRedirect
+from sigpatch import Anchor, Mod, PoolRedirect
 
 PAYLOAD_COMMON = ('c350_ui',)
 
@@ -43,18 +45,20 @@ MODS = {
     'browse_unmount': _redirect(
         'Drop played markers when the USB database closes',
         [0x65C3, 0x64D3, 0xD692, 0x460B, 0x6583], 2, 0x0C04CA9C, 'browse_unmount_export'),
-    'browse_sort': _redirect(
-        'Request a sortable cursor for the USB TRACK list',
-        [0xE504, 0xE400, 0xD18E, 0x410B], 2, 0x0C073C68, 'browse_track_query'),
     'browse_sort_cache': _redirect(
-        'Cache USB TRACK query results by sort order',
+        'Key the USB menu cache by sort order',
         [0x55D5, 0x7714, 0xD210, 0x420B], 2, 0x0C0B083C, 'browse_track_cache'),
-    'browse_sort_fields': _redirect(
-        'Order the track cursor by BPM or key',
-        [0x80FC, 0x66F3, 0xDA49, 0x4A0B], 2, 0x0C1073C4, 'browse_sort_fields'),
-    'browse_sort_order': _redirect(
-        'Keep cursor order when finishing the sorted TRACK results',
-        [0xA09D, 0x0009, 0xD508, 0x66C3], 2, 0x0C0AF72E, 'browse_result_compare'),
+    # finish_results (0x0C0AFA30) is called with bsr: hook its success path
+    # after the index is built and before the rows are numbered from it.
+    # The span is the tick call and the elapsed-time store; r12 holds the
+    # results (results_hook.s passes it on).
+    'browse_sort_results': Mod(
+        what='Order USB track lists by BPM or key in finish_results',
+        target='main', fw_versions=('1.14',), args=[], literal=False,
+        hook=True, routine='payload:browse_results_hook',
+        sig=[0x88FE, 0x8937, 0xD25D, 0x424B, 0x56CE, 0x3068, 0x1C0E, 0x54CC, 0x2448],
+        start=2, end=8,
+    ),
     # The UTILITY words of quant_loops (mods/quant_loops/cdj350/patch.py), same routines.
     'browse_utility_scroll': _redirect(
         'Browse: UTILITY list continues after Ver (shared c350_ui items)',
