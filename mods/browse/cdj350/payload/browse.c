@@ -30,6 +30,9 @@
 #define RESULTS_SELECTION(r) C350_U32((r) + 0xC)
 #define RESULTS_INDEX(r)     C350_U32((r) + 0x2C)  /* u16 row numbers in display order */
 #define RESULTS_ROWS(r)      C350_U32((r) + 0x44)
+#define RESULTS_NUMBERED(r)  C350_U8((r) + 7)      /* finish_results numbers the rows (+0x0A) */
+#define RESULTS_MAGIC_OFF    0x48u
+#define RESULTS_MAGIC        0xAFD837B9u           /* checked by finish_results (0x0C0AFCEC) */
 #define ROW_SIZE             0x14u
 #define ROW_ID(row)          C350_U32(row)          /* content ID of a track row */
 #define ROW_TYPE(row)        C350_U8((row) + 0x0C)  /* item type, 4 = track */
@@ -45,6 +48,8 @@
 #define STOCK_UNMOUNT       C350_FN(0x0C04CA9C, int, (u32, u32))
 #define STOCK_MENU_CACHE    C350_FN(0x0C0B083C, int, (u32, u32, u32, volatile u32 *))
 #define STOCK_TRACK_QUERY   C350_FN(0x0C073C68, u32, (u32, u32, u32, u32, u32, u32))
+#define STOCK_BROWSE_REDRAW C350_FN(0x0C036902, void, (void))  /* display side: cmd 3 / 0, current level */
+#define BROWSE_UI_STATE     C350_U32(0x0C9998F0)                /* 4 idle, 2 waiting for a reply */
 #define STOCK_CURSOR_NEXT   C350_FN(0x0C107712, u32, (u32, u32 *))
 #define STOCK_ROW_COLUMN    C350_FN(0x0C107786, u32 *, (u32, u32, u8 *))
 #define STOCK_CURSOR_CLOSE  C350_FN(0x0C10753C, int, (u32))
@@ -68,6 +73,8 @@ static u32 previous_id;
 
 volatile u32 browse_marked;             /* evidence: titles prefixed */
 volatile u32 browse_sorted;             /* evidence: sorted USB track lists */
+volatile u32 browse_resorted;           /* evidence: open lists reordered by a SORT change */
+static u32 open_results;                /* the open track list (track list sort, below) */
 
 /* Pool 0x0C053D94 (read at 0x0C053CAC): the successful export.pdb open
  * loads the sort menu; a new USB export clears the played table. */
@@ -83,8 +90,10 @@ void browse_mount_export(u32 drive)
 /* Pool 0x0C0542E4 (read at 0x0C05409A): the DB closes a drive. */
 int browse_unmount_export(u32 db, u32 drive)
 {
-    if (drive == DB_USB_DRIVE)
+    if (drive == DB_USB_DRIVE) {
         export_mounted = 0;
+        open_results = 0;
+    }
     return STOCK_UNMOUNT(db, drive);
 }
 
@@ -190,6 +199,20 @@ int browse_add_item(u32 reply, u32 type, u32 attr, u32 title)
 enum sort_mode { SORT_DEFAULT, SORT_BPM, SORT_KEY };
 
 static u8 request_sort;     /* database task: the order of the request being served */
+static volatile u32 sort_generation;    /* +1 per SORT change: older cached lists never match */
+
+/* The open track list: the results finish_results last built for a USB
+ * track list, with its stock index (the list's own order) and each row's
+ * BPM and key, so a SORT change can reorder it in place without the
+ * database. Buffers from edbmalloc, in the database task. */
+static u32 open_results;
+static u32 open_rows;
+static u32 open_index;
+static u32 open_count;
+static u16 *open_stock;
+static u32 *open_bpm;       /* by row number */
+static u32 *open_key;
+static void *open_work;     /* count struct id_row for order_index */
 
 static u32 selected_sort(void)
 {
@@ -207,15 +230,15 @@ static int usb_request(u32 selection)
  * menu cache, which compares the request, the selection's media byte and
  * argument words 1..7 (0x0C0AF370). Word 7 is zero in every USB browse
  * request, so it carries the order: a list cached in one order is never
- * reused in another. Playlists (0x1105) skip the cache and are rebuilt.
- * An open list keeps its order: scrolling reads the built results and sends
- * no request, so a SORT change shows when a list is next opened. */
+ * reused in another, and with the SORT generation above it no list cached
+ * before a SORT change is reused after it. Playlists (0x1105) skip the cache
+ * and are rebuilt. */
 int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *arguments)
 {
     request_sort = SORT_DEFAULT;
     if (usb_request(selection)) {
         request_sort = (u8)selected_sort();
-        arguments[DB_REQUEST_SPARE_ARG] = request_sort;
+        arguments[DB_REQUEST_SPARE_ARG] = request_sort | sort_generation << 8;
     }
     return STOCK_MENU_CACHE(cache, selection, request, arguments);
 }
@@ -265,15 +288,15 @@ static u32 column_u32(u32 row, u32 column)
     return v;
 }
 
-/* One pass over djdbContent: the sort value of every result row, by the
- * row's content ID. Rows whose ID the table lacks keep 0xFFFFFFFF (last). */
-static int content_values(u32 selection, const struct id_row *ids, u32 count, u32 *values)
+/* One pass over djdbContent: the BPM and key of every result row, by the
+ * row's content ID (ids sorted by ID). Rows whose ID the table lacks keep
+ * 0xFFFFFFFF (last). */
+static int content_values(u32 selection, const struct id_row *ids, u32 count, u32 *bpm, u32 *key)
 {
-    u32 column = request_sort == SORT_BPM ? DB_BPM_COL : DB_KEY_COL;
     u32 cursor, row, error = 0, i;
 
     for (i = 0; i < count; i++)
-        values[i] = 0xFFFFFFFFu;
+        bpm[i] = key[i] = 0xFFFFFFFFu;
     cursor = STOCK_TRACK_QUERY(0, 4, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, selection);
     if (!cursor)
         return 0;
@@ -281,14 +304,16 @@ static int content_values(u32 selection, const struct id_row *ids, u32 count, u3
         const struct id_row *hit = find_id(ids, count, column_u32(row, DB_ID_COL));
 
         if (hit) {
-            u32 v = column_u32(row, column);
+            u32 b = column_u32(row, DB_BPM_COL), k = column_u32(row, DB_KEY_COL);
             const struct id_row *first = hit;
 
             /* a playlist may hold the same track twice */
             while (first > ids && first[-1].id == hit->id)
                 first--;
-            for (; first < ids + count && first->id == hit->id; first++)
-                values[first->row] = v;
+            for (; first < ids + count && first->id == hit->id; first++) {
+                bpm[first->row] = b;
+                key[first->row] = k;
+            }
         }
     }
     STOCK_CURSOR_CLOSE(cursor);
@@ -296,7 +321,8 @@ static int content_values(u32 selection, const struct id_row *ids, u32 count, u3
 }
 
 /* Reorder the index by value, keeping the stock order (title, playlist
- * position, ...) among equal values. */
+ * position, ...) among equal values. The index holds the stock order on
+ * entry. No database call, no allocation: also safe from the key task. */
 static void order_index(volatile u16 *index, u32 count, const u32 *values, struct id_row *work)
 {
     u32 gap, i, j;
@@ -318,35 +344,65 @@ static void order_index(volatile u16 *index, u32 count, const u32 *values, struc
         index[i] = (u16)work[i].row;
 }
 
-static void sort_results(u32 results)
+static int track_list(u32 results)
 {
-    volatile u16 *index = (volatile u16 *)RESULTS_INDEX(results);
+    u32 rows = RESULTS_ROWS(results);
+    u32 count = RESULTS_COUNT(results);
+    u32 i;
+
+    if (!RESULTS_INDEX(results) || !rows || !count)
+        return 0;
+    for (i = 0; i < count; i++)
+        if (ROW_TYPE(rows + i * ROW_SIZE) != DB_ITEM_TRACK)
+            return 0;   /* not a track list (artists, playlists, keys, ...) */
+    return 1;
+}
+
+static void forget_open(void)
+{
+    open_results = 0;
+    STOCK_FREE(open_stock);
+    STOCK_FREE(open_bpm);
+    STOCK_FREE(open_key);
+    STOCK_FREE(open_work);
+    open_stock = 0;
+    open_bpm = open_key = 0;
+    open_work = 0;
+}
+
+/* Keep the new list: its stock index and each row's BPM and key. */
+static int remember_open(u32 results)
+{
+    const volatile u16 *index = (const volatile u16 *)RESULTS_INDEX(results);
     u32 rows = RESULTS_ROWS(results);
     u32 count = RESULTS_COUNT(results);
     struct id_row *ids;
-    u32 *values;
     u32 i;
 
-    if (!index || !rows || count < 2)
-        return;
-    for (i = 0; i < count; i++)
-        if (ROW_TYPE(rows + i * ROW_SIZE) != DB_ITEM_TRACK)
-            return;     /* not a track list (artists, playlists, keys, ...) */
-    ids = STOCK_MALLOC(count * sizeof *ids);
-    values = STOCK_MALLOC(count * sizeof *values);
-    if (ids && values) {
-        for (i = 0; i < count; i++) {
-            ids[i].id = ROW_ID(rows + i * ROW_SIZE);
-            ids[i].row = i;
-        }
-        sort_id_rows(ids, count);
-        if (content_values(RESULTS_SELECTION(results), ids, count, values)) {
-            order_index(index, count, values, ids);
-            browse_sorted++;
-        }
+    forget_open();
+    open_stock = STOCK_MALLOC(count * sizeof *open_stock);
+    open_bpm = STOCK_MALLOC(count * sizeof *open_bpm);
+    open_key = STOCK_MALLOC(count * sizeof *open_key);
+    open_work = ids = STOCK_MALLOC(count * sizeof *ids);
+    if (!open_stock || !open_bpm || !open_key || !ids) {
+        forget_open();
+        return 0;
     }
-    STOCK_FREE(ids);
-    STOCK_FREE(values);
+    for (i = 0; i < count; i++) {
+        open_stock[i] = index[i];
+        ids[i].id = ROW_ID(rows + i * ROW_SIZE);
+        ids[i].row = i;
+    }
+    sort_id_rows(ids, count);
+    if (!content_values(RESULTS_SELECTION(results), ids, count, open_bpm, open_key)) {
+        forget_open();
+        return 0;
+    }
+    open_rows = rows;
+    open_index = (u32)index;
+    open_count = count;
+    open_results = results;
+    return 1;
 }
 
 /* Hook on finish_results (0x0C0AFA30, called with bsr) at 0x0C0AFB5A, the
@@ -358,8 +414,47 @@ void browse_sort_results(u32 *regs, u32 *sp, u32 results)
 {
     (void)regs;
     (void)sp;
-    if (results && request_sort != SORT_DEFAULT && usb_request(RESULTS_SELECTION(results)))
-        sort_results(results);
+    if (!results || !usb_request(RESULTS_SELECTION(results)) || !track_list(results) ||
+        !remember_open(results))
+        return;
+    if (request_sort != SORT_DEFAULT && open_count > 1) {
+        order_index((volatile u16 *)open_index, open_count,
+                    request_sort == SORT_BPM ? open_bpm : open_key, open_work);
+        browse_sorted++;
+    }
+}
+
+/* A SORT change reorders the open list where it is: the browser reads its
+ * rows from these results on every redraw (request 0x3000) and sends no new
+ * request while the list stays open. Only while the results still hold that
+ * list (magic, rows, index and count unchanged). Runs in the key task: it
+ * only rewrites the u16 index (each entry a valid row at every moment) and
+ * the row numbers. */
+static void resort_open(u32 order)
+{
+    u32 r = open_results;
+    volatile u16 *index;
+    u32 i;
+
+    sort_generation++;
+    if (!r || !export_mounted || C350_U32(r + RESULTS_MAGIC_OFF) != RESULTS_MAGIC ||
+        RESULTS_ROWS(r) != open_rows || RESULTS_INDEX(r) != open_index ||
+        RESULTS_COUNT(r) != open_count || !usb_request(RESULTS_SELECTION(r)))
+        return;
+    index = (volatile u16 *)open_index;
+    for (i = 0; i < open_count; i++)
+        index[i] = open_stock[i];
+    if (order != SORT_DEFAULT && open_count > 1)
+        order_index(index, open_count, order == SORT_BPM ? open_bpm : open_key, open_work);
+    if (RESULTS_NUMBERED(r))
+        for (i = 0; i < open_count; i++)
+            C350_U16(open_rows + index[i] * ROW_SIZE + 0x0A) = (u16)(i + 1);
+    browse_resorted++;
+    /* Have the browser fetch the visible rows again (it keeps its own copy
+     * of the window), as the stock refresh 0x0C036924 does: only when idle.
+     * Busy, the next request it sends reads the reordered results anyway. */
+    if (BROWSE_UI_STATE == 4)
+        STOCK_BROWSE_REDRAW();
 }
 
 /* UTILITY: SORT DEFAULT / BPM / KEY (c350_ui.c owns the list). */
@@ -374,7 +469,10 @@ static const char *br_sort_value(void)
 
 static void br_sort_select(void)
 {
-    c350_ui_set_field(C350_UI_FLAG_SORT_MASK, C350_UI_FLAG_SORT_SHIFT, (selected_sort() + 1u) % 3u);
+    u32 order = (selected_sort() + 1u) % 3u;
+
+    c350_ui_set_field(C350_UI_FLAG_SORT_MASK, C350_UI_FLAG_SORT_SHIFT, order);
+    resort_open(order);
 }
 
 static const c350_ui_utility_item br_sort_item = {

@@ -8,8 +8,9 @@
   while it plays, a title played more than 20 s gets a '*' in the reply, every USB request's
   cache key carries the order chosen now (word 7), the finish_results hook (r12 = results)
   reorders a track list's index by BPM or key keeping the stock order among equal values and
-  leaves other lists and the DEFAULT order alone, and UTILITY SORT cycles DEFAULT, BPM, KEY in
-  the mod flags.
+  leaves other lists and the DEFAULT order alone, UTILITY SORT cycles DEFAULT, BPM, KEY in the
+  mod flags and reorders the open list in place (no database call), and only while the results
+  still hold it.
 Live (QEMU, by hand, docs/cdj350.md): UTILITY SORT BPM lists TRACK and a playlist by BPM, a SORT
 change applies inside an open list; after 20 s of play the list shows "*BBB 128".
 """
@@ -161,6 +162,9 @@ def _mem(p):
 1:      .long   %#x
 """ % HEAP)                                               # edbmalloc: a bump allocator
     _stub(m, 0x0C07F508, _log(7))                         # edbfree
+    _stub(m, 0x0C036902, _log(11))                        # browser redraw (cmd 3 / 0)
+    m.add(0x0C9998F0, bytes(16))
+    m.put32(0x0C9998F0, 4)                                # browser idle
     _stub(m, 0x0C06BD38, _log(8, REC))                    # record_of_track
     _stub(m, 0x0C084DE4, _log(9, 1))                      # settings_save
     _stub(m, 0x0C06777A, _log(10))                        # display_request
@@ -265,6 +269,7 @@ def _results(m, tracks, selection=0x00010301, kind=0x04):
     m.put32(RESULTS + 0xC, selection)
     m.put32(RESULTS + 0x2C, INDEX)
     m.put32(RESULTS + 0x44, ROWS)
+    m.put32(RESULTS + 0x48, 0xAFD837B9)                    # finish_results' magic
     for i, (rid, _, _) in enumerate(tracks):
         row = ROWS + 0x14 * i
         m.write(row, bytes(0x14))
@@ -322,9 +327,8 @@ def test_track_list_sorted_by_bpm_or_key(p, sort, want):
     _hook(p, m, RESULTS)
     # BPM: 128 (12), 128 (14, after 12: list order), 200, 400; key: 1, 2, 5, 9
     assert _order(m, 4) == want
-    assert _arg(m, 5, 0) == 0 and _arg(m, 5, 1) == 4       # one kind-4 content cursor
+    assert _calls(m, 5) == 1 and _arg(m, 5, 0) == 0 and _arg(m, 5, 1) == 4   # one kind-4 content cursor
     assert _calls(m, 6) == 1                               # closed
-    assert _calls(m, 7) == 2                               # both buffers freed
 
 
 def test_playlist_with_a_track_twice(p):
@@ -342,7 +346,8 @@ def test_default_and_other_lists_keep_stock_order(p):
     _request(p, m, 0)
     _results(m, TRACKS)
     _hook(p, m, RESULTS)
-    assert _order(m, 4) == [0, 1, 2, 3] and _calls(m, 5) == 0
+    assert _order(m, 4) == [0, 1, 2, 3] and _calls(m, 5) == 1   # values kept for a later SORT change
+    m.put32(LOG + 0x40 * 5 + 28, 0)
     _request(p, m, 1)
     _results(m, TRACKS, kind=0x08)                          # playlists, not tracks
     _hook(p, m, RESULTS)
@@ -350,3 +355,48 @@ def test_default_and_other_lists_keep_stock_order(p):
     _results(m, TRACKS, selection=0x00010201)               # another medium
     _hook(p, m, RESULTS)
     assert _order(m, 4) == [0, 1, 2, 3] and _calls(m, 5) == 0
+
+
+def _positions(m, n):
+    return [struct.unpack(">H", bytes(m.read(ROWS + 0x14 * i + 0x0A, 2)))[0] for i in range(n)]
+
+
+def test_sort_change_reorders_the_open_list(p):
+    """UTILITY SORT inside an open list reorders it in place, from the values kept when it was
+    built: no database call, rows renumbered, and the cache key moves to a new generation."""
+    m = _mem(p)
+    _call(p, m, "browse_mount_export", 3)
+    assert _request(p, m, 0, request=0x1004) == 0
+    _results(m, TRACKS)
+    m.write(RESULTS + 7, b"\x01")                           # numbered rows
+    _hook(p, m, RESULTS)
+    assert _order(m, 4) == [0, 1, 2, 3] and _calls(m, 5) == 1
+    for want in ([1, 3, 0, 2], [2, 3, 0, 1], [0, 1, 2, 3]):    # SORT -> BPM, KEY, DEFAULT
+        _call(p, m, "c350_ui_utility_select", 3, 5)
+        assert _order(m, 4) == want
+        assert _positions(m, 4) == [want.index(r) + 1 for r in range(4)]
+    assert _calls(m, 5) == 1                               # no query from the key task
+    assert m.u32(_sym(p, "browse_resorted")) == 3 and _calls(m, 11) == 3   # redrawn each time
+    m.put32(0x0C9998F0, 2)                                 # browser waiting for a reply
+    _call(p, m, "c350_ui_utility_select", 3, 5)
+    assert _order(m, 4) == [1, 3, 0, 2] and _calls(m, 11) == 3             # reordered, no redraw
+    m.put32(0x0C9998F0, 4)
+    for _ in range(2):
+        _call(p, m, "c350_ui_utility_select", 3, 5)            # back to DEFAULT
+    assert _request(p, m, 1, request=0x1004) == 1 | 6 << 8  # lists cached before never match
+
+
+def test_sort_change_leaves_replaced_results_alone(p):
+    m = _mem(p)
+    _call(p, m, "browse_mount_export", 3)
+    _request(p, m, 0)
+    _results(m, TRACKS)
+    _hook(p, m, RESULTS)
+    m.put32(RESULTS + 0x44, ROWS + 0x100)                  # the results now hold another list
+    _call(p, m, "c350_ui_utility_select", 3, 5)
+    assert _order(m, 4) == [0, 1, 2, 3] and m.u32(_sym(p, "browse_resorted")) == 0
+    assert _calls(m, 11) == 0
+    m.put32(RESULTS + 0x44, ROWS)
+    _call(p, m, "browse_unmount_export", 0x55, 3)          # the export closed
+    _call(p, m, "c350_ui_utility_select", 3, 5)
+    assert _order(m, 4) == [0, 1, 2, 3] and m.u32(_sym(p, "browse_resorted")) == 0

@@ -12,8 +12,7 @@ Enable **Browse** when configuring mods in the emulator. The firmware patcher ta
 The same markers and sorting of every USB track list (TRACK, playlists, an artist's or album's
 tracks, a key's tracks), with three differences: the order is set in UTILITY (hold
 DISPLAY/UTILITY, turn to `SORT`, push to cycle DEFAULT / BPM / KEY; saved), since the CDJ-350's
-MENU key is DISPLAY; a SORT change shows in the next list you open (an open list keeps its
-order: go BACK and reopen it); and a `*` appears the next time the list is built, not on the
+MENU key is DISPLAY; a SORT change also reorders the list you have open; and a `*` appears the next time the list is built, not on the
 open row. See `docs/cdj350.md`, "Browse".
 
     .venv/bin/python mods/patch_update.py --model cdj350 C350MAIN.UPD out.UPD browse
