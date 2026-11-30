@@ -5,7 +5,7 @@
 Custom firmware for the Pioneer CDJ-850. Choose a build in the browser and download a ready-to-install update file.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod has been tested on a CDJ-850; Hot cues, the zoomed waveform and Loop roll still have minor known issues and are only in the Experimental build. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod except 96 kHz WAV/AIFF has been tested on a CDJ-850; Hot cues, the zoomed waveform and Loop roll still have minor known issues and are only in the Experimental build. 96 kHz WAV/AIFF, also Experimental only, has been tested in the emulator only. Keep the original update for recovery.
 
 ## How to use it
 
@@ -22,7 +22,7 @@ Your firmware file never leaves your computer. All the patching happens in the b
 | Build | What you get |
 |---|---|
 | **Standard** | Every mod tested on a CDJ-850 with no known issues. The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform and Slip mode. They are hardware tested too, but still have minor known issues. |
+| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform and Slip mode, which are hardware tested but still have minor known issues, and 96 kHz WAV/AIFF playback, which has only been tested in the emulator. |
 | **Restore stock** | The unmodified Pioneer v1.13 firmware with a new version number, to roll back over a modded build. |
 
 ### Switching mods on the deck
@@ -63,6 +63,12 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Zoomed scrolling waveform** | **WAVEFORM**, **WAVE PLAYHEAD** | Replaces the **INFO** page 1 waveform strip with a live zoomed scrolling waveform. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: close (4 s), medium (16 s), whole track. Turn clockwise to zoom back in. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. |
 | **Slip mode** | **SLIP MODE** | Keeps a shadow playhead running at the tempo-fader speed during held beat-button loop rolls, **REV** reverse, **VINYL** scratch/backspin, and pause, then jumps back to where the track would have been (or the next quantize point with quantize on). The jog **VINYL** indicator blinks while slip mode is active. Holding **REV** for 1.5 s triggers momentary slip-reverse until released even when slip mode isn't armed; normal **REV** presses stay stock unless armed. | Enable in **UTILITY > SLIP MODE**. Press **BEAT SELECT + LOOP OUT** to arm/disarm slip mode in RAM (`SLIP ON`/`SLIP OFF`). Hold **BEAT 1**, **2**, **4** or **8** to roll, hold **REV** >= 1.5 s for momentary slip-reverse, or use **REV**, jog touch (**VINYL**), or **PLAY/PAUSE** while armed. |
 
+### Emulator-tested only (Experimental only, always on)
+
+| Mod | What it does | How to use it on the deck |
+|---|---|---|
+| **96 kHz WAV/AIFF playback** | Loads 96 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters the audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file, so content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 88.2 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. Tested in the emulator only, not yet on a deck. | Load a 96 kHz track as you would any other track. |
+
 ## Going back to stock firmware
 
 Choose **Restore stock** in the patcher with the original v1.13 file and export it with a version number the deck does not already show, such as `1.15`, then install it with the USB update procedure above. If the deck shows `0.13`, you can instead install the original `C850MAIN.UPD` directly.
@@ -87,7 +93,7 @@ python3 -m http.server 8000 --directory dist
 
 Open `http://localhost:8000/`. The build compiles the mod payloads for each build using the existing compiler driver. It needs no firmware file. GitHub Pages serves the static build from the `gh-pages` branch.
 
-The tools and patch definitions in `vendor/` are copies from the [CDJ-850 emulator project](https://github.com/FruityLemonade/cdj-850-emulator); `vendor/UPSTREAM` names the emulator commit. The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour, commits any change to `vendor/`, rebuilds the payloads and publishes the site, so the patcher always ships the newest mods. A new CDJ-850 mod in the emulator shows up as a workflow warning until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE` or `KNOWN_ISSUES`) in `patcher.py`, the browser adapter. See [LICENSE](LICENSE).
+The tools and patch definitions in `vendor/` are copies from the [CDJ-850 emulator project](https://github.com/FruityLemonade/cdj-850-emulator); `vendor/UPSTREAM` names the emulator commit. The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour, commits any change to `vendor/`, rebuilds the payloads and publishes the site, so the patcher always ships the newest mods. A new CDJ-850 mod in the emulator shows up as a workflow warning until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `KNOWN_ISSUES` or `HIRES`) in `patcher.py`, the browser adapter. See [LICENSE](LICENSE).
 
 ### Enabling the repack counter
 
