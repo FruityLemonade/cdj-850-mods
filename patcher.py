@@ -59,7 +59,7 @@ SWITCHABLE_LABELS = [
     "Browse played markers & BPM/key sort (UTILITY: BROWSE MODS)",
 ]
 HIRES_LABELS = [
-    "96 kHz WAV/AIFF playback (experimental, emulator-tested only)",
+    "96/88.2 kHz WAV/AIFF playback (experimental, emulator-tested only)",
 ]
 KNOWN_ISSUES_LABELS = [
     "Hot cues on BEAT 1/2/4 (UTILITY: HOT CUES + BEAT SELECT + RELOOP)",
@@ -84,7 +84,7 @@ BUILDS = {
         "badge": "Minor issues",
         "description": (
             "Standard plus Hot cues, the zoomed scrolling waveform and Slip mode (loop roll, reverse, scratch, pause), "
-            "which are hardware tested but still have minor known issues, and 96 kHz WAV/AIFF playback, "
+            "which are hardware tested but still have minor known issues, and 96/88.2 kHz WAV/AIFF playback, "
             "which has only been tested in the emulator."
         ),
         "alwaysOn": ALWAYS_ON_LABELS + HIRES_LABELS,

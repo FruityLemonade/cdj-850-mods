@@ -5,7 +5,7 @@
 Custom firmware for the Pioneer CDJ-850. Choose a build in the browser and download a ready-to-install update file.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod except 96 kHz WAV/AIFF has been tested on a CDJ-850; Hot cues, the zoomed waveform and Loop roll still have minor known issues and are only in the Experimental build. 96 kHz WAV/AIFF, also Experimental only, has been tested in the emulator only. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod except 96/88.2 kHz WAV/AIFF has been tested on a CDJ-850; Hot cues, the zoomed waveform and Loop roll still have minor known issues and are only in the Experimental build. 96/88.2 kHz WAV/AIFF, also Experimental only, has been tested in the emulator only. Keep the original update for recovery.
 
 ## How to use it
 
@@ -22,7 +22,7 @@ Your firmware file never leaves your computer. All the patching happens in the b
 | Build | What you get |
 |---|---|
 | **Standard** | Every mod tested on a CDJ-850 with no known issues. The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform and Slip mode, which are hardware tested but still have minor known issues, and 96 kHz WAV/AIFF playback, which has only been tested in the emulator. |
+| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform and Slip mode, which are hardware tested but still have minor known issues, and 96/88.2 kHz WAV/AIFF playback, which has only been tested in the emulator. |
 | **Restore stock** | The unmodified Pioneer v1.13 firmware with a new version number, to roll back over a modded build. |
 
 ### Switching mods on the deck
@@ -67,7 +67,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 
 | Mod | What it does | How to use it on the deck |
 |---|---|---|
-| **96 kHz WAV/AIFF playback** | Loads 96 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters the audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file, so content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 88.2 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. Tested in the emulator only, not yet on a deck. | Load a 96 kHz track as you would any other track. |
+| **96 and 88.2 kHz WAV/AIFF playback** | Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. Tested in the emulator only, not yet on a deck. | Load the track as you would any other track. |
 
 ## Going back to stock firmware
 
