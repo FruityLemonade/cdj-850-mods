@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The 96 kHz WAV/AIFF mod (mods/hires/cdj850/patch.py, payload/hires.c).
+"""The 96/88.2 kHz WAV/AIFF mod (mods/hires/cdj850/patch.py, payload/hires.c).
 
 Static: the three PoolRedirects (rate gate, rate init, rate copy), the two tag-reader
 DataPatches, their sites in stock MAIN 1.13, the gates, the boot-critical closure, and the
-halfband filter's coefficients. Playback is checked in QEMU (mods/hires/README.md).
+two halfband filters' coefficients. Playback is checked in QEMU (mods/hires/README.md).
 """
 import math
 from pathlib import Path
@@ -123,22 +123,27 @@ def test_boot_critical_closure_holds_no_written_byte():
         assert not closure.hit(at - BASE, at - BASE + 2), hex(at)
 
 
-def _coefficients():
-    body = re.search(r"hb_coef\[16\] = \{([^}]*)\}", SOURCE.read_text())[1]
+def _coefficients(name):
+    body = re.search(name + r"\[\d+\] = \{([^}]*)\}", SOURCE.read_text())[1]
     return [int(v) for v in re.findall(r"-?\d+", body)]
 
 
-def test_halfband_filter_passband_and_stopband():
-    """The Q15 taps as hires.c uses them: centre 16384, symmetric odd taps at 1, 3, .. 31."""
-    taps = _coefficients()
-    assert len(taps) == 16 and 16384 + 2 * sum(taps) in (32766, 32767, 32768)
+@pytest.mark.parametrize("name, fs, stop_from, floor", [
+    ("hb_coef_96", 96000, 28000, -75),     # 24-28 kHz folds to 20-24 kHz at 48 kHz
+    ("hb_coef_88", 88200, 24100, -75),     # 22.05-24.1 kHz folds to 20-22.05 kHz at 44.1 kHz
+])
+def test_halfband_filter_passband_and_stopband(name, fs, stop_from, floor):
+    """The Q15 taps as hires.c uses them: centre 16384, symmetric odd taps at 1, 3, ..; unity DC gain."""
+    taps = _coefficients(name)
+    assert abs(16384 + 2 * sum(taps) - 32768) <= 2   # DC gain within 0.001 dB
+    assert 2 * (2 * len(taps) - 1) <= 106      # fits the HB_HIST frames of history
 
     def gain(f):
-        w = 2 * math.pi * f / 96000
+        w = 2 * math.pi * f / fs
         return abs(16384 + sum(2 * c * math.cos(w * (2 * k + 1)) for k, c in enumerate(taps))) / 32768
 
-    assert all(abs(20 * math.log10(gain(f))) < 0.01 for f in range(0, 20001, 500))
-    assert all(20 * math.log10(max(gain(f), 1e-9)) < -75 for f in range(28000, 48001, 250))
+    assert all(abs(20 * math.log10(gain(f))) < 0.01 for f in range(0, 20001, 250))
+    assert all(20 * math.log10(max(gain(f), 1e-9)) < floor for f in range(stop_from, fs // 2 + 1, 100))
 
 
 @needs_toolchain
