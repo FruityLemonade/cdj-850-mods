@@ -1148,13 +1148,20 @@ static int grow_dir(struct exf_vol *v, struct exf_run *run, exf_u32 have, const 
     return update_set(v, pdir, pindex, run, run->size, run->size);
 }
 
-int exf_create(struct exf_vol *v, const exf_u16 *path, int dir, struct exf_ent *e, struct exf_dir *d)
+/* Where a new name goes: the last component of a path and its parent directory. */
+struct place {
+    const exf_u16 *name;
+    exf_u32 len, pindex;
+    struct exf_run parent, pdir;
+};
+
+/* Resolves the parent of `path` into *p. EXF_EEXIST when the name is taken
+ * (folded match), with *e that entry. `d` is scratch. */
+static int place_of(struct exf_vol *v, const exf_u16 *path, struct place *p, struct exf_ent *e,
+                    struct exf_dir *d)
 {
     const exf_u16 *end = path, *name;
-    struct exf_run parent, pdir, data;
-    exf_u32 len, need, i, start = 0, free_n = 0, pindex, hash = 0, k, sum = 0, csize;
-    exf_u8 f[32], s[32];
-    int r, e2;
+    int r;
 
     while (*end)
         end++;
@@ -1162,8 +1169,9 @@ int exf_create(struct exf_vol *v, const exf_u16 *path, int dir, struct exf_ent *
         end--;
     for (name = end; name > path && !is_sep(name[-1]); name--)
         ;
-    len = (exf_u32)(end - name);
-    if (!name_ok(name, len))
+    p->name = name;
+    p->len = (exf_u32)(end - name);
+    if (!name_ok(name, p->len))
         return EXF_EINVAL;
     if (!v->bm_first)
         return EXF_EROFS;
@@ -1172,98 +1180,201 @@ int exf_create(struct exf_vol *v, const exf_u16 *path, int dir, struct exf_ent *
         return r;
     if (!(e->attr & EXF_ATTR_DIR))
         return EXF_ENOTDIR;
-    parent = e->data;
-    pdir = e->dir;
-    pindex = e->index;
+    p->parent = e->data;
+    p->pdir = e->dir;
+    p->pindex = e->index;
     exf_dir_open(e, d);
     while ((r = exf_dir_next(v, d, e)) > 0)
-        if (name_cmp(e->name, e->namelen, name, len) != 2)
+        if (name_cmp(e->name, e->namelen, name, p->len) != 2)
             return EXF_EEXIST;
-    if (r < 0)
-        return r;
+    return r;
+}
 
-    /* need consecutive unused entries: File, Stream Extension, one File Name per 15 characters */
-    for (need = 2, k = len; k; k = k > 15 ? k - 15 : 0)
-        need++;
-    r = meta_begin(v);
-    if (r)
-        return r;
-    d->run = parent;
+/* Writes the set File `f` + Stream Extension `s` + the name of *p into
+ * unused entries of p->parent (grown when there are none), the File entry,
+ * which makes the set live, last. Under meta_begin. *e is the new entry. */
+static int put_set(struct exf_vol *v, struct place *p, exf_u8 *f, exf_u8 *s, struct exf_ent *e,
+                   struct exf_dir *d)
+{
+    exf_u32 need, i, k, start = 0, free_n = 0, hash = 0, sum = 0;
+    exf_u8 x[32];
+    int r;
+
+    /* File, Stream Extension, one File Name per 15 characters */
+    need = 2 + (p->len + 14) / 15;
+    d->run = p->parent;
     d->cl_idx = d->cl = 0;
     for (i = 0; free_n < need;) {
-        r = read_entry(v, d, i, s);
+        r = read_entry(v, d, i, x);
         if (r == 1) {
-            r = grow_dir(v, &parent, (i * 32) >> (v->spc_shift + 9u), &pdir, pindex);
-            d->run = parent;
+            r = grow_dir(v, &p->parent, (i * 32) >> (v->spc_shift + 9u), &p->pdir, p->pindex);
+            d->run = p->parent;
             d->cl_idx = d->cl = 0;
             if (r)
-                goto out;
+                return r;
             continue;
         }
         if (r)
-            goto out;
-        if (s[0] & 0x80) {
+            return r;
+        if (x[0] & 0x80)
             free_n = 0;
-        } else if (!free_n++) {
+        else if (!free_n++)
             start = i;
-        }
         i++;
     }
-
-    data.first = 0;
-    data.size = 0;
-    data.nofat = 0;
-    csize = 1u << (v->spc_shift + 9u);
-    if (dir) {
-        r = extend_run(v, &data, 0, 0, 1, &k);
-        if (r)
-            goto out;
-        data.size = csize;
+    for (k = 0; k < p->len; k++) {
+        exf_u32 u = fold(p->name[k]);
+        hash = rot16(rot16(hash, u & 0xFF), u >> 8);
     }
-
-    zero(f, 32);
     f[0] = 0x85;
     f[1] = (exf_u8)(need - 1);
-    st16(f + 4, dir ? EXF_ATTR_DIR : 0x20);
-    st32(f + 8, STAMP);
-    st32(f + 12, STAMP);
-    st32(f + 16, STAMP);
+    s[0] = 0xC0;
+    s[3] = (exf_u8)p->len;
+    st16(s + 4, hash);
     for (k = 0; k < 32; k++)
         if (k != 2 && k != 3)
             sum = rot16(sum, f[k]);
-    for (k = 0; k < len; k++) {
-        exf_u32 u = fold(name[k]);
-        hash = rot16(rot16(hash, u & 0xFF), u >> 8);
-    }
-    /* the secondaries first; the File entry, which makes the set live, last */
     for (i = 1; i < need; i++) {
-        zero(s, 32);
-        if (i == 1) {
-            s[0] = 0xC0;
-            s[1] = (exf_u8)(1u | (data.nofat ? 2u : 0));
-            s[3] = (exf_u8)len;
-            st16(s + 4, hash);
-            st32(s + 8, data.size);
-            st32(s + 20, data.first);
-            st32(s + 24, data.size);
-        } else {
+        if (i > 1) {
+            s = x;
+            zero(s, 32);
             s[0] = 0xC1;
-            for (k = 0; k < 15 && (i - 2) * 15 + k < len; k++)
-                st16(s + 2 + 2 * k, name[(i - 2) * 15 + k]);
+            for (k = 0; k < 15 && (i - 2) * 15 + k < p->len; k++)
+                st16(s + 2 + 2 * k, p->name[(i - 2) * 15 + k]);
         }
         for (k = 0; k < 32; k++)
             sum = rot16(sum, s[k]);
         r = write_entry(v, d, start + i, s);
         if (r)
-            goto out;
+            return r;
     }
     st16(f + 2, sum);
     r = write_entry(v, d, start, f);
-    if (!r)
-        r = exf_entry_at(v, &parent, start, e);
+    return r ? r : exf_entry_at(v, &p->parent, start, e);
+}
+
+int exf_create(struct exf_vol *v, const exf_u16 *path, int dir, struct exf_ent *e, struct exf_dir *d)
+{
+    struct place p;
+    struct exf_run data;
+    exf_u8 f[32], s[32];
+    exf_u32 k;
+    int r, e2;
+
+    r = place_of(v, path, &p, e, d);
+    if (r)
+        return r;
+    r = meta_begin(v);
+    if (r)
+        return r;
+    data.first = 0;
+    data.size = 0;
+    data.nofat = 0;
+    if (dir) {
+        r = extend_run(v, &data, 0, 0, 1, &k);
+        if (r)
+            goto out;
+        data.size = 1u << (v->spc_shift + 9u);
+    }
+    zero(f, 32);
+    zero(s, 32);
+    st16(f + 4, dir ? EXF_ATTR_DIR : 0x20);
+    st32(f + 8, STAMP);
+    st32(f + 12, STAMP);
+    st32(f + 16, STAMP);
+    s[1] = (exf_u8)(1u | (data.nofat ? 2u : 0));
+    st32(s + 8, data.size);
+    st32(s + 20, data.first);
+    st32(s + 24, data.size);
+    r = put_set(v, &p, f, s, e, d);
+    if (r && dir)
+        free_run(v, &data, 0, 1);
 out:
     e2 = meta_end(v);
     return r ? r : e2;
+}
+
+/* Marks the set at `index` of `dir` unused, its File entry first. */
+static int kill_set(struct exf_vol *v, const struct exf_run *dir, exf_u32 index)
+{
+    struct exf_dir d;
+    exf_u8 s[32];
+    exf_u32 i, n = 0;
+    int r;
+
+    d.run = *dir;
+    d.cl_idx = d.cl = 0;
+    for (i = 0; i <= n; i++) {
+        r = read_entry(v, &d, index + i, s);
+        if (r)
+            return r < 0 ? r : EXF_ECORRUPT;
+        if (!i) {
+            if (s[0] != 0x85)
+                return EXF_ECORRUPT;
+            n = s[1];
+        }
+        s[0] &= 0x7F;
+        r = write_entry(v, &d, index + i, s);
+        if (r)
+            return r;
+    }
+    return 0;
+}
+
+int exf_remove(struct exf_vol *v, const struct exf_ent *e)
+{
+    int r, r2;
+
+    if (e->index == EXF_ROOT_INDEX || (e->attr & EXF_ATTR_DIR))
+        return EXF_EINVAL;
+    if (!v->bm_first || e->size_hi)
+        return EXF_EROFS;
+    r = meta_begin(v);
+    if (r)
+        return r;
+    /* The set first, then the clusters: a torn remove leaks clusters, never shares them. */
+    r = kill_set(v, &e->dir, e->index);
+    if (!r)
+        r = free_run(v, &e->data, 0, clusters_of(v, e->data.size));
+    r2 = meta_end(v);
+    return r ? r : r2;
+}
+
+int exf_rename(struct exf_vol *v, const struct exf_ent *src, const exf_u16 *to, struct exf_ent *e,
+               struct exf_dir *d)
+{
+    struct place p;
+    struct exf_run sdir = src->dir;
+    exf_u32 sindex = src->index, sattr = src->attr;
+    exf_u8 f[32], s[32];
+    int r, r2;
+
+    if (sindex == EXF_ROOT_INDEX)
+        return EXF_EINVAL;
+    r = place_of(v, to, &p, e, d);
+    /* the name may be taken by the entry itself (a change of case) */
+    if (r == EXF_EEXIST && (e->index != sindex || e->dir.first != sdir.first))
+        return r;
+    if (r && r != EXF_EEXIST)
+        return r;
+    /* a directory stays in its parent (no moves into its own subtree) */
+    if ((sattr & EXF_ATTR_DIR) && p.parent.first != sdir.first)
+        return EXF_EINVAL;
+    d->run = sdir;
+    d->cl_idx = d->cl = 0;
+    if ((r = read_entry(v, d, sindex, f)) != 0 || (r = read_entry(v, d, sindex + 1, s)) != 0)
+        return r < 0 ? r : EXF_ECORRUPT;
+    if (f[0] != 0x85 || s[0] != 0xC0)
+        return EXF_ECORRUPT;
+    r = meta_begin(v);
+    if (r)
+        return r;
+    /* The new set first, then the old one goes: a torn rename leaves both names. */
+    r = put_set(v, &p, f, s, e, d);
+    if (!r)
+        r = kill_set(v, &sdir, sindex);
+    r2 = meta_end(v);
+    return r ? r : r2;
 }
 
 int exf_setattr(struct exf_vol *v, const struct exf_ent *e, exf_u32 attr)

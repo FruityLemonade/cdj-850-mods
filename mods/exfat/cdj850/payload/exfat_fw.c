@@ -24,8 +24,10 @@
  * Writes: every fopen mode. "w" and "a" create a missing file, "w" empties
  * an existing one; writes grow files, truncate is chsize like the stock one,
  * mkdir makes directories (exfat_core.c allocates through the bitmap; names
- * the deck creates are ASCII) and attributes change. Renaming and removing
- * fail with an error, as on a protected FAT stick.
+ * the deck creates are ASCII) and attributes change. Files are removed and
+ * renamed (the disc memory's PDJ/BAK safe-save, the ANLZ DAT/CHK swap); a
+ * file with an open handle is refused like stock (-7), folders are not
+ * removed (stock answers -3), and a folder is renamed only within its parent.
  */
 #include "c850.h"
 #include "exfat_core.h"
@@ -114,6 +116,7 @@ struct exfat_stats {
 };
 struct exfat_stats exfat_stats;
 
+/* R_REMOVE and R_RENAME are no longer refused; the ids stay as they were. */
 enum { R_OPEN_MODE = 1, R_OP_E4C0, R_REMOVE, R_RENAME, R_SETATTR, R_TRUNCATE, R_MKDIR, R_SHORTPATH,
        R_DIR_AT, R_NO_SLOT, R_WRITE };
 
@@ -147,7 +150,7 @@ static void zero(void *p, u32 n)
         *d++ = 0;
 }
 
-/* exfat_core errors as stock errno values: -3 not found, -5 read-only, -11 full. */
+/* exfat_core errors as stock errno values: -2 exists, -3 not found, -5 read-only, -11 full. */
 static int __attribute__((noinline)) err_of(int r)
 {
     u32 *e = exfat_stats.log[exfat_stats.nlog++ & 7];
@@ -161,7 +164,7 @@ static int __attribute__((noinline)) err_of(int r)
     case EXF_ENOENT: case EXF_ENOTDIR: return -3;
     case EXF_EROFS: return -5;
     case EXF_ESPACE: return -11;
-    case EXF_EEXIST: return -17;
+    case EXF_EEXIST: return -2;
     case EXF_EINVAL: return -12;
     default: return -1;
     }
@@ -484,21 +487,61 @@ int exfat_size(u32 h, u32 *out)
     return 0;
 }
 
-/* ---- calls that would change the volume's structure: refused ------------------- */
-/* errno -99 (stock's own "failed"), and -1 back like the stock routines (0x0C09519A). */
+/* ---- remove and rename ------------------------------------------------------------ */
+/* errno -99 (stock's own "failed"), and -1 back like the stock routines (0x0C09519A). Its only
+ * callers are dead code. */
 int exfat_op_e4c0(const u16 *path, u32 arg)
 {
     return ours_path(path) ? (int)refuse(R_OP_E4C0, (u32)-1) : S_OP_E4C0(path, arg);
 }
 
+/* errno for `ent` (just looked up, r its result): -7 when a handle has it open (stock compares
+ * the path with every handle's and answers -7; a handle here caches the set's location, which
+ * remove and rename end), else the core's answer. */
+static int busy_or(int r)
+{
+    u32 s = FILES;
+    int i;
+    if (r)
+        return err_of(r);
+    for (i = 0; i < FILE_COUNT; i++, s += FILE_STRIDE)
+        if (ours_handle(s) && C850_U8(s + FILE_INUSE) && file_of(s)->index == ent.index
+            && file_of(s)->dir.first == ent.dir.first)
+            return -7;
+    return 0;
+}
+
+/* Stock remove (0x0C09424C) and rename (0x0C09A0A8) end in 0x0C09519A(errno, 0): 0, or -1 for
+ * a negative errno. Stock errnos: -3 not found (and remove of a folder), -7 open, -2 rename
+ * onto an existing name, -12 rename across drives. */
 int exfat_remove(const u16 *path)
 {
-    return ours_path(path) ? (int)refuse(R_REMOVE, (u32)-1) : S_REMOVE(path);
+    int r;
+    if (!ours_path(path))
+        return S_REMOVE(path);
+    lock();
+    r = busy_or(exf_lookup(&ev, rest(path), &ent, &dscratch));
+    if (!r && (ent.attr & EXF_ATTR_DIR))
+        r = -3;
+    else if (!r && (r = exf_remove(&ev, &ent)) != 0)
+        r = err_of(r);
+    unlock();
+    return SET_ERRNO_RET(r, 0);
 }
 
 int exfat_rename(const u16 *from, const u16 *to)
 {
-    return ours_path(from) || ours_path(to) ? (int)refuse(R_RENAME, (u32)-1) : S_RENAME(from, to);
+    int r;
+    if (!ours_path(from) && !ours_path(to))
+        return S_RENAME(from, to);
+    if (!ours_path(from) || !ours_path(to))
+        return SET_ERRNO_RET(-12, 0);
+    lock();
+    r = busy_or(exf_lookup(&ev, rest(from), &ent, &dscratch));
+    if (!r && (r = exf_rename(&ev, &ent, rest(to), &ent, &dscratch)) != 0)
+        r = err_of(r);
+    unlock();
+    return SET_ERRNO_RET(r, 0);
 }
 
 /* Like the stock routine, which tail-jumps into 0x0C09519A(errno, 0): 0, or -1 for a negative

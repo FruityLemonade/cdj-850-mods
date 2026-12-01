@@ -4,9 +4,9 @@ images from scripts/media/exfat_image.py: listing, lookup, reads in every
 chunk shape, re-opening by location, in-place writes checked with the
 independent reader of test_make_exfat_image.py; then allocation: files and
 directories created, grown (NoFatChain runs turned into FAT chains),
-truncated, a directory grown past its cluster, a full volume. After each
-change the reference reader checks every set checksum, name hash and the
-bitmap, and on macOS fsck_exfat checks the volume."""
+truncated, removed and renamed, a directory grown past its cluster, a full
+volume. After each change the reference reader checks every set checksum,
+name hash and the bitmap, and on macOS fsck_exfat checks the volume."""
 import os
 import platform
 import random
@@ -335,42 +335,143 @@ def test_a_full_volume(host, media, tmp_path):
     fsck(img)
 
 
-@pytest.mark.parametrize("seed", range(4))
+def names_of(fs, path):
+    """Every live name in directory `path` (a list, so a name written twice shows twice)."""
+    if path:
+        _, first, length, nofat = fs.get(path)[0]
+        raw = fs.read(first, length, nofat)
+    else:
+        raw = fs.read_chain(fs.root)
+    out = []
+    for t, es in fs.entries(raw):
+        if t == 0x85:
+            out.append(b"".join(es[64 + 32 * i + 2:64 + 32 * i + 32]
+                                for i in range(es[1] - 1)).decode("utf-16-le")[:es[35]])
+    return out
+
+
+@pytest.mark.parametrize("seed", range(6))
 def test_random_operations_against_a_model(host, image, tmp_path, seed):
     img, layout = fresh(image, tmp_path)
     rnd = random.Random(seed)
-    model = {"Contents/frag.wav": bytearray(FILES["Contents/frag.wav"])}
+    model = {"Contents/frag.wav": bytearray(FILES["Contents/frag.wav"]),
+             "PIONEER/rekordbox/export.pdb": bytearray(FILES["PIONEER/rekordbox/export.pdb"])}
     dirs = ["", "Contents", "PIONEER"]
-    lines, cur = [], None
-    for step in range(60):
+    gone = set()
+    lines, expect, cur = [], [], None
+
+    def emit(line, want=None):
+        lines.append(line)
+        expect.append(want)
+
+    for step in range(80):
         op = rnd.random()
-        if op < 0.15:
+        if op < 0.1:
             d = rnd.choice(dirs) + "/D%d" % step
-            lines.append("mkdir " + d)
+            emit("mkdir " + d)
             dirs.append(d.strip("/"))
             cur = None
-        elif op < 0.35 or cur is None:
+        elif op < 0.25 or cur is None:
             cur = (rnd.choice(dirs) + "/f%d.bin" % step).strip("/")
-            lines.append("create " + cur)
+            emit("create " + cur)
             model[cur] = bytearray()
-        elif op < 0.75:
+        elif op < 0.5:
             data = model[cur]
             off = rnd.randrange(len(data) + 1)
             n = rnd.choice([1, 100, 511, 512, 4096, 9000, 33000])
             payload = blob(n, step * 7 + seed)
-            lines += ["seek %d" % off, "write " + payload.hex()]
+            emit("seek %d" % off)
+            emit("write " + payload.hex())
             data[off:off + n] = payload
-        elif op < 0.9:
+        elif op < 0.6:
             size = rnd.choice([0, 1, 4095, 4097, len(model[cur]) // 2, len(model[cur]) + 7000])
-            lines.append("trunc %d" % size)
+            emit("trunc %d" % size)
             model[cur] = model[cur][:size] + bytes(max(0, size - len(model[cur])))
-        else:
+        elif op < 0.7:
             cur = rnd.choice(sorted(model))
-            lines.append("open " + cur)
-    lines.append("close")
+            emit("open " + cur)
+        elif op < 0.8:
+            cur = None
+            if rnd.random() < 0.2:
+                emit("rm " + rnd.choice(dirs) + "/missing%d" % step, "-4")
+            elif model:
+                victim = rnd.choice(sorted(model))
+                emit("rm " + victim, "0")
+                del model[victim]
+                gone.add(victim)
+        elif model:
+            cur = None
+            src = rnd.choice(sorted(model))
+            if rnd.random() < 0.15 and len(model) > 1:
+                emit("mv %s|%s" % (src, rnd.choice(sorted(set(model) - {src}))), "-9")
+                continue
+            # short names, and long ones that need more File Name entries than the old set had
+            name = rnd.choice(["m%d.BAK" % step, "moved %d " % step + "with a much longer name " * rnd.randrange(1, 6)])
+            dst = (rnd.choice(dirs) + "/" + name.strip()).strip("/")
+            emit("mv %s|%s" % (src, dst), "0")
+            model[dst] = model.pop(src)
+            gone.discard(dst)
+            gone.add(src)
+    emit("close")
     out = script(host, img, lines)
-    assert all(not o.startswith("-") for o in out), list(zip(lines, out))
-    check(img, layout, {k: bytes(v) for k, v in model.items()} | {d: None for d in dirs if d})
+    for line, want, got in zip(lines, expect, out):
+        assert got == want if want else not got.startswith("-"), (line, got, want)
+    fs = check(img, layout, {k: bytes(v) for k, v in model.items()} | {d: None for d in dirs if d})
+    for d in dirs:
+        names = names_of(fs, d)
+        assert len(names) == len(set(names)), (d, names)
+    for path in gone - set(model):
+        parent, _, name = path.rpartition("/")
+        assert name not in names_of(fs, parent), path
+    fsck(img)
+
+
+def test_remove_and_rename(host, image, tmp_path):
+    img, layout = fresh(image, tmp_path)
+    fs = ref.ExFat(volume(img, layout))
+    free0 = int(script(host, img, ["free"])[0].split()[1])
+    frag = fs.listdir(*fs.listdir()["Contents"][1:])["frag.wav"]
+    assert not frag[3]                                # a FAT chain
+    cb = fs.cb
+    long = "a much longer name that needs three File Name entries.dat"
+    out = script(host, img, [
+        "create nf.bin", "write " + blob(3 * cb, 30).hex(), "close",       # NoFatChain, 3 clusters
+        "rm nf.bin", "rm Contents/frag.wav", "rm nf.bin", "rm Contents", "rm nope/x",
+        "mv README.TXT|" + long, "mv abc|empty.dat", "mv one.bin|Many/ONE.BIN", "mv " + long + "|r.txt",
+        "mv s511.bin|S511.BIN", "mv missing|x", "mv PIONEER|Contents/PIONEER", "mv Contents|Stuff",
+        "mv s512.bin|bad?name", "free"])
+    assert out[:3] == ["0", str(3 * cb), "0"]
+    assert out[3:8] == ["0", "0", "-4", "-8", "-4"]
+    assert out[8:17] == ["0", "-9", "0", "0", "0", "-4", "-8", "0", "-8"]
+    freed = int(out[17].split()[1]) - free0
+    # frag.wav's clusters, less any the renames took to grow a directory (the bitmap check is exact)
+    assert -(-len(FILES["Contents/frag.wav"]) // cb) - 2 <= freed <= -(-len(FILES["Contents/frag.wav"]) // cb)
+    fs = check(img, layout, {"r.txt": b"hello", "abc": b"lower", "Many/ONE.BIN": FILES["one.bin"],
+                             "S511.BIN": FILES["s511.bin"], "Stuff/Ümläut Artist": None, "PIONEER": None})
+    root = names_of(fs, "")
+    assert not {"README.TXT", long, "one.bin", "s511.bin", "nf.bin", "Contents"} & set(root)
+    assert "frag.wav" not in names_of(fs, "Stuff")
+    fsck(img)
+
+
+def test_the_disc_memory_safe_save(host, image, tmp_path):
+    """FUN_0c05ba7c / FUN_0c05c6e2: PDJ -> BAK, a new PDJ written with "w+", BAK removed;
+    FUN_0c05b9b4 on load: a BAK left over replaces the PDJ."""
+    img, layout = fresh(image, tmp_path)
+    old, new = blob(1500, 40), blob(5000, 41)
+    pdj, bak = "PIONEER/CDJ/CDJ00001.PDJ", "PIONEER/CDJ/CDJ00001.BAK"
+    out = script(host, img, ["mkdir PIONEER/CDJ", "create " + pdj, "write " + old.hex(), "close",
+                             "mv %s|%s" % (pdj, bak), "create " + pdj, "write " + new.hex(), "close",
+                             "rm " + bak])
+    assert out == ["0", "0", "1500", "0", "0", "0", "5000", "0", "0"]
+    fs = check(img, layout, {pdj: new})
+    assert names_of(fs, "PIONEER/CDJ") == ["CDJ00001.PDJ"]
+    # a save cut off after the rename and the new PDJ: the load puts the BAK back
+    out = script(host, img, ["mv %s|%s" % (pdj, bak), "create " + pdj, "write " + old[:100].hex(), "close",
+                             "rm " + pdj, "mv %s|%s" % (bak, pdj), "rm " + bak])
+    assert out == ["0", "0", "100", "0", "0", "0", "-4"]
+    fs = check(img, layout, {pdj: new})
+    assert names_of(fs, "PIONEER/CDJ") == ["CDJ00001.PDJ"]
     fsck(img)
 
 

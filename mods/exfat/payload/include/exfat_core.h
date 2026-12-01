@@ -20,8 +20,9 @@
  * entry set that points at it, and the boot sector's VolumeDirty flag is
  * set while any metadata change is in flight (PercentInUse becomes 0xFF,
  * "not known"). Volumes with two FATs (TexFAT) or without an allocation
- * bitmap only take writes inside existing allocations. Remove and rename
- * are not provided.
+ * bitmap only take writes inside existing allocations. Files are removed
+ * (entry set first, then the clusters) and renamed (the new set written
+ * before the old one is marked unused).
  */
 #ifndef EXFAT_CORE_H
 #define EXFAT_CORE_H
@@ -44,7 +45,7 @@ typedef unsigned int exf_u32;
 #define EXF_EROFS      (-6)   /* opened read-only, a 4 GB+ file, or the volume cannot allocate */
 #define EXF_ESPACE     (-7)   /* no free cluster (or a size past 4 GB - 1) */
 #define EXF_EINVAL     (-8)
-#define EXF_EEXIST     (-9)   /* exf_create: the name is taken */
+#define EXF_EEXIST     (-9)   /* exf_create, exf_rename: the name is taken */
 #define EXF_ROOT_INDEX 0xFFFFFFFFu   /* exf_ent.index of the root directory */
 
 /* Sector I/O: `count` sectors of 512 bytes at absolute `lba`; 0 = success. */
@@ -150,6 +151,19 @@ int exf_truncate(struct exf_file *f, exf_u32 size);
 int exf_create(struct exf_vol *v, const exf_u16 *path, int dir, struct exf_ent *e, struct exf_dir *d);
 /* Sets read-only, hidden, system and archive (0x27) of an entry; the directory bit stays. */
 int exf_setattr(struct exf_vol *v, const struct exf_ent *e, exf_u32 attr);
+/* Removes the file `e` (from exf_lookup): its entry set, then its clusters.
+ * Directories are not removed (EXF_EINVAL). The caller makes sure no open
+ * exf_file refers to it. */
+int exf_remove(struct exf_vol *v, const struct exf_ent *e);
+/* Gives `src` (from exf_lookup) the path `to`, whose parent must exist and
+ * whose name (as for exf_create) must be free, or be `src`'s own in another
+ * case. A file may move to another directory, a directory only within its
+ * own (EXF_EINVAL). Attributes, times, clusters and sizes stay; the new set
+ * is written into unused entries before the old one is marked unused, so
+ * an open exf_file of `src` must not be flushed afterwards. On success *e is
+ * the new entry (`e` may be `src`). `d` is scratch. */
+int exf_rename(struct exf_vol *v, const struct exf_ent *src, const exf_u16 *to, struct exf_ent *e,
+               struct exf_dir *d);
 /* Free clusters from the allocation bitmap (counted once, then kept up to date). */
 int exf_free_clusters(struct exf_vol *v, exf_u32 *out);
 

@@ -21,7 +21,7 @@ keep running the stock FAT code.
 | New files and folders, growing and truncating files | yes | names the deck creates (ASCII); see below |
 | Hot cues saved to the stick, UTILITY settings in `MODSET.DAT`, `USBMNG.DAT`, `/PIONEER` on a new stick | yes | |
 | Attributes (read-only, hidden, system, archive) | yes | the deck hides `PIONEER` after creating it |
-| Renaming, deleting | **no** | refused with an error; the deck does not use them in normal play |
+| Renaming, deleting files | yes | disc cue memory (`/PIONEER/CDJ`, `/PIONEER/MPJ`) saves through a rename to `.BAK`; a file that is open is refused like on FAT; folders are not deleted, and are renamed only in place |
 | Firmware updates from an exFAT stick | **no** | service mode runs stock code by design: use a FAT32 stick for `C850MAIN.UPD` |
 
 How writes are kept safe:
@@ -32,6 +32,10 @@ How writes are kept safe:
   shrinking file's entry is written before its clusters are freed. Pulling the
   stick mid-write can lose clusters (a checker reclaims them) but cannot make
   two files share one.
+- A removed file's directory entries are marked unused before its clusters
+  are freed. A rename writes the entries under the new name before the old
+  ones are marked unused, so a pulled stick shows the file under both names
+  (a checker reports the shared clusters) and never under neither.
 - While a change is in flight the boot sector's `VolumeDirty` flag is set, so
   Windows and macOS offer to check the stick if it was pulled. A stick that
   was already dirty is left marked. `PercentInUse` is set to "not known"

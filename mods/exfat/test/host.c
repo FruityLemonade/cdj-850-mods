@@ -10,8 +10,9 @@
  *   host IMG reopen PATH             look up PATH, re-read its set by location, print the name
  *   host IMG script -                operations from stdin, one per line, a result line for each:
  *        create PATH | mkdir PATH | open PATH | seek OFF | write HEX | zeros N | trunc SIZE
- *        | close | free | read N | attr PATH VALUE
- *     open/create leave the file open (writable); write/zeros/read act on it.
+ *        | close | free | read N | attr PATH VALUE | rm PATH | mv FROM|TO
+ *     open/create leave the file open (writable); write/zeros/read act on it;
+ *     rm and mv close it first.
  *
  * Every sector the core asks for is counted on stderr as "reads N writes M". */
 #include <stdio.h>
@@ -107,6 +108,23 @@ static int script(struct exf_vol *v)
             if (!r && line[0] == 'c') {
                 r = exf_open(v, &ent, &f, fbuf, 8, 1);
                 open_ = !r;
+            }
+            printf("%d\n", r);
+        } else if (!strcmp(line, "rm") || !strcmp(line, "mv")) {
+            static struct exf_ent src;
+            char *to = strchr(arg, '|');
+            if (open_ && exf_flush(&f))
+                return 3;
+            open_ = 0;
+            if (to)
+                *to++ = 0;
+            path16(arg, p16);
+            r = exf_lookup(v, p16, &src, &dir);
+            if (!r && line[0] == 'r') {
+                r = exf_remove(v, &src);
+            } else if (!r) {
+                path16(to ? to : "", p16);
+                r = exf_rename(v, &src, p16, &ent, &dir);
             }
             printf("%d\n", r);
         } else if (!strcmp(line, "attr")) {

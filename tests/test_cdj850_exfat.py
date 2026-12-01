@@ -323,3 +323,63 @@ def test_live_utility_settings_saved_to_an_exfat_stick(media, tmp_path):
     with t.Deck(carried, flash=tmp_path / "flash2.bin", script="6000:usb:200,14000:menu:1700,17000:rot+10") as d:
         d.wait_line("[WAVE PLAYHEAD]", "[CENTER]", timeout=300)
         assert d.rw(sym("loads")) == 1 and d.rb(us.SETTINGS + 0x21) == 0
+
+
+@needs_live
+@needs_toolchain
+def test_live_exfat_remove_and_rename_through_the_stock_wrappers(media, tmp_path):
+    """The disc cue memory safe-save (/PIONEER/CDJ/CDJnnnnn.PDJ renamed to .BAK, then removed)
+    cannot run in the emulator (no CD), so call the firmware's own wrappers usb_remove
+    (0x0C10E52A) and usb_rename (0x0C10E5D6) with UTF-16 paths over the gdbstub, on an idle
+    mounted stick. Both end in 0 or -1 like the stock routines."""
+    import socket
+    import test_cdj850_exfat_core as core
+    import test_make_exfat_image as ref
+    import cdj850_trace as t
+    root = tmp_path / "media"
+    shutil.copytree(media, root)
+    cdj = root / "PIONEER" / "CDJ"
+    first = bytes((i * 7 + 1) & 0xFF for i in range(100 * 1024))    # four 32 KB clusters
+    cdj.joinpath("CDJ00001.PDJ").write_bytes(first)
+    cdj.joinpath("CDJ00002.PDJ").write_bytes(b"second file" * 100)
+    img = _exfat_image(root, tmp_path / "x.img")
+    flash = _flash(tmp_path, NAMES)
+    stats = _stats_symbol(["exfat"])
+    USB_VOLUMES, VOL_SIZE, TRAP = 0x0C8167E0, 0x1E4, 0x0C10E692     # TRAP: stock code with no callers
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    with t.Deck(img, script="6000:usb:200", flash=flash, writable=True, gdb_port=port) as d:
+        written = d.usb
+        end = time.monotonic() + 300
+        while time.monotonic() < end and d.rb(0x0CE6D147) != 1:
+            time.sleep(2)
+        assert d.rb(0x0CE6D147) == 1, "stick did not mount"
+        time.sleep(20)                                              # let the deck's own stick traffic settle
+        letter = next(chr(d.rb(v + 0x11)) for v in (USB_VOLUMES + i * VOL_SIZE for i in range(4))
+                      if d.rb(v + 0x6E) & 0x80)
+        g = t.Gdb(port)
+        g._send("c")                                                # the stub halts the guest on connect
+        time.sleep(1)
+        path = lambda name: (letter + ":\\PIONEER\\CDJ\\" + name + "\0").encode("utf-16-be")
+        remove = lambda n: g.call(0x0C10E52A, path(n), trap=TRAP, timeout=90)
+        rename = lambda a, b: g.call(0x0C10E5D6, path(a), path(b), trap=TRAP, timeout=90)
+        results = [rename("CDJ00001.PDJ", "CDJ00001.BAK"),         # 0
+                   rename("CDJ00001.BAK", "CDJ00002.PDJ"),         # onto an existing name: -1 (errno -2)
+                   rename("NOSUCH.PDJ", "NOSUCH.BAK"),             # -1 (errno -3)
+                   remove("CDJ00001.BAK"),                         # 0
+                   remove("CDJ00001.BAK")]                         # gone: -1
+        st = struct.unpack(">7IIi", d.dump(stats, 36))
+        g._send("c")
+    assert results == [0, -1, -1, 0, -1], (results, letter)
+    assert st[5] == 0 and st[6] == 0, st                            # nothing refused; not-found and exists are not errors
+    after = tmp_path / "after.img"
+    shutil.copyfile(written, after)
+    fs = ref.ExFat(ref.volume_of(after.read_bytes(), "mbr"))
+    pio = fs.listdir()["PIONEER"]
+    names = fs.listdir(*fs.listdir(*pio[1:])["CDJ"][1:])
+    assert "CDJ00001.PDJ" not in names and "CDJ00001.BAK" not in names, names
+    assert fs.get("PIONEER/CDJ/CDJ00002.PDJ")[1] == b"second file" * 100
+    assert fs.get("Music/Älbum/ALPHA.wav") is not None
+    assert fs.bitmap_matches()
+    core.fsck(str(after))
