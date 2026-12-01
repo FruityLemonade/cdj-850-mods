@@ -292,6 +292,33 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
  * word 0x0C0B9310 (section 8.4, payload_demo) */
 #define c850_power_tick_1ms            C850_FN(0x0C0EF8C8, void, (void))
 #define C850_TICK_MS                   C850_U32(0x0CE49F54) /* +1 per 1 ms tick */
+/* Track playability (MAIN 1.13). track_playable_check 0x0C08D316 calls five
+ * checks through its pool; track_check_rate 0x0C08E460 is the sample-rate
+ * whitelist, reached only through pool word 0x0C08D404 (mods/hires).
+ * Track record: 0x3A4-byte slot; +0x48 codec (1/2/3 MPEG-1/2/2.5, 4 AAC,
+ * 5 WAV, 6 AIFF); +0x3A2 bits 5-8 = index into sample_rate_table 0x0C18C2C0
+ * (0 = 96000, 1 = 88200, 3 = 48000, 4 = 44100). */
+#define c850_track_check_rate          C850_FN(0x0C08E460, int, (const void *track))
+#define C850_TRACK_CODEC(t)            (*(const volatile u32 *)((const u8 *)(t) + 0x48))
+#define C850_TRACK_RATE_INDEX(t)       ((*(const volatile u16 *)((const u8 *)(t) + 0x3A2) >> 5) & 0xF)
+#define C850_CODEC_WAV                 5
+#define C850_CODEC_AIFF                6
+#define C850_RATE_INDEX_96000          0
+#define C850_RATE_INDEX_88200          1
+/* USB PCM rate conversion (MAIN 1.13). usb_decode_fill 0x0C0BF6BA calls
+ * pcm_rate_init through pool word 0x0C0BF814 (read at 0x0C0BF746) and
+ * pcm_rate_copy through 0x0C0BFA4C (read at 0x0C0BF894); nothing else reads
+ * either word. pcm_rate_copy(src, dst, channels, samples, &frames_out):
+ * samples counts s16 values (interleaved), channels is always 2.
+ * pcm_rate_init stores the rate (read only by pcm_rate_copy) and the
+ * pcm_rate_ratio block pair (in, out frames) the resampler uses. At 44100
+ * pcm_rate_copy is a plain copy of the samples. */
+#define c850_pcm_rate_init             C850_FN(0x0C0F95C0, void, (u32 rate))
+#define c850_pcm_rate_copy             C850_FN(0x0C0F95E6, u32, (const s16 *src, void *dst, u32 channels, u32 samples, u32 *frames_out))
+#define C850_PCM_SAMPLE_RATE           C850_U32(0x0CE6DBAC)
+#define C850_PCM_RATIO_IN              C850_U16(0x0CE6DBA8) /* input frames per block */
+#define C850_PCM_RATIO_OUT             C850_U16(0x0CE6DBAA) /* output frames per block */
+
 /* BPM Lock dispatcher, recalc, and pitch fader converter */
 #define c850_bpm_lock_cmd              C850_FN(0x0C0D1F14, u32, (u32 cmd, u32 a, u32 b))
 #define c850_bpm_lock_recalc           C850_FN(0x0C0D1CE6, u32, (void))
