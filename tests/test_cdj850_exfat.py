@@ -1,0 +1,266 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The exfat mod (mods/exfat, docs/cdj850-modding.md 4b.14): its 27 pool
+redirects, their place relative to the boot-critical closure and the
+service-mode gate, the validator, and live boots of exFAT and FAT sticks.
+
+The exFAT core itself is tested on the host in test_cdj850_exfat_core.py."""
+import importlib.util
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "mods"), str(ROOT / "scripts" / "media"), str(ROOT / "scripts" / "debug")]
+
+import patch_main  # noqa: E402
+import payloadbuild  # noqa: E402
+import sigpatch  # noqa: E402
+
+MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+BASE = 0x0C000000
+
+needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+
+
+def _patch_module():
+    spec = importlib.util.spec_from_file_location("exfat_patch", ROOT / "mods" / "exfat" / "cdj850" / "patch.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+P = _patch_module()
+NAMES = list(P.MODS)
+
+
+def test_mod_conf_names_every_redirect():
+    conf = (ROOT / "mods" / "exfat" / "mod.conf").read_text()
+    env = next(line for line in conf.splitlines() if line.startswith("MOD_ENV="))[len("MOD_ENV="):]
+    assert [k[len("CDJ_MAIN_"):].lower() for k in env.split("+")] == NAMES
+    assert NAMES[0] == "exfat" and len(NAMES) == 27
+
+
+def test_gated_pools_are_registered():
+    from players.cdj850 import EXFAT_POOLS, GATED_BOOT_POOLS
+    assert P.GATED == EXFAT_POOLS
+    assert EXFAT_POOLS <= GATED_BOOT_POOLS
+    assert {pool for name, pool, *_ in P.CALLS if name in ("part_scan", "bpb")}.isdisjoint(GATED_BOOT_POOLS)
+
+
+@needs_main
+def test_anchors_find_their_stock_pool_words():
+    from players.cdj850 import MAIN_PROFILE
+    stock = MAIN.read_bytes()
+    img = sigpatch.Image(MAIN_PROFILE, stock)
+    for name, pool, old, sig, index, reader in P.CALLS:
+        anchor = sigpatch.Anchor(sig=list(sig), index=index, literal=True)
+        assert len(sigpatch.sig_hits(img, list(sig))) == 1, name
+        assert sigpatch.anchor_offset(img, anchor) == reader - BASE, name
+        assert sigpatch.literal_offset(img, reader - BASE) == pool - BASE, name
+        assert struct.unpack_from(">I", stock, pool - BASE)[0] == old, name
+
+
+@needs_main
+def test_only_the_dispatcher_pools_are_boot_critical():
+    import bootcrit
+    closure = bootcrit.closure(MAIN.read_bytes(), BASE, byteorder=">")
+    for name, pool, *_ in P.CALLS:
+        assert bool(closure.hit(pool - BASE, pool - BASE + 4)) == (pool in P.GATED), name
+
+
+@needs_main
+@needs_toolchain
+def test_patch_applies_and_validates():
+    import validate
+    from players.cdj850 import GATED_BOOT_POOLS, MAIN_PROFILE
+    stock = MAIN.read_bytes()
+    report, spans = {}, {}
+    out = patch_main.patch(stock, patch_main.with_loader(NAMES, "cdj850"), "cdj850", report, spans)
+    assert all(report[n][0] == "applied" for n in NAMES), report
+    p = payloadbuild.build(["exfat"], "cdj850")
+    for name, pool, old, *_ in P.CALLS:
+        symbol = "exfat_" + name
+        want = payloadbuild.lookup(p.symbols, payloadbuild.gate_name(symbol))
+        assert struct.unpack_from(">I", out, pool - BASE)[0] == want, name
+    rep = validate.Report()
+    validate.check_main_image(stock, out, MAIN_PROFILE, spans, rep, gated_boot_pools=GATED_BOOT_POOLS)
+    assert rep.exit_code == 0, rep.text()
+
+
+@needs_toolchain
+def test_frames_are_small_and_the_payload_fits():
+    p = payloadbuild.build(["exfat"], "cdj850")
+    assert len(p.blob) < 16 * 1024
+
+
+# ---- live ---------------------------------------------------------------------------
+
+def _qemu():
+    import cdj850_trace
+    return cdj850_trace.qemu_binary()
+
+
+needs_live = pytest.mark.skipif(not (FLASH.is_file() and _qemu() and os.name != "nt"),
+                                reason="needs extract/cdj850/flash_cdj850.bin and the cdj850 QEMU")
+
+
+def _wav(seconds=20, rate=44100):
+    import math
+    second = b"".join(struct.pack("<hh", int(12000 * math.sin(2 * math.pi * 440 * i / rate)),
+                                  int(12000 * math.sin(2 * math.pi * 660 * i / rate))) for i in range(rate))
+    data = second * seconds
+    return struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 1, 2, rate,
+                       rate * 4, 4, 16, b"data", len(data)) + data
+
+
+def _tracks(root):
+    wav = _wav()
+    (root / "Music" / "Älbum").mkdir(parents=True)
+    (root / "Music" / "Älbum" / "ALPHA.wav").write_bytes(wav)
+    (root / "Music" / "Älbum" / "BETA long name.wav").write_bytes(wav)
+    (root / "Other").mkdir()
+    (root / "Other" / "GAMMA.wav").write_bytes(wav)
+    return root
+
+
+def _usbmng():
+    """PIONEER/USBANLZ/USBMNG.DAT as the deck writes it on a fresh FAT stick:
+    a PMNG and a PTBL header, then zeros (400,058 bytes)."""
+    head = struct.pack(">4sIII16x", b"PMNG", 0x20, 400058, 1) + struct.pack(">4sIIII", b"PTBL", 0x14, 400026, 2, 200003)
+    return head + bytes(400058 - len(head))
+
+
+@pytest.fixture(scope="module")
+def media(tmp_path_factory):
+    """Folder mode (no rekordbox export): two folders, WAV tracks, one fragmented,
+    and what a CDJ creates on a stick it has seen: PIONEER/CDJ, PIONEER/MPJ and
+    PIONEER/USBANLZ/USBMNG.DAT."""
+    root = _tracks(tmp_path_factory.mktemp("exfat-media"))
+    (root / "PIONEER" / "USBANLZ").mkdir(parents=True)
+    (root / "PIONEER" / "CDJ").mkdir()
+    (root / "PIONEER" / "MPJ").mkdir()
+    (root / "PIONEER" / "USBANLZ" / "USBMNG.DAT").write_bytes(_usbmng())
+    return root
+
+
+@pytest.fixture(scope="module")
+def bare_media(tmp_path_factory):
+    """The same tracks without PIONEER: the deck wants to create it."""
+    return _tracks(tmp_path_factory.mktemp("exfat-bare"))
+
+
+def _exfat_image(media, out, layout="mbr", cluster_kb=32):
+    import exfat_image
+    exfat_image.make_image(str(media), str(out), 64, layout, cluster_kb,
+                           fragment=["Music/Älbum/BETA long name.wav"])
+    return out
+
+
+def _flash(tmp, names):
+    out = tmp / "flash.bin"
+    out.write_bytes(patch_main.patch_flash(FLASH.read_bytes(), names, "cdj850") if names else FLASH.read_bytes())
+    return out
+
+
+# USB, FOLDER, Music, Älbum, cursor to BETA (the fragmented file), load it.
+LOAD_BETA = "6000:usb:200,9000:enter:200,11000:enter:200,13000:enter:200,15500:rot+1,17000:enter:200"
+
+
+def _session(img, flash, script, secs=300, stats=None):
+    """Runs until the track has played 200 sectors (emulated time, so a busy
+    host only makes it slower) or `secs` of wall time pass."""
+    import cdj850_trace as t
+    with t.Deck(img, script=script, flash=flash) as d:
+        t0, samples = time.monotonic(), []
+        while time.monotonic() - t0 < secs:
+            time.sleep(5)
+            samples.append((d.rb(0x0CE6D147), d.rb(0x0CE6D25F), d.rh(0x0C7F645C)))
+            if samples[-1][1] == 3 and samples[-1][2] > 200:
+                break
+        lines = [ln for ln in d.lines if "display mode" in ln]
+        st = struct.unpack(">8Ii", d.dump(stats, 36)) if stats else None
+    return samples, lines, st
+
+
+def _stats_symbol(mods):
+    p = payloadbuild.build(mods, "cdj850")
+    return payloadbuild.lookup(p.symbols, "exfat_stats")
+
+
+@needs_live
+def test_live_stock_says_no_usb(media, tmp_path):
+    img = _exfat_image(media, tmp_path / "x.img")
+    import cdj850_trace as t
+    with t.Deck(img, script="6000:usb:200", flash=_flash(tmp_path, [])) as d:
+        d.wait_line("NO USB", timeout=300)
+        mounted = d.rb(0x0CE6D147)
+    assert mounted == 0
+
+
+@needs_live
+@needs_toolchain
+@pytest.mark.parametrize("layout", ["mbr", "gpt"])
+def test_live_exfat_folder_browse_load_and_play(media, tmp_path, layout):
+    img = _exfat_image(media, tmp_path / "x.img", layout)
+    flash = _flash(tmp_path, NAMES)
+    samples, lines, st = _session(img, flash, LOAD_BETA, stats=_stats_symbol(["exfat"]))
+    mounted, state, sector = samples[-1]
+    assert mounted == 1
+    assert any("[Music]" in ln for ln in lines) and any("BETA long name" in ln for ln in lines), lines[-8:]
+    assert not any("USB ERROR" in ln for ln in lines), lines
+    assert state == 3 and sector > 200, samples
+    mounts, opens, reads, writes, dirs, refused, errors, last_refused, last_error = st
+    assert mounts >= 1 and opens >= 1 and reads > 50 and dirs >= 2 and errors == 0, st
+
+
+@needs_live
+@needs_toolchain
+def test_live_fat_stick_plays_with_the_mod(media, tmp_path):
+    pytest.importorskip("pyfatfs")
+    img = tmp_path / "f.img"
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "media" / "make_usb_image.py"), str(media), str(img), "64"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    samples, lines, st = _session(img, _flash(tmp_path, NAMES), LOAD_BETA, stats=_stats_symbol(["exfat"]))
+    assert samples[-1][1] == 3 and samples[-1][2] > 200, samples
+    assert st[:7] == (0, 0, 0, 0, 0, 0, 0), st                  # nothing went through the exFAT code
+
+
+@needs_live
+@needs_toolchain
+def test_live_exfat_with_every_mod(media, tmp_path):
+    """exfat next to every other production mod (one payload, shared hook sites)."""
+    import patch_update
+    folders = ["tempo_wide", "bpm999", "bpm_decimals", "quant_loops", "info_order", "browse", "loop_resize",
+               "loop_roll", "hot_cues", "bpm_lock", "phase_meter", "waveform", "auto_standby", "flac",
+               "version_display", "exfat"]
+    rows, reg = patch_update.conf_rows("cdj850"), patch_update.registry("cdj850")
+    names = []
+    for f in folders:
+        names += [n for n in rows[f] if n in reg and n not in names]
+    payload_mods = sorted(set(folders) & set(payloadbuild.payload_mods("cdj850")))
+    img = _exfat_image(media, tmp_path / "x.img")
+    samples, lines, st = _session(img, _flash(tmp_path, names), LOAD_BETA, stats=_stats_symbol(payload_mods))
+    assert samples[-1][0] == 1 and samples[-1][1] == 3 and samples[-1][2] > 200, samples
+    assert st[6] == 0, st
+
+
+@needs_live
+@needs_toolchain
+def test_live_exfat_without_pioneer_folder(bare_media, tmp_path):
+    """The deck creates /PIONEER, its CDJ and MPJ folders and USBMNG.DAT on a
+    stick that has none; on exFAT these are refused (no allocation yet), so
+    USB ERROR shows for a moment, and the stick still browses and plays."""
+    img = _exfat_image(bare_media, tmp_path / "x.img")
+    samples, lines, st = _session(img, _flash(tmp_path, NAMES), LOAD_BETA, stats=_stats_symbol(["exfat"]))
+    assert any("USB ERROR" in ln for ln in lines)
+    assert samples[-1][1] == 3 and samples[-1][2] > 200, samples
+    assert st[5] >= 1 and st[6] == 0, st                        # refused mkdir, no read errors
