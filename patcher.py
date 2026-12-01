@@ -13,8 +13,9 @@ from patch_update import conf_rows
 
 MODEL = "cdj850"
 
-# Every mod here has been tested on a CDJ-850. Standard holds the ones with no
-# known issues; Experimental adds the ones that work but still have minor issues.
+# Every mod here except HIRES has been tested on a CDJ-850. Standard holds the
+# ones with no known issues; Experimental adds the ones that work but still have
+# minor issues, and HIRES, which has been tested in the emulator only.
 ALWAYS_ON = (
     "version_display",
     "bpm999",
@@ -36,6 +37,10 @@ KNOWN_ISSUES = (
     "waveform",
     "loop_roll",
 )
+# Always on in Experimental; no UTILITY item.
+HIRES = (
+    "hires",
+)
 
 ALWAYS_ON_LABELS = [
     "Version display (VERSION No. in UTILITY)",
@@ -52,6 +57,9 @@ SWITCHABLE_LABELS = [
     "Phase meter on INFO page 2 (UTILITY: PHASE METER)",
     "INFO screen order (UTILITY: INFO ORDER)",
     "Browse played markers & BPM/key sort (UTILITY: BROWSE MODS)",
+]
+HIRES_LABELS = [
+    "96/88.2 kHz WAV/AIFF playback (experimental, emulator-tested only)",
 ]
 KNOWN_ISSUES_LABELS = [
     "Hot cues on BEAT 1/2/4 (UTILITY: HOT CUES + BEAT SELECT + RELOOP)",
@@ -75,12 +83,13 @@ BUILDS = {
         "title": "Experimental build",
         "badge": "Minor issues",
         "description": (
-            "Standard plus Hot cues, the zoomed scrolling waveform and Slip mode (loop roll, reverse, scratch, pause). "
-            "These are hardware tested too, but still have minor known issues."
+            "Standard plus Hot cues, the zoomed scrolling waveform and Slip mode (loop roll, reverse, scratch, pause), "
+            "which are hardware tested but still have minor known issues, and 96/88.2 kHz WAV/AIFF playback, "
+            "which has only been tested in the emulator."
         ),
-        "alwaysOn": ALWAYS_ON_LABELS,
+        "alwaysOn": ALWAYS_ON_LABELS + HIRES_LABELS,
         "toggleable": SWITCHABLE_LABELS + KNOWN_ISSUES_LABELS,
-        "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES,
+        "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + HIRES,
     },
     "stock": {
         "title": "Restore stock",
@@ -96,7 +105,7 @@ BUILDS = {
 }
 
 rows = conf_rows()
-MODS = {name: rows[name] for name in ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES}
+MODS = {name: rows[name] for name in ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + HIRES}
 
 
 def prebuilt_payload(folders, model):
