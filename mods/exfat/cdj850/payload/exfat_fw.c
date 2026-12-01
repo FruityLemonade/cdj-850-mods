@@ -34,6 +34,8 @@
 #define VOL_READ        C850_FN(0x0C01D0D6, int, (u32 vol, u32 lba, void *buf, u32 n))
 #define VOL_WRITE       C850_FN(0x0C01D0F0, int, (u32 vol, u32 lba, void *buf, u32 n))
 #define SET_ERRNO       C850_FN(0x0C0951BE, u32, (int err, u32 ret))
+/* errno = err, handle +0x14 = err (handle 0: none); 0, or -1 when err < 0 */
+#define SET_ERRNO_RET   C850_FN(0x0C09519A, int, (int err, u32 handle))
 #define DELAY_MS        C850_FN(0x0C0CE5E8, int, (int ms))
 
 #define VOL_TYPE(v)     C850_U8((v) + 0x10)
@@ -512,19 +514,22 @@ int exfat_setattr(const u16 *path, u32 attr)
     return (int)SET_ERRNO(r ? err_of(r) : 0, 0);
 }
 
-/* chsize. Like the stock routine: the handle comes back, errno says how it went. */
+/* chsize. Like the stock routine, which ends in FUN_0C09519A(errno, handle): errno is set and
+ * kept in the handle (+0x14), and the result is 0, or -1 for a negative errno. The ANLZ writer's
+ * wrapper 0x0C08915A takes anything else as a failure (the hot-cue save then skips the header
+ * rewrite and the USBMNG.DAT flag and returns -3). */
 int exfat_truncate(u32 h, u32 size)
 {
     int r;
     if (!ours_handle(h))
         return S_TRUNCATE(h, size);
     if (C850_U8(h + FILE_INUSE) == 0x01)
-        return (int)SET_ERRNO(-5, h);
+        return SET_ERRNO_RET(-5, h);
     lock();
     r = exf_truncate(file_of(h), size);
     sync_size(h);
     unlock();
-    return (int)SET_ERRNO(r ? err_of(r) : 0, h);
+    return SET_ERRNO_RET(r ? err_of(r) : 0, h);
 }
 
 /* The stock mkdir returns 0 and leaves `out` alone; a folder that is
