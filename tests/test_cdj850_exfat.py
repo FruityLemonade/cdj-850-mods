@@ -97,8 +97,10 @@ def test_patch_applies_and_validates():
 
 @needs_toolchain
 def test_frames_are_small_and_the_payload_fits():
+    # 19.5 KB with allocation; what binds is the hot_cues cache above every payload
+    # (tests/test_cdj850_hot_cues.py::test_cache_lies_above_every_cdj850_payload)
     p = payloadbuild.build(["exfat"], "cdj850")
-    assert len(p.blob) < 16 * 1024
+    assert len(p.blob) < 24 * 1024
 
 
 # ---- live ---------------------------------------------------------------------------
@@ -174,11 +176,13 @@ def _flash(tmp, names):
 LOAD_BETA = "6000:usb:200,9000:enter:200,11000:enter:200,13000:enter:200,15500:rot+1,17000:enter:200"
 
 
-def _session(img, flash, script, secs=300, stats=None):
+def _session(img, flash, script, secs=300, stats=None, keep=None):
     """Runs until the track has played 200 sectors (emulated time, so a busy
-    host only makes it slower) or `secs` of wall time pass."""
+    host only makes it slower) or `secs` of wall time pass. `keep`: a path
+    that gets the stick as the deck left it."""
     import cdj850_trace as t
-    with t.Deck(img, script=script, flash=flash) as d:
+    with t.Deck(img, script=script, flash=flash, writable=keep is not None) as d:
+        written = d.usb
         t0, samples = time.monotonic(), []
         while time.monotonic() - t0 < secs:
             time.sleep(5)
@@ -187,6 +191,8 @@ def _session(img, flash, script, secs=300, stats=None):
                 break
         lines = [ln for ln in d.lines if "display mode" in ln]
         st = struct.unpack(">8Ii", d.dump(stats, 36)) if stats else None
+    if keep is not None:
+        shutil.copyfile(written, keep)
     return samples, lines, st
 
 
@@ -257,10 +263,63 @@ def test_live_exfat_with_every_mod(media, tmp_path):
 @needs_toolchain
 def test_live_exfat_without_pioneer_folder(bare_media, tmp_path):
     """The deck creates /PIONEER, its CDJ and MPJ folders and USBMNG.DAT on a
-    stick that has none; on exFAT these are refused (no allocation yet), so
-    USB ERROR shows for a moment, and the stick still browses and plays."""
+    stick that has none. On exFAT that now works as on FAT: no USB ERROR, the
+    stick plays, and afterwards the volume is consistent (reference reader,
+    and fsck_exfat on macOS) and holds what the deck made."""
+    import test_cdj850_exfat_core as core
+    import test_make_exfat_image as ref
     img = _exfat_image(bare_media, tmp_path / "x.img")
-    samples, lines, st = _session(img, _flash(tmp_path, NAMES), LOAD_BETA, stats=_stats_symbol(["exfat"]))
-    assert any("USB ERROR" in ln for ln in lines)
+    after = tmp_path / "after.img"
+    samples, lines, st = _session(img, _flash(tmp_path, NAMES), LOAD_BETA, stats=_stats_symbol(["exfat"]),
+                                  keep=after)
+    img = after
+    assert not any("USB ERROR" in ln for ln in lines), lines
     assert samples[-1][1] == 3 and samples[-1][2] > 200, samples
-    assert st[5] >= 1 and st[6] == 0, st                        # refused mkdir, no read errors
+    assert st[5] == 0 and st[6] == 0, st                        # nothing refused, no errors
+    fs = ref.ExFat(ref.volume_of(img.read_bytes(), "mbr"))
+    pio = fs.listdir()["PIONEER"]
+    names = fs.listdir(*pio[1:])
+    assert {"CDJ", "MPJ", "USBANLZ"} <= set(names), names
+    assert fs.bitmap_matches()
+    core.fsck(str(img))
+
+
+@needs_live
+@needs_toolchain
+def test_live_utility_settings_saved_to_an_exfat_stick(media, tmp_path):
+    """A UTILITY change writes /PIONEER/MODSET.DAT (created, w+) on exFAT as on
+    FAT (tests/test_cdj850_usb_settings.py), and another deck takes it from the stick."""
+    import test_cdj850_usb_settings as us
+    import test_make_exfat_image as ref
+    import test_cdj850_exfat_core as core
+    import cdj850_trace as t
+    names = list(us.QUANT + us.WAVE)
+    names += [n for n in NAMES if n not in names]
+    fresh = patch_main.patch_flash(FLASH.read_bytes(), names, "cdj850")
+    (tmp_path / "flash1.bin").write_bytes(fresh)
+    (tmp_path / "flash2.bin").write_bytes(fresh)
+    p = payloadbuild.build(["quant_loops", "waveform", "exfat"], "cdj850")
+    sym = lambda n: payloadbuild.lookup(p.symbols, "c850_ui_usb_" + n)
+    stats = payloadbuild.lookup(p.symbols, "exfat_stats")
+    img = _exfat_image(media, tmp_path / "x.img")
+
+    script = "6000:usb:200,14000:menu:1700,17000:rot+10,18500:enter:200"
+    with t.Deck(img, flash=tmp_path / "flash1.bin", script=script, writable=True) as d:
+        written = d.usb
+        d.wait_line("[WAVE PLAYHEAD]", "[LEFT 1/3]", timeout=300)
+        d.wait_line("[WAVE PLAYHEAD]", "[CENTER]", timeout=120)
+        d.wait_line("input release enter", timeout=120)
+        time.sleep(2)
+        assert (d.rw(sym("loads")), d.rw(sym("saves")), d.rw(sym("errors"))) == (0, 1, 0)
+        st = struct.unpack(">8Ii", d.dump(stats, 36))
+    assert st[5] == 0 and st[6] == 0, st
+    carried = tmp_path / "carried.img"
+    shutil.copyfile(written, carried)
+    fs = ref.ExFat(ref.volume_of(carried.read_bytes(), "mbr"))
+    assert fs.get("PIONEER/MODSET.DAT")[1] == us._file(us.WAVE_CENTER)
+    assert fs.bitmap_matches()
+    core.fsck(str(carried))
+
+    with t.Deck(carried, flash=tmp_path / "flash2.bin", script="6000:usb:200,14000:menu:1700,17000:rot+10") as d:
+        d.wait_line("[WAVE PLAYHEAD]", "[CENTER]", timeout=300)
+        assert d.rw(sym("loads")) == 1 and d.rb(us.SETTINGS + 0x21) == 0

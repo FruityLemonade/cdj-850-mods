@@ -59,7 +59,7 @@ WHAT = {
     "close": "fclose",
     "flush": "fflush",
     "read": "fread",
-    "write": "fwrite (in place only)",
+    "write": "fwrite",
     "seek": "fseek",
     "tell": "ftell",
     "eof": "feof",
@@ -67,10 +67,10 @@ WHAT = {
     "remove": "remove (refused)",
     "rename": "rename (refused)",
     "getattr": "attributes",
-    "setattr": "set attributes (refused)",
+    "setattr": "set attributes",
     "size": "file size",
-    "truncate": "truncate (refused)",
-    "mkdir": "mkdir (refused)",
+    "truncate": "truncate (chsize)",
+    "mkdir": "mkdir",
     "dir_open": "opendir by path",
     "dir_open_at": "opendir by location",
     "dir_close": "closedir",
@@ -78,7 +78,7 @@ WHAT = {
     "space_total": "volume size",
     "space_free": "free space",
     "label": "volume label",
-    "shortpath": "8.3 path (refused)",
+    "shortpath": "8.3 path",
 }
 
 

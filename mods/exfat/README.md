@@ -5,8 +5,10 @@ only knows FAT12, FAT16 and FAT32: it rejects an exFAT stick and shows
 `NO USB`.
 
 With the mod an exFAT stick mounts, browses (rekordbox database or folders)
-and plays every format the deck plays, FLAC included with the `flac` mod.
-FAT sticks keep running the stock FAT code.
+and plays every format the deck plays, FLAC included with the `flac` mod. The
+deck can also write to it as it does to a FAT stick: hot cues, UTILITY
+settings (`MODSET.DAT`), `USBMNG.DAT` and the `PIONEER` folders. FAT sticks
+keep running the stock FAT code.
 
 ## What works on exFAT, and what does not (yet)
 
@@ -15,20 +17,28 @@ FAT sticks keep running the stock FAT code.
 | Mount (MBR partition type 07, GPT, or no partition table) | yes | 512-byte sectors, any cluster size |
 | rekordbox database browse, track load, playback, search | yes | `export.pdb` is opened `r+` and its pages are rewritten in place, as on FAT |
 | Folder browse | yes | long names, Unicode; lookups are exact first, then case-insensitive (ASCII and Latin-1) |
-| Writes inside an existing file | yes | never past the file's valid data length |
-| New files and folders, growing or truncating files, renaming, deleting, attributes | **no** | refused with an error, like a full stick |
-| Hot cues *saved* to the stick, UTILITY settings in `MODSET.DAT`, history | **no** | they need new space on the stick; everything still works for the session |
+| Writes inside an existing file | yes | |
+| New files and folders, growing and truncating files | yes | names the deck creates (ASCII); see below |
+| Hot cues saved to the stick, UTILITY settings in `MODSET.DAT`, `USBMNG.DAT`, `/PIONEER` on a new stick | yes | |
+| Attributes (read-only, hidden, system, archive) | yes | the deck hides `PIONEER` after creating it |
+| Renaming, deleting | **no** | refused with an error; the deck does not use them in normal play |
 | Firmware updates from an exFAT stick | **no** | service mode runs stock code by design: use a FAT32 stick for `C850MAIN.UPD` |
 
-On a stick it has not seen before, the deck creates `/PIONEER/CDJ` and
-`/PIONEER/MPJ` at mount and `/PIONEER/USBANLZ/USBMNG.DAT`. A stick without
-`/PIONEER` also needs `/PIONEER` and `/PIONEER/USBANLZ` created. On exFAT these
-are refused, so `USB ERROR` shows for about 2 seconds: once at mount (a
-missing folder) and once at the first track load (a missing `USBMNG.DAT`).
-Browsing and playback then work as normal. To avoid the message, copy the
-`PIONEER` folder from a FAT stick the deck has used once onto the exFAT stick.
-It holds those folders and a 400 KB `USBMNG.DAT`, and the rekordbox export
-next to them is kept.
+How writes are kept safe:
+
+- New space comes from the allocation bitmap. A file that was one contiguous
+  run (NoFatChain) and cannot grow in place gets a FAT chain.
+- Data goes to the stick before the directory entry that points at it, and a
+  shrinking file's entry is written before its clusters are freed. Pulling the
+  stick mid-write can lose clusters (a checker reclaims them) but cannot make
+  two files share one.
+- While a change is in flight the boot sector's `VolumeDirty` flag is set, so
+  Windows and macOS offer to check the stick if it was pulled. A stick that
+  was already dirty is left marked. `PercentInUse` is set to "not known"
+  (`0xFF`), which the spec allows; computers recount it.
+- The deck has no clock, so new files and folders are dated 2026-01-01.
+- Volumes with two FATs (TexFAT, rare on sticks) and volumes without an
+  allocation bitmap only take writes inside existing files.
 
 ## How it works
 
@@ -47,11 +57,9 @@ firmware side. In short:
   the path, handle or directory belongs to the exFAT volume. If not, it calls
   the stock function it replaced. Handles and directories use the stock slot
   tables, so the stock removal and cleanup paths treat them like their own.
-- **The exFAT code** ([`exfat_core.c`](payload/exfat_core.c), about 5 KB) is
-  freestanding C written from the specification. It reads the FAT or
-  NoFatChain runs, checks every entry set's checksum, and never allocates or
-  changes metadata. The whole mod adds about 13 KB to the shared SDRAM
-  payload.
+- **The exFAT code** ([`exfat_core.c`](payload/exfat_core.c)) is freestanding
+  C written from the specification. It reads the FAT or NoFatChain runs,
+  checks every entry set's checksum, and allocates through the bitmap.
 
 ## Build and run
 
@@ -77,12 +85,17 @@ python3 scripts/media/make_usb_image.py <folder> x.img 256 --fs exfat --exfat-la
 
 - `tests/test_cdj850_exfat_core.py`: the exFAT code on the host (ASan/UBSan)
   against images in three layouts and four cluster sizes. Every file is read
-  in several chunk shapes, writes are checked with an independent reader,
-  refusals leave the image untouched, and broken entry sets are skipped.
+  in several chunk shapes, and broken entry sets are skipped. Writes cover what
+  the deck creates on a new stick, NoFatChain-to-chain conversion, truncation,
+  directories growing past a cluster, a full volume, and random operation
+  sequences against a model. After each one an independent reader checks every
+  checksum, name hash and the bitmap, and on macOS `fsck_exfat` checks the
+  volume.
 - `tests/test_cdj850_exfat.py`: anchors, boot-critical placement, the
   validator, and live boots. These show stock `NO USB`, folder browse and
   playback on MBR and GPT exFAT, a FAT stick that runs no exFAT code, exFAT
-  next to every other production mod, and a stick without `/PIONEER`.
+  next to every other production mod, and a stick without `/PIONEER` that the
+  deck sets up itself (checked with `fsck_exfat` afterwards).
 - `tests/test_make_exfat_image.py`: the image writer.
 
 **Flashing a modified firmware update is at your own risk.** This mod has run

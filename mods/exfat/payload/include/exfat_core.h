@@ -13,9 +13,15 @@
  * data partition, or a volume at LBA 0), walks directories (File, Stream
  * Extension and File Name entry sets, set checksums verified), looks up
  * paths (exact match, else ASCII/Latin-1 case folding), reads files through
- * the FAT or as NoFatChain runs, and writes inside a file's valid data
- * length. It never allocates clusters, creates or renames entries or changes
- * any metadata, so a write cannot change the volume's structure.
+ * the FAT or as NoFatChain runs, and writes files. Writes may allocate:
+ * files and directories are created (ASCII names), grown and truncated
+ * through the allocation bitmap, with a NoFatChain run turned into a FAT
+ * chain when the next cluster is taken. Data goes to the disk before the
+ * entry set that points at it, and the boot sector's VolumeDirty flag is
+ * set while any metadata change is in flight (PercentInUse becomes 0xFF,
+ * "not known"). Volumes with two FATs (TexFAT) or without an allocation
+ * bitmap only take writes inside existing allocations. Remove and rename
+ * are not provided.
  */
 #ifndef EXFAT_CORE_H
 #define EXFAT_CORE_H
@@ -35,9 +41,11 @@ typedef unsigned int exf_u32;
 #define EXF_ECORRUPT   (-3)   /* a structure is out of range or a checksum is wrong */
 #define EXF_ENOENT     (-4)   /* no such file or directory */
 #define EXF_ENOTDIR    (-5)   /* a path component is a file */
-#define EXF_EROFS      (-6)   /* the file was opened read-only */
-#define EXF_ESPACE     (-7)   /* the write would need new space (past the valid data length) */
+#define EXF_EROFS      (-6)   /* opened read-only, a 4 GB+ file, or the volume cannot allocate */
+#define EXF_ESPACE     (-7)   /* no free cluster (or a size past 4 GB - 1) */
 #define EXF_EINVAL     (-8)
+#define EXF_EEXIST     (-9)   /* exf_create: the name is taken */
+#define EXF_ROOT_INDEX 0xFFFFFFFFu   /* exf_ent.index of the root directory */
 
 /* Sector I/O: `count` sectors of 512 bytes at absolute `lba`; 0 = success. */
 typedef int (*exf_io_fn)(void *ctx, exf_u32 lba, void *buf, exf_u32 count);
@@ -54,6 +62,14 @@ struct exf_vol {
     exf_u32 fat_lba, heap_lba, clusters, root;
     exf_u32 serial;
     exf_u8 percent_in_use;
+    exf_u8 nfats;
+    exf_u8 was_dirty;       /* VolumeDirty was set at mount: left set */
+    exf_u32 bm_first;       /* allocation bitmap's first cluster, 0 = no allocation */
+    exf_u32 bm_bytes;
+    exf_u32 bm_ci, bm_cc;   /* its cluster cache */
+    exf_u32 hint;           /* where the next cluster search starts */
+    exf_u32 free_cl;        /* free clusters, 0xFFFFFFFF until counted */
+    exf_u32 busy;           /* metadata changes in flight (VolumeDirty is set while > 0) */
 };
 
 /* A run of clusters: a directory or a file's data. size 0xFFFFFFFF = until the chain ends. */
@@ -94,6 +110,11 @@ struct exf_file {
     exf_u32 buf_n;          /* sectors held (0 = empty) */
     exf_u8 buf_dirty;
     exf_u8 writable;
+    exf_u8 big;             /* DataLength >= 4 GB: never written */
+    exf_u8 meta;            /* the entry set is behind (size, valid, clusters) */
+    exf_u32 alloc;          /* clusters allocated */
+    struct exf_run dir;     /* where the entry set is */
+    exf_u32 index;
 };
 
 int exf_mount(struct exf_vol *v);
@@ -102,7 +123,8 @@ int exf_dir_open(const struct exf_ent *e, struct exf_dir *d);
 /* 1 = an entry set was decoded into *e, 0 = end of the directory, < 0 error. */
 int exf_dir_next(struct exf_vol *v, struct exf_dir *d, struct exf_ent *e);
 /* `path` is 16-bit, NUL-terminated, relative to the root, '/' or '\\' separated.
- * An empty path (or only separators) yields the root directory. `d` is scratch. */
+ * An empty path (or only separators) yields the root directory (index
+ * EXF_ROOT_INDEX). `d` is scratch. */
 int exf_lookup(struct exf_vol *v, const exf_u16 *path, struct exf_ent *e, struct exf_dir *d);
 /* Re-reads the entry set at `dir`/`index` (the location exf_dir_next reported). */
 int exf_entry_at(struct exf_vol *v, const struct exf_run *dir, exf_u32 index, struct exf_ent *e);
@@ -117,6 +139,18 @@ int exf_open(struct exf_vol *v, const struct exf_ent *e, struct exf_file *f,
 int exf_read(struct exf_file *f, void *dst, exf_u32 n);           /* bytes read, or < 0 */
 int exf_write(struct exf_file *f, const void *src, exf_u32 n);    /* bytes written, or < 0 */
 int exf_seek(struct exf_file *f, exf_u32 pos);                    /* 0, or < 0 past the end */
+/* Writes the buffered data, then the entry set if the size changed. */
 int exf_flush(struct exf_file *f);
+/* chsize: shrinking frees clusters, growing appends zeros; the position stays. */
+int exf_truncate(struct exf_file *f, exf_u32 size);
+
+/* Creates an empty file (dir = 0) or directory at `path` (its parent must
+ * exist; the last component ASCII 0x20..0x7E without * / : < > ? \ | ").
+ * On success *e is the new entry. `d` is scratch. */
+int exf_create(struct exf_vol *v, const exf_u16 *path, int dir, struct exf_ent *e, struct exf_dir *d);
+/* Sets read-only, hidden, system and archive (0x27) of an entry; the directory bit stays. */
+int exf_setattr(struct exf_vol *v, const struct exf_ent *e, exf_u32 attr);
+/* Free clusters from the allocation bitmap (counted once, then kept up to date). */
+int exf_free_clusters(struct exf_vol *v, exf_u32 *out);
 
 #endif

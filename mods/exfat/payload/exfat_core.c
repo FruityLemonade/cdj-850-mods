@@ -13,6 +13,9 @@ static exf_u32 le32(const exf_u8 *p)
     return (exf_u32)p[0] | (exf_u32)p[1] << 8 | (exf_u32)p[2] << 16 | (exf_u32)p[3] << 24;
 }
 
+static void st16(exf_u8 *p, exf_u32 x) { p[0] = (exf_u8)x; p[1] = (exf_u8)(x >> 8); }
+static void st32(exf_u8 *p, exf_u32 x) { st16(p, x); st16(p + 2, x >> 16); }
+
 static void copy(void *dst, const void *src, exf_u32 n)
 {
     exf_u8 *d = dst;
@@ -44,6 +47,18 @@ static const exf_u8 *win(struct exf_vol *v, exf_u32 lba)
     return v->win;
 }
 
+/* Writes the window back after a change made through win_w(). */
+static exf_u8 *win_w(struct exf_vol *v, exf_u32 lba) { return (exf_u8 *)win(v, lba); }
+
+static int win_put(struct exf_vol *v)
+{
+    if (v->write(v->ctx, v->win_lba, v->win, 1)) {
+        v->win_valid = 0;
+        return EXF_EIO;
+    }
+    return 0;
+}
+
 /* ---- clusters -------------------------------------------------------------- */
 
 static exf_u32 cluster_lba(const struct exf_vol *v, exf_u32 cl)
@@ -54,6 +69,13 @@ static exf_u32 cluster_lba(const struct exf_vol *v, exf_u32 cl)
 static int valid_cluster(const struct exf_vol *v, exf_u32 cl)
 {
     return cl >= 2 && cl - 2 < v->clusters;
+}
+
+/* Clusters that hold `bytes`. */
+static exf_u32 clusters_of(const struct exf_vol *v, exf_u32 bytes)
+{
+    exf_u32 cshift = v->spc_shift + 9u;
+    return (bytes >> cshift) + ((bytes & ((1u << cshift) - 1)) != 0);
 }
 
 static int fat_next(struct exf_vol *v, exf_u32 cl, exf_u32 *next)
@@ -138,6 +160,8 @@ static int take_vbr(struct exf_vol *v, exf_u32 lba)
     v->serial = le32(s + 100);
     v->spc_shift = s[109];
     v->percent_in_use = s[112];
+    v->nfats = s[110];
+    v->was_dirty = (s[106] & 2) != 0;
     if (!v->clusters || !valid_cluster(v, v->root) || le32(s + 84) * 128u < v->clusters + 2)
         return EXF_ECORRUPT;
     return 0;
@@ -178,7 +202,7 @@ static int find_gpt(struct exf_vol *v)
     return EXF_ENOFS;
 }
 
-int exf_mount(struct exf_vol *v)
+static int find_volume(struct exf_vol *v)
 {
     const exf_u8 *s;
     exf_u8 types[4];
@@ -211,13 +235,29 @@ int exf_mount(struct exf_vol *v)
     return EXF_ENOFS;
 }
 
+static void find_bitmap(struct exf_vol *v);
+
+int exf_mount(struct exf_vol *v)
+{
+    int r = find_volume(v);
+    v->bm_first = 0;
+    v->bm_ci = v->bm_cc = 0;
+    v->hint = 2;
+    v->free_cl = EOC;
+    v->busy = 0;
+    if (!r)
+        find_bitmap(v);
+    return r;
+}
+
 /* ---- directories ----------------------------------------------------------- */
 
-/* Copies entry `index` of `d`'s run into e32; 0, 1 at the end of the run, or < 0. */
-static int read_entry(struct exf_vol *v, struct exf_dir *d, exf_u32 index, exf_u8 *e32)
+/* Loads the sector of entry `index` of `d`'s run into the window; *at is the
+ * entry in it. 0, 1 at the end of the run, or < 0. */
+static int entry_win(struct exf_vol *v, struct exf_dir *d, exf_u32 index, exf_u8 **at)
 {
     exf_u32 off = index * 32, cl, cshift = v->spc_shift + 9;
-    const exf_u8 *s;
+    exf_u8 *s;
     int r;
 
     if (index >= 0x8000000u || off >= d->run.size)
@@ -227,11 +267,31 @@ static int read_entry(struct exf_vol *v, struct exf_dir *d, exf_u32 index, exf_u
         return r;
     if (cl == EOC)
         return 1;
-    s = win(v, cluster_lba(v, cl) + ((off >> 9) & ((1u << v->spc_shift) - 1)));
+    s = win_w(v, cluster_lba(v, cl) + ((off >> 9) & ((1u << v->spc_shift) - 1)));
     if (!s)
         return EXF_EIO;
-    copy(e32, s + (off & 511), 32);
+    *at = s + (off & 511);
     return 0;
+}
+
+/* Copies entry `index` of `d`'s run into e32; 0, 1 at the end of the run, or < 0. */
+static int read_entry(struct exf_vol *v, struct exf_dir *d, exf_u32 index, exf_u8 *e32)
+{
+    exf_u8 *at;
+    int r = entry_win(v, d, index, &at);
+    if (!r)
+        copy(e32, at, 32);
+    return r;
+}
+
+static int write_entry(struct exf_vol *v, struct exf_dir *d, exf_u32 index, const exf_u8 *e32)
+{
+    exf_u8 *at;
+    int r = entry_win(v, d, index, &at);
+    if (r)
+        return r < 0 ? r : EXF_ECORRUPT;
+    copy(at, e32, 32);
+    return win_put(v);
 }
 
 int exf_root(struct exf_vol *v, struct exf_dir *d)
@@ -415,24 +475,27 @@ static int name_cmp(const exf_u16 *a, exf_u32 alen, const exf_u16 *b, exf_u32 bl
 
 static int is_sep(exf_u16 c) { return c == '/' || c == '\\'; }
 
-int exf_lookup(struct exf_vol *v, const exf_u16 *path, struct exf_ent *e, struct exf_dir *d)
+/* exf_lookup of the path [path, end). */
+static int lookup_n(struct exf_vol *v, const exf_u16 *path, const exf_u16 *end, struct exf_ent *e,
+                    struct exf_dir *d)
 {
     exf_u32 len, best_index = 0;
     struct exf_run best_dir = {0, 0, 0};
     int r, have;
 
     exf_root(v, d);
-    while (is_sep(*path))
+    while (path < end && is_sep(*path))
         path++;
-    if (!*path) {
+    if (path == end) {
         zero(e, sizeof *e);
         e->attr = EXF_ATTR_DIR;
         e->data = d->run;
         e->valid = e->data.size;
+        e->index = EXF_ROOT_INDEX;
         return 0;
     }
     for (;;) {
-        for (len = 0; path[len] && !is_sep(path[len]); len++)
+        for (len = 0; path + len < end && !is_sep(path[len]); len++)
             ;
         if (len > EXF_NAME_MAX)
             return EXF_ENOENT;
@@ -460,14 +523,22 @@ int exf_lookup(struct exf_vol *v, const exf_u16 *path, struct exf_ent *e, struct
             return EXF_ENOENT;
         }
         path += len;
-        while (is_sep(*path))
+        while (path < end && is_sep(*path))
             path++;
-        if (!*path)
+        if (path == end)
             return 0;
         r = exf_dir_open(e, d);
         if (r)
             return r;
     }
+}
+
+int exf_lookup(struct exf_vol *v, const exf_u16 *path, struct exf_ent *e, struct exf_dir *d)
+{
+    const exf_u16 *end = path;
+    while (*end)
+        end++;
+    return lookup_n(v, path, end, e, d);
 }
 
 /* ---- files ----------------------------------------------------------------- */
@@ -490,10 +561,15 @@ int exf_open(struct exf_vol *v, const struct exf_ent *e, struct exf_file *f,
     f->buf_n = 0;
     f->buf_dirty = 0;
     f->writable = writable ? 1 : 0;
+    f->big = e->size_hi != 0;
+    f->meta = 0;
+    f->alloc = clusters_of(v, e->data.size);
+    f->dir = e->dir;
+    f->index = e->index;
     return 0;
 }
 
-int exf_flush(struct exf_file *f)
+static int flush_buf(struct exf_file *f)
 {
     if (f->buf_dirty) {
         if (f->vol->write(f->vol->ctx, f->buf_lba, f->buf, f->buf_n))
@@ -520,7 +596,8 @@ static int locate(struct exf_file *f, exf_u32 pos, exf_u32 *lba, exf_u32 *left)
 }
 
 /* Makes the file buffer hold `lba` (reading ahead up to `left` sectors); returns its slot. */
-static int buffer(struct exf_file *f, exf_u32 lba, exf_u32 left, exf_u8 **at)
+/* `noread`: the caller overwrites the whole sector, so it is not read. */
+static int buffer(struct exf_file *f, exf_u32 lba, exf_u32 left, exf_u8 **at, int noread)
 {
     exf_u32 n;
     int r;
@@ -528,12 +605,12 @@ static int buffer(struct exf_file *f, exf_u32 lba, exf_u32 left, exf_u8 **at)
         *at = f->buf + (lba - f->buf_lba) * EXF_SECTOR;
         return 0;
     }
-    r = exf_flush(f);
+    r = flush_buf(f);
     if (r)
         return r;
-    n = left < f->buf_sectors ? left : f->buf_sectors;
+    n = noread ? 1 : left < f->buf_sectors ? left : f->buf_sectors;
     f->buf_n = 0;
-    if (f->vol->read(f->vol->ctx, lba, f->buf, n))
+    if (!noread && f->vol->read(f->vol->ctx, lba, f->buf, n))
         return EXF_EIO;
     f->buf_lba = lba;
     f->buf_n = n;
@@ -579,7 +656,7 @@ int exf_read(struct exf_file *f, void *dst, exf_u32 n)
                 return done ? (int)done : EXF_EIO;
             k = secs << 9;
         } else {
-            r = buffer(f, lba, left, &at);
+            r = buffer(f, lba, left, &at, 0);
             if (r)
                 return done ? (int)done : r;
             if (k > EXF_SECTOR - off)
@@ -592,18 +669,342 @@ int exf_read(struct exf_file *f, void *dst, exf_u32 n)
     return (int)done;
 }
 
-int exf_write(struct exf_file *f, const void *src, exf_u32 n)
+int exf_seek(struct exf_file *f, exf_u32 pos)
 {
-    const exf_u8 *s = src;
-    exf_u8 *at;
-    exf_u32 done = 0, lba, left, off, k;
+    if (pos > f->data.size)
+        return EXF_EINVAL;
+    f->pos = pos;
+    return 0;
+}
+
+/* ---- allocation ------------------------------------------------------------- */
+
+static void find_bitmap(struct exf_vol *v)
+{
+    struct exf_dir d;
+    exf_u8 s[32];
+    exf_u32 i, first, bytes;
+
+    if (v->nfats != 1)
+        return;                           /* TexFAT: two FATs and bitmaps, not written */
+    exf_root(v, &d);
+    for (i = 0; i < 64; i++) {
+        if (read_entry(v, &d, i, s) || !s[0])
+            return;
+        if (s[0] == 0x81) {
+            first = le32(s + 20);
+            bytes = le32(s + 24);
+            if (le32(s + 28) || !valid_cluster(v, first) || bytes < (v->clusters + 7) >> 3)
+                return;
+            v->bm_first = first;
+            v->bm_bytes = bytes;
+            return;
+        }
+    }
+}
+
+/* VolumeDirty in the boot sector while metadata changes are in flight. */
+static int vol_flags(struct exf_vol *v, int dirty)
+{
+    exf_u8 *s;
+    if (v->was_dirty)
+        return 0;                         /* leave a dirty volume for a checker */
+    s = win_w(v, v->vol_lba);
+    if (!s)
+        return EXF_EIO;
+    s[106] = (exf_u8)(dirty ? s[106] | 2 : s[106] & ~2);
+    s[112] = 0xFF;                        /* PercentInUse: not known any more */
+    return win_put(v);
+}
+
+static int meta_begin(struct exf_vol *v) { return v->busy++ ? 0 : vol_flags(v, 1); }
+static int meta_end(struct exf_vol *v) { return v->busy && !--v->busy ? vol_flags(v, 0) : 0; }
+
+static int fat_set(struct exf_vol *v, exf_u32 cl, exf_u32 val)
+{
+    exf_u8 *s = win_w(v, v->fat_lba + (cl >> 7));
+    if (!s)
+        return EXF_EIO;
+    st32(s + (cl & 127) * 4, val);
+    return win_put(v);
+}
+
+/* The window holds the bitmap sector of cluster `cl`; *p is its byte. */
+static int bm_byte(struct exf_vol *v, exf_u32 cl, exf_u8 **p)
+{
+    exf_u32 b = (cl - 2) >> 3, cshift = v->spc_shift + 9u, c;
+    struct exf_run run;
     int r;
 
-    if (!f->writable)
+    run.first = v->bm_first;
+    run.size = v->bm_bytes;
+    run.nofat = 0;
+    if (b >= v->bm_bytes)
+        return EXF_ECORRUPT;
+    r = run_cluster(v, &run, b >> cshift, &v->bm_ci, &v->bm_cc, &c);
+    if (r)
+        return r;
+    if (c == EOC)
+        return EXF_ECORRUPT;
+    *p = win_w(v, cluster_lba(v, c) + ((b >> 9) & ((1u << v->spc_shift) - 1)));
+    if (!*p)
+        return EXF_EIO;
+    *p += b & 511;
+    return 0;
+}
+
+int exf_free_clusters(struct exf_vol *v, exf_u32 *out)
+{
+    exf_u32 c, n = 0, k, i;
+    exf_u8 *p;
+    int r;
+
+    if (!v->bm_first)
         return EXF_EROFS;
-    if (f->pos > f->valid || n > f->valid - f->pos)
-        return EXF_ESPACE;                /* nothing is written: the caller sees the whole call fail */
+    if (v->free_cl == EOC) {
+        /* a bitmap sector (4096 clusters) at a time */
+        for (c = 2; c - 2 < v->clusters; c += 4096) {
+            r = bm_byte(v, c, &p);
+            if (r)
+                return r;
+            k = v->clusters - (c - 2);
+            if (k > 4096)
+                k = 4096;
+            for (i = 0; i < k; i++)
+                if (!(p[i >> 3] >> (i & 7) & 1))
+                    n++;
+        }
+        v->free_cl = n;
+    }
+    *out = v->free_cl;
+    return 0;
+}
+
+/* Takes a free cluster, `want` if it is free, else the next free one after it. */
+static int alloc_cluster(struct exf_vol *v, exf_u32 want, exf_u32 *out)
+{
+    exf_u32 c, n, bit;
+    exf_u8 *p;
+    int r;
+
+    if (!v->bm_first)
+        return EXF_EROFS;
+    c = valid_cluster(v, want) ? want : valid_cluster(v, v->hint) ? v->hint : 2;
+    for (n = 0; n < v->clusters;) {
+        r = bm_byte(v, c, &p);
+        if (r)
+            return r;
+        bit = (c - 2) & 7;
+        if (*p == 0xFF && !bit) {
+            n += 8;
+            c += 8;
+        } else if (*p >> bit & 1) {
+            n++;
+            c++;
+        } else {
+            *p = (exf_u8)(*p | 1u << bit);
+            r = win_put(v);
+            if (r)
+                return r;
+            if (v->free_cl != EOC)
+                v->free_cl--;
+            v->hint = c + 1;
+            *out = c;
+            return 0;
+        }
+        if (c - 2 >= v->clusters)
+            c = 2;
+    }
+    return EXF_ESPACE;
+}
+
+static int free_cluster(struct exf_vol *v, exf_u32 c)
+{
+    exf_u8 *p;
+    int r = bm_byte(v, c, &p);
+    if (r)
+        return r;
+    *p = (exf_u8)(*p & ~(1u << ((c - 2) & 7)));
+    r = win_put(v);
+    if (!r && v->free_cl != EOC)
+        v->free_cl++;
+    return r;
+}
+
+static int zero_cluster(struct exf_vol *v, exf_u32 c)
+{
+    exf_u32 i, lba = cluster_lba(v, c);
+    v->win_valid = 0;
+    zero(v->win, EXF_SECTOR);
+    for (i = 0; i < 1u << v->spc_shift; i++)
+        if (v->write(v->ctx, lba + i, v->win, 1))
+            return EXF_EIO;
+    return 0;
+}
+
+/* Appends a cluster to `run`, which holds `have` clusters, the last being
+ * `last` (zeroed first when `clear`). A NoFatChain run stays one if the next
+ * cluster is free, else it becomes a FAT chain. The new cluster is linked
+ * only once it is ready. */
+static int extend_run(struct exf_vol *v, struct exf_run *run, exf_u32 have, exf_u32 last, int clear,
+                      exf_u32 *newc)
+{
+    exf_u32 c, i;
+    int r = alloc_cluster(v, have ? last + 1 : 0, &c);
+    if (r)
+        return r;
+    if (clear && (r = zero_cluster(v, c)) != 0)
+        return r;
+    if (!have) {
+        run->first = c;
+        run->nofat = 1;
+    } else if (!run->nofat || c != last + 1) {
+        if (run->nofat)
+            for (i = 0; i + 1 < have; i++)
+                if ((r = fat_set(v, run->first + i, run->first + i + 1)) != 0)
+                    return r;
+        if ((r = fat_set(v, c, EOC)) != 0 || (r = fat_set(v, last, c)) != 0)
+            return r;
+        run->nofat = 0;
+    }
+    *newc = c;
+    return 0;
+}
+
+/* Frees clusters `keep`.. of a run of `total`, ending the chain at `keep`. */
+static int free_run(struct exf_vol *v, const struct exf_run *run, exf_u32 keep, exf_u32 total)
+{
+    exf_u32 i, c, next, ci = 0, cc = 0;
+    int r;
+
+    if (keep >= total)
+        return 0;
+    if (run->nofat) {
+        for (i = keep; i < total; i++)
+            if ((r = free_cluster(v, run->first + i)) != 0)
+                return r;
+        return 0;
+    }
+    c = run->first;
+    if (keep) {
+        r = run_cluster(v, run, keep - 1, &ci, &cc, &c);
+        if (r)
+            return r;
+        if (c == EOC)
+            return EXF_ECORRUPT;
+        if ((r = fat_next(v, c, &next)) != 0 || (r = fat_set(v, c, EOC)) != 0)
+            return r;
+        c = next;
+    }
+    for (i = keep; i < total && valid_cluster(v, c); i++) {
+        if ((r = fat_next(v, c, &next)) != 0 || (r = free_cluster(v, c)) != 0)
+            return r;
+        c = next;
+    }
+    return 0;
+}
+
+/* ---- entry sets ----------------------------------------------------------- */
+
+static exf_u32 rot16(exf_u32 h, exf_u32 b) { return (((h & 1) ? 0x8000u : 0) + (h >> 1) + b) & 0xFFFFu; }
+
+static int set_checksum(struct exf_vol *v, struct exf_dir *d, exf_u32 index)
+{
+    exf_u8 f[32], s[32];
+    exf_u32 i, k, sum = 0;
+    int r = read_entry(v, d, index, f);
+    if (r)
+        return r < 0 ? r : EXF_ECORRUPT;
+    for (k = 0; k < 32; k++)
+        if (k != 2 && k != 3)
+            sum = rot16(sum, f[k]);
+    for (i = 1; i <= f[1]; i++) {
+        r = read_entry(v, d, index + i, s);
+        if (r)
+            return r < 0 ? r : EXF_ECORRUPT;
+        for (k = 0; k < 32; k++)
+            sum = rot16(sum, s[k]);
+    }
+    st16(f + 2, sum);
+    return write_entry(v, d, index, f);
+}
+
+static int update_set(struct exf_vol *v, const struct exf_run *dir, exf_u32 index,
+                      const struct exf_run *data, exf_u32 size, exf_u32 valid)
+{
+    struct exf_dir d;
+    exf_u8 s[32];
+    int r;
+
+    d.run = *dir;
+    d.cl_idx = d.cl = 0;
+    r = read_entry(v, &d, index + 1, s);
+    if (r)
+        return r < 0 ? r : EXF_ECORRUPT;
+    if (s[0] != 0xC0)
+        return EXF_ECORRUPT;
+    s[1] = (exf_u8)((s[1] & ~3u) | 1u | (data->nofat ? 2u : 0));
+    st32(s + 8, valid);
+    st32(s + 12, 0);
+    st32(s + 20, data->first);
+    st32(s + 24, size);
+    st32(s + 28, 0);
+    r = write_entry(v, &d, index + 1, s);
+    return r ? r : set_checksum(v, &d, index);
+}
+
+/* ---- writing files ----------------------------------------------------------- */
+
+static int mark(struct exf_file *f)
+{
+    if (f->meta)
+        return 0;
+    f->meta = 1;
+    return meta_begin(f->vol);
+}
+
+static int commit(struct exf_file *f)
+{
+    int r, e;
+    if (!f->meta)
+        return 0;
+    r = update_set(f->vol, &f->dir, f->index, &f->data, f->data.size, f->valid);
+    f->meta = 0;
+    e = meta_end(f->vol);
+    return r ? r : e;
+}
+
+int exf_flush(struct exf_file *f)
+{
+    int r = flush_buf(f);
+    return r ? r : commit(f);
+}
+
+/* Writes `n` bytes of `src` (zeros when src is 0) at the position, allocating as it goes. */
+static int span(struct exf_file *f, const exf_u8 *src, exf_u32 n)
+{
+    struct exf_vol *v = f->vol;
+    exf_u32 cshift = v->spc_shift + 9u, done = 0, lba, left, off, k, c, last;
+    exf_u8 *at;
+    int r;
+
     while (done < n) {
+        if (f->pos >> cshift >= f->alloc) {
+            last = 0;
+            if (f->alloc) {
+                r = run_cluster(v, &f->data, f->alloc - 1, &f->cl_idx, &f->cl, &last);
+                if (!r && last == EOC)
+                    r = EXF_ECORRUPT;
+                if (r)
+                    return done ? (int)done : r;
+            }
+            r = mark(f);
+            if (!r)
+                r = extend_run(v, &f->data, f->alloc, last, 0, &c);
+            if (r)
+                return done ? (int)done : r;
+            f->alloc++;
+        }
         r = locate(f, f->pos, &lba, &left);
         if (r)
             return done ? (int)done : r;
@@ -611,21 +1012,287 @@ int exf_write(struct exf_file *f, const void *src, exf_u32 n)
         k = n - done;
         if (k > EXF_SECTOR - off)
             k = EXF_SECTOR - off;
-        r = buffer(f, lba, k == EXF_SECTOR ? 1 : left, &at);
+        r = buffer(f, lba, k == EXF_SECTOR ? 1 : left, &at, k == EXF_SECTOR);
         if (r)
             return done ? (int)done : r;
-        copy(at + off, s + done, k);
+        if (src)
+            copy(at + off, src + done, k);
+        else
+            zero(at + off, k);
         f->buf_dirty = 1;
         f->pos += k;
         done += k;
+        if (f->pos > f->valid || f->pos > f->data.size) {
+            if (f->pos > f->valid)
+                f->valid = f->pos;
+            if (f->pos > f->data.size)
+                f->data.size = f->pos;
+            r = mark(f);
+            if (r)
+                return (int)done;
+        }
     }
     return (int)done;
 }
 
-int exf_seek(struct exf_file *f, exf_u32 pos)
+static int write_at(struct exf_file *f, const exf_u8 *src, exf_u32 n)
 {
-    if (pos > f->data.size)
+    exf_u32 to;
+    int r;
+
+    if (!f->writable || f->big)
+        return EXF_EROFS;
+    if (n > 0x7FFFFFFFu || n > EOC - f->pos)
+        return EXF_ESPACE;
+    if (f->pos > f->valid) {
+        /* the bytes between the valid data length and here read as zero: make them so */
+        to = f->pos;
+        f->pos = f->valid;
+        r = span(f, 0, to - f->valid);
+        if (r < 0 || f->pos != to) {
+            f->pos = to;
+            return r < 0 ? r : EXF_ESPACE;
+        }
+    }
+    return span(f, src, n);
+}
+
+int exf_write(struct exf_file *f, const void *src, exf_u32 n)
+{
+    return write_at(f, src, n);
+}
+
+int exf_truncate(struct exf_file *f, exf_u32 size)
+{
+    struct exf_vol *v = f->vol;
+    struct exf_run old;
+    exf_u32 pos = f->pos, keep, total;
+    int r, e;
+
+    if (!f->writable || f->big)
+        return EXF_EROFS;
+    if (size >= f->data.size) {
+        if (size == f->data.size)
+            return 0;
+        f->pos = f->data.size;
+        r = write_at(f, 0, size - f->data.size);
+        f->pos = pos;
+        return r < 0 ? r : f->data.size == size ? 0 : EXF_ESPACE;
+    }
+    r = flush_buf(f);
+    if (r)
+        return r;
+    f->buf_n = 0;
+    old = f->data;
+    total = f->alloc;
+    keep = clusters_of(v, size);
+    f->data.size = size;
+    if (f->valid > size)
+        f->valid = size;
+    if (!keep) {
+        f->data.first = 0;
+        f->data.nofat = 0;
+    }
+    /* The entry first, then the clusters: a torn change leaks clusters, never shares them. */
+    r = meta_begin(v);
+    if (!r)
+        r = mark(f);
+    if (!r)
+        r = commit(f);
+    if (!r)
+        r = free_run(v, &old, keep, total);
+    f->alloc = keep;
+    f->cl_idx = f->cl = 0;
+    e = meta_end(v);
+    return r ? r : e;
+}
+
+/* ---- creating entries ------------------------------------------------------------ */
+
+static int name_ok(const exf_u16 *name, exf_u32 len)
+{
+    static const char bad[] = "\"*/:<>?\\|";
+    exf_u32 i, j;
+    if (!len || len > EXF_NAME_MAX)
+        return 0;
+    if (name[0] == '.' && (len == 1 || (len == 2 && name[1] == '.')))
+        return 0;
+    for (i = 0; i < len; i++) {
+        if (name[i] < 0x20 || name[i] > 0x7E)
+            return 0;
+        for (j = 0; bad[j]; j++)
+            if (name[i] == (exf_u16)bad[j])
+                return 0;
+    }
+    return 1;
+}
+
+static const exf_u32 STAMP = 0x5C210000u;    /* 2026-01-01 00:00:00: the deck has no clock */
+
+/* Grows directory `run` (`have` clusters) by a zeroed cluster; a subdirectory's
+ * own entry set (in `pdir` at `pindex`) gets the new size. */
+static int grow_dir(struct exf_vol *v, struct exf_run *run, exf_u32 have, const struct exf_run *pdir,
+                    exf_u32 pindex)
+{
+    exf_u32 last, c, ci = 0, cc = 0;
+    int r = run_cluster(v, run, have - 1, &ci, &cc, &last);
+    if (!r && last == EOC)
+        r = EXF_ECORRUPT;
+    if (!r)
+        r = extend_run(v, run, have, last, 1, &c);
+    if (r)
+        return r;
+    if (pindex == EXF_ROOT_INDEX)
+        return 0;
+    run->size += 1u << (v->spc_shift + 9u);
+    return update_set(v, pdir, pindex, run, run->size, run->size);
+}
+
+int exf_create(struct exf_vol *v, const exf_u16 *path, int dir, struct exf_ent *e, struct exf_dir *d)
+{
+    const exf_u16 *end = path, *name;
+    struct exf_run parent, pdir, data;
+    exf_u32 len, need, i, start = 0, free_n = 0, pindex, hash = 0, k, sum = 0, csize;
+    exf_u8 f[32], s[32];
+    int r, e2;
+
+    while (*end)
+        end++;
+    while (end > path && is_sep(end[-1]))
+        end--;
+    for (name = end; name > path && !is_sep(name[-1]); name--)
+        ;
+    len = (exf_u32)(end - name);
+    if (!name_ok(name, len))
         return EXF_EINVAL;
-    f->pos = pos;
-    return 0;
+    if (!v->bm_first)
+        return EXF_EROFS;
+    r = lookup_n(v, path, name, e, d);
+    if (r)
+        return r;
+    if (!(e->attr & EXF_ATTR_DIR))
+        return EXF_ENOTDIR;
+    parent = e->data;
+    pdir = e->dir;
+    pindex = e->index;
+    exf_dir_open(e, d);
+    while ((r = exf_dir_next(v, d, e)) > 0)
+        if (name_cmp(e->name, e->namelen, name, len) != 2)
+            return EXF_EEXIST;
+    if (r < 0)
+        return r;
+
+    /* need consecutive unused entries: File, Stream Extension, one File Name per 15 characters */
+    for (need = 2, k = len; k; k = k > 15 ? k - 15 : 0)
+        need++;
+    r = meta_begin(v);
+    if (r)
+        return r;
+    d->run = parent;
+    d->cl_idx = d->cl = 0;
+    for (i = 0; free_n < need;) {
+        r = read_entry(v, d, i, s);
+        if (r == 1) {
+            r = grow_dir(v, &parent, (i * 32) >> (v->spc_shift + 9u), &pdir, pindex);
+            d->run = parent;
+            d->cl_idx = d->cl = 0;
+            if (r)
+                goto out;
+            continue;
+        }
+        if (r)
+            goto out;
+        if (s[0] & 0x80) {
+            free_n = 0;
+        } else if (!free_n++) {
+            start = i;
+        }
+        i++;
+    }
+
+    data.first = 0;
+    data.size = 0;
+    data.nofat = 0;
+    csize = 1u << (v->spc_shift + 9u);
+    if (dir) {
+        r = extend_run(v, &data, 0, 0, 1, &k);
+        if (r)
+            goto out;
+        data.size = csize;
+    }
+
+    zero(f, 32);
+    f[0] = 0x85;
+    f[1] = (exf_u8)(need - 1);
+    st16(f + 4, dir ? EXF_ATTR_DIR : 0x20);
+    st32(f + 8, STAMP);
+    st32(f + 12, STAMP);
+    st32(f + 16, STAMP);
+    for (k = 0; k < 32; k++)
+        if (k != 2 && k != 3)
+            sum = rot16(sum, f[k]);
+    for (k = 0; k < len; k++) {
+        exf_u32 u = fold(name[k]);
+        hash = rot16(rot16(hash, u & 0xFF), u >> 8);
+    }
+    /* the secondaries first; the File entry, which makes the set live, last */
+    for (i = 1; i < need; i++) {
+        zero(s, 32);
+        if (i == 1) {
+            s[0] = 0xC0;
+            s[1] = (exf_u8)(1u | (data.nofat ? 2u : 0));
+            s[3] = (exf_u8)len;
+            st16(s + 4, hash);
+            st32(s + 8, data.size);
+            st32(s + 20, data.first);
+            st32(s + 24, data.size);
+        } else {
+            s[0] = 0xC1;
+            for (k = 0; k < 15 && (i - 2) * 15 + k < len; k++)
+                st16(s + 2 + 2 * k, name[(i - 2) * 15 + k]);
+        }
+        for (k = 0; k < 32; k++)
+            sum = rot16(sum, s[k]);
+        r = write_entry(v, d, start + i, s);
+        if (r)
+            goto out;
+    }
+    st16(f + 2, sum);
+    r = write_entry(v, d, start, f);
+    if (!r)
+        r = exf_entry_at(v, &parent, start, e);
+out:
+    e2 = meta_end(v);
+    return r ? r : e2;
+}
+
+int exf_setattr(struct exf_vol *v, const struct exf_ent *e, exf_u32 attr)
+{
+    struct exf_dir d;
+    exf_u8 f[32];
+    int r, r2;
+
+    if (e->index == EXF_ROOT_INDEX)
+        return EXF_EINVAL;
+    if (!v->bm_first)
+        return EXF_EROFS;
+    d.run = e->dir;
+    d.cl_idx = d.cl = 0;
+    r = read_entry(v, &d, e->index, f);
+    if (r)
+        return r < 0 ? r : EXF_ECORRUPT;
+    if (f[0] != 0x85)
+        return EXF_ECORRUPT;
+    attr = (le16(f + 4) & EXF_ATTR_DIR) | (attr & 0x27);   /* read-only, hidden, system, archive */
+    if (attr == le16(f + 4))
+        return 0;
+    r = meta_begin(v);
+    if (!r) {
+        st16(f + 4, attr);
+        r = write_entry(v, &d, e->index, f);
+        if (!r)
+            r = set_checksum(v, &d, e->index);
+    }
+    r2 = meta_end(v);
+    return r ? r : r2;
 }

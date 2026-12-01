@@ -2,10 +2,15 @@
 """mods/exfat/payload/exfat_core.c on the host (mods/exfat/test/host.c) against
 images from scripts/media/exfat_image.py: listing, lookup, reads in every
 chunk shape, re-opening by location, in-place writes checked with the
-independent reader of test_make_exfat_image.py, and refusals that leave the
-image untouched."""
+independent reader of test_make_exfat_image.py; then allocation: files and
+directories created, grown (NoFatChain runs turned into FAT chains),
+truncated, a directory grown past its cluster, a full volume. After each
+change the reference reader checks every set checksum, name hash and the
+bitmap, and on macOS fsck_exfat checks the volume."""
 import os
+import platform
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -172,12 +177,201 @@ def test_in_place_write_changes_only_those_bytes(host, image, tmp_path):
 
 
 @pytest.mark.parametrize("off,n", [(199990, 20), (200000, 1)])
-def test_writes_that_need_space_are_refused_untouched(host, image, tmp_path, off, n):
-    src, _ = image
+def test_writes_past_the_end_grow_the_file(host, image, tmp_path, off, n):
+    src, layout = image
     img = str(tmp_path / "w.img")
     shutil.copyfile(src, img)
-    assert run(host, img, "write", "Contents/frag.wav", off, "ab" * n) == "write -7\n"
-    assert open(img, "rb").read() == open(src, "rb").read()
+    assert run(host, img, "write", "Contents/frag.wav", off, "ab" * n) == "write %d\n" % n
+    fs = ref.ExFat(volume(img, layout))
+    want = bytearray(FILES["Contents/frag.wav"])
+    want[off:off + n] = b"\xab" * n
+    assert fs.get("Contents/frag.wav")[1] == bytes(want)
+    assert fs.bitmap_matches()
+    fsck(img)
+
+
+# ---- allocation ---------------------------------------------------------------
+
+def fsck(img):
+    """macOS fsck_exfat on the image (attached without mounting); skipped elsewhere."""
+    if platform.system() != "Darwin" or not shutil.which("hdiutil"):
+        return
+    out = subprocess.run(["hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage", "-nomount", img],
+                         capture_output=True, text=True, check=True).stdout
+    devs = re.findall(r"^(/dev/disk\d+(?:s\d+)?)\s", out, re.M)
+    whole = devs[0]
+    try:
+        part = devs[1] if len(devs) > 1 else whole
+        r = subprocess.run(["fsck_exfat", "-n", part.replace("/dev/disk", "/dev/rdisk")],
+                           capture_output=True, text=True)
+        assert r.returncode == 0 and "appears to be OK" in r.stdout, r.stdout + r.stderr
+    finally:
+        subprocess.run(["hdiutil", "detach", whole], capture_output=True)
+
+
+def script(host, img, lines):
+    r = subprocess.run([host, img, "script", "-"], input="\n".join(lines) + "\n",
+                       capture_output=True, text=True)
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert "busy 0" in r.stderr, r.stderr
+    return r.stdout.splitlines()
+
+
+def check(img, layout, model):
+    """Every file and directory of `model` (path -> bytes, or None for a directory) is on the volume."""
+    fs = ref.ExFat(volume(img, layout))
+    for path, data in model.items():
+        (attr, *_), got = fs.get(path)
+        if data is None:
+            assert attr & 0x10, path
+        else:
+            assert not attr & 0x10 and got == data, path
+    assert fs.bitmap_matches()
+    vol = volume(img, layout)
+    assert not vol[106] & 2, "VolumeDirty left set"
+    return fs
+
+
+def fresh(image, tmp_path, name="a.img"):
+    src, layout = image
+    img = str(tmp_path / name)
+    shutil.copyfile(src, img)
+    return img, layout
+
+
+def test_the_decks_first_mount_layout(host, image, tmp_path):
+    """What the deck creates on a stick it has not seen: folders, USBMNG.DAT, MODSET.DAT."""
+    img, layout = fresh(image, tmp_path)
+    out = script(host, img, ["mkdir PIONEER/CDJ", "mkdir PIONEER/MPJ", "mkdir PIONEER/USBANLZ",
+                             "create PIONEER/USBANLZ/USBMNG.DAT", "zeros 409600", "close",
+                             "create PIONEER/MODSET.DAT", "write " + "5a" * 700, "close",
+                             "mkdir PIONEER/CDJ", "create pioneer/modset.dat"])
+    assert out == ["0", "0", "0", "0", "409600", "0", "0", "700", "0", "-9", "-9"]
+    check(img, layout, {"PIONEER/CDJ": None, "PIONEER/MPJ": None,
+                        "PIONEER/USBANLZ/USBMNG.DAT": bytes(409600), "PIONEER/MODSET.DAT": b"\x5a" * 700,
+                        "PIONEER/rekordbox/export.pdb": FILES["PIONEER/rekordbox/export.pdb"]})
+    fsck(img)
+
+
+def test_attributes_change_and_the_set_checksum_follows(host, image, tmp_path):
+    img, layout = fresh(image, tmp_path)
+    out = script(host, img, ["mkdir NEW", "attr NEW 0x02", "attr README.TXT 0x21", "attr PIONEER 0x16"])
+    assert out == ["0", "0", "0", "0"]
+    fs = check(img, layout, {"NEW": None, "README.TXT": b"hello"})
+    root = fs.listdir()
+    assert root["NEW"][0] == 0x12 and root["README.TXT"][0] == 0x21 and root["PIONEER"][0] == 0x16
+    fsck(img)
+
+
+def test_names_the_core_will_not_create(host, image, tmp_path):
+    img, _ = fresh(image, tmp_path)
+    before = open(img, "rb").read()
+    out = script(host, img, ["create a?b", "create Ümläut", "mkdir ..", "create nope/x", "create README.TXT/x",
+                             "create " + "n" * 256])
+    assert out == ["-8", "-8", "-8", "-4", "-5", "-8"]
+    assert open(img, "rb").read() == before
+
+
+def test_a_nofatchain_file_becomes_a_chain_when_its_neighbour_is_taken(host, image, tmp_path):
+    img, layout = fresh(image, tmp_path)
+    cb = ref.ExFat(volume(img, layout)).cb
+    a, b = blob(cb + 10, 20), blob(cb * 2 + 1, 21)
+    out = script(host, img, ["create uno.bin", "write " + a[:cb].hex(), "create dos.bin", "write " + b.hex(),
+                       "open uno.bin", "seek %d" % cb, "write " + a[cb:].hex(), "close"])
+    fs = check(img, layout, {"uno.bin": a, "dos.bin": b})
+    attr, first, length, nofat = fs.listdir()["uno.bin"]
+    assert not nofat and len(fs.clusters(first, length, nofat)) == 2
+    assert out == ["0", str(cb), "0", str(len(b)), "0", "0", "10", "0"]
+    fsck(img)
+
+
+def test_truncate_frees_and_grows_with_zeros(host, image, tmp_path):
+    img, layout = fresh(image, tmp_path)
+    free0 = int(script(host, img, ["free"])[0].split()[1])
+    data = FILES["Contents/frag.wav"]
+    out = script(host, img, ["open Contents/frag.wav", "trunc 1000", "close", "free",
+                             "open Many/file010 with a long name.mp3", "trunc 0", "trunc 5000", "close",
+                             "open Contents/frag.wav", "trunc 0", "close", "free"])
+    fs = check(img, layout, {"Contents/frag.wav": b"", "Many/file010 with a long name.mp3": bytes(5000)})
+    assert fs.listdir(*fs.listdir()["Contents"][1:]) ["frag.wav"][1:3] == (0, 0)
+    assert out[:3] == ["0", "0", "0"]
+    freed = int(out[3].split()[1]) - free0
+    assert freed == -(-len(data) // fs.cb) - -(-1000 // fs.cb)
+    fsck(img)
+
+
+def test_a_directory_grows_past_its_first_cluster(host, image, tmp_path):
+    img, layout = fresh(image, tmp_path)
+    cb = ref.ExFat(volume(img, layout)).cb
+    n = cb // 32 // 3 + 20                   # three entries per name of up to 15 characters
+    # mostly empty files, so even 128 KB clusters leave room; every 100th holds a byte
+    lines = ["mkdir Big"] + ["create Big/T%04d.DAT" % i + ("\nwrite %02x" % (i & 0xFF) if i % 100 == 0 else "")
+                             for i in range(n)]
+    lines += ["create t%03d" % i for i in range(n)]
+    out = script(host, img, lines)
+    assert set(out) <= {"0", "1"}
+    model = {"Big/T%04d.DAT" % i: bytes([i & 0xFF]) if i % 100 == 0 else b"" for i in range(n)}
+    model.update({"t%03d" % i: b"" for i in range(n)})
+    fs = check(img, layout, model)
+    attr, first, length, nofat = fs.listdir()["Big"]
+    assert length >= 2 * cb
+    fsck(img)
+
+
+def test_a_full_volume(host, media, tmp_path):
+    img = str(tmp_path / "full.img")
+    exfat_image.make_image(str(media), img, 4, "super", 4)
+    free = int(script(host, img, ["free"])[0].split()[1])
+    chunk = "00" * 65536
+    out = script(host, img, ["create big.bin"] + ["write " + chunk] * (free * 4096 // 65536 + 2) + ["close", "free"])
+    assert out[-1] == "0 0"
+    assert "-7" in out
+    fs = ref.ExFat(open(img, "rb").read())
+    (_, first, length, nofat), data = fs.get("big.bin")
+    assert length == free * 4096 and data == bytes(length)
+    assert fs.bitmap_matches()
+    out = script(host, img, ["mkdir more", "open big.bin", "trunc 4096", "close", "mkdir more", "free"])
+    assert out[0] == "-7" and out[-2] == "0" and int(out[-1].split()[1]) == free - 2
+    fsck(img)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_operations_against_a_model(host, image, tmp_path, seed):
+    img, layout = fresh(image, tmp_path)
+    rnd = random.Random(seed)
+    model = {"Contents/frag.wav": bytearray(FILES["Contents/frag.wav"])}
+    dirs = ["", "Contents", "PIONEER"]
+    lines, cur = [], None
+    for step in range(60):
+        op = rnd.random()
+        if op < 0.15:
+            d = rnd.choice(dirs) + "/D%d" % step
+            lines.append("mkdir " + d)
+            dirs.append(d.strip("/"))
+            cur = None
+        elif op < 0.35 or cur is None:
+            cur = (rnd.choice(dirs) + "/f%d.bin" % step).strip("/")
+            lines.append("create " + cur)
+            model[cur] = bytearray()
+        elif op < 0.75:
+            data = model[cur]
+            off = rnd.randrange(len(data) + 1)
+            n = rnd.choice([1, 100, 511, 512, 4096, 9000, 33000])
+            payload = blob(n, step * 7 + seed)
+            lines += ["seek %d" % off, "write " + payload.hex()]
+            data[off:off + n] = payload
+        elif op < 0.9:
+            size = rnd.choice([0, 1, 4095, 4097, len(model[cur]) // 2, len(model[cur]) + 7000])
+            lines.append("trunc %d" % size)
+            model[cur] = model[cur][:size] + bytes(max(0, size - len(model[cur])))
+        else:
+            cur = rnd.choice(sorted(model))
+            lines.append("open " + cur)
+    lines.append("close")
+    out = script(host, img, lines)
+    assert all(not o.startswith("-") for o in out), list(zip(lines, out))
+    check(img, layout, {k: bytes(v) for k, v in model.items()} | {d: None for d in dirs if d})
+    fsck(img)
 
 
 def test_a_broken_entry_set_is_skipped(host, media, tmp_path):

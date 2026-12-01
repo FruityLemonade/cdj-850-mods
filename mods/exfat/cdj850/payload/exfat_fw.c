@@ -21,10 +21,11 @@
  * removal path (usb_volume_close_files) closes our handles through
  * usb_file_close like its own.
  *
- * Writes: "r" and "r+" opens; writes land inside a file's valid data length
- * only (export.pdb page rewrites, in-place updates). Creating, extending,
- * truncating, renaming, removing, mkdir and attribute changes fail with an
- * error, as on a full or protected FAT stick.
+ * Writes: every fopen mode. "w" and "a" create a missing file, "w" empties
+ * an existing one; writes grow files, truncate is chsize like the stock one,
+ * mkdir makes directories (exfat_core.c allocates through the bitmap; names
+ * the deck creates are ASCII) and attributes change. Renaming and removing
+ * fail with an error, as on a protected FAT stick.
  */
 #include "c850.h"
 #include "exfat_core.h"
@@ -44,6 +45,7 @@
 #define FILE_STRIDE     0x14C0
 #define FILE_INUSE      0x1246
 #define FILE_MAGIC      0x1240
+#define FILE_APPEND     0x1244               /* our "a" mode flag (nothing stock reads it) */
 #define FILE_PATH       0x1040               /* stock path copy: the FAT library's cleanup reads the letter */
 #define FILE_STATE      0x1048               /* struct exf_file */
 #define FILE_BUF        0x40                 /* sector buffer, up to FILE_PATH */
@@ -105,10 +107,12 @@ struct exfat_stats {
     u32 mounts, opens, reads, writes, dirs, refused, errors;
     u32 last_refused;                        /* routine id of the last refused call */
     int last_error;
+    u32 nlog;                                /* failed calls: log[nlog % 8] = call site, core error */
+    u32 log[8][2];
 };
 struct exfat_stats exfat_stats;
 
-enum { R_OPEN_W = 1, R_OP_E4C0, R_REMOVE, R_RENAME, R_SETATTR, R_TRUNCATE, R_MKDIR, R_SHORTPATH,
+enum { R_OPEN_MODE = 1, R_OP_E4C0, R_REMOVE, R_RENAME, R_SETATTR, R_TRUNCATE, R_MKDIR, R_SHORTPATH,
        R_DIR_AT, R_NO_SLOT, R_WRITE };
 
 /* ---- lock: tas.b on the uncached alias, sleeping 1 ms between tries ----------- */
@@ -141,8 +145,31 @@ static void zero(void *p, u32 n)
         *d++ = 0;
 }
 
+/* exfat_core errors as stock errno values: -3 not found, -5 read-only, -11 full. */
+static int __attribute__((noinline)) err_of(int r)
+{
+    u32 *e = exfat_stats.log[exfat_stats.nlog++ & 7];
+    e[0] = (u32)__builtin_return_address(0);
+    e[1] = (u32)r;
+    if (r != EXF_ENOENT && r != EXF_ENOTDIR && r != EXF_EEXIST) {
+        exfat_stats.errors++;              /* not-found answers are normal */
+        exfat_stats.last_error = r;
+    }
+    switch (r) {
+    case EXF_ENOENT: case EXF_ENOTDIR: return -3;
+    case EXF_EROFS: return -5;
+    case EXF_ESPACE: return -11;
+    case EXF_EEXIST: return -17;
+    case EXF_EINVAL: return -12;
+    default: return -1;
+    }
+}
+
 static u32 refuse(u32 id, u32 ret)
 {
+    u32 *e = exfat_stats.log[exfat_stats.nlog++ & 7];
+    e[0] = 0xEEEE0000u | id;
+    e[1] = 0;
     exfat_stats.refused++;
     exfat_stats.last_refused = id;
     return SET_ERRNO(E_UNSUPPORTED, ret);
@@ -240,10 +267,19 @@ static u32 slot_alloc(void)
     return 0;
 }
 
-static u32 open_ent(int writable)
+static void sync_size(u32 s)
+{
+    C850_U32(s + 0x30) = file_of(s)->data.size;  /* stock [0xC]/[0xD]: size */
+    C850_U32(s + 0x34) = file_of(s)->data.size;
+}
+
+enum { M_READ, M_UPDATE, M_WRITE, M_APPEND };
+
+static u32 open_ent(int mode)
 {
     struct exf_file *f;
     u32 s, buf;
+    int writable = mode != M_READ, r;
 
     if (ent.attr & EXF_ATTR_DIR)
         return SET_ERRNO(-4, 0);
@@ -260,34 +296,45 @@ static u32 open_ent(int writable)
         return SET_ERRNO(-1, 0);
     C850_U16(s + FILE_PATH) = VOL_LETTER(ev_stock);
     C850_U16(s + FILE_PATH + 2) = ':';
+    if (mode == M_WRITE && (r = exf_truncate(f, 0)) != 0) {
+        exf_flush(f);
+        return SET_ERRNO(err_of(r), 0);
+    }
     C850_U32(s) = ev_stock;
-    C850_U32(s + 0x30) = ent.data.size;      /* stock [0xC]/[0xD]: size */
-    C850_U32(s + 0x34) = ent.data.size;
     C850_U32(s + FILE_MAGIC) = MAGIC;
+    C850_U8(s + FILE_APPEND) = mode == M_APPEND;
     C850_U8(s + FILE_INUSE) = writable ? 0x11 : 0x01;
+    sync_size(s);
     exfat_stats.opens++;
     return SET_ERRNO(0, s);
 }
 
-static int mode_writable(const char *mode, int *writable)
+/* "r", "r+", "w", "w+", "a", "a+", with or without "b"; -1 for anything else. */
+static int mode_of(const char *mode)
 {
-    if (mode[0] != 'r')
-        return 0;                            /* w, w+, a, a+: would create or extend */
-    *writable = mode[1] == '+' || (mode[1] == 'b' && mode[2] == '+');
-    return 1;
+    int plus = mode[1] == '+' || (mode[1] == 'b' && mode[2] == '+');
+    switch (mode[0]) {
+    case 'r': return plus ? M_UPDATE : M_READ;
+    case 'w': return M_WRITE;
+    case 'a': return M_APPEND;
+    default: return -1;
+    }
 }
 
 u32 exfat_open(const u16 *path, const char *mode)
 {
-    int writable, r;
+    int m, r;
     u32 h;
     if (!ours_path(path))
         return S_OPEN(path, mode);
-    if (!mode_writable(mode, &writable))
-        return refuse(R_OPEN_W, 0);
+    m = mode_of(mode);
+    if (m < 0)
+        return refuse(R_OPEN_MODE, 0);
     lock();
     r = exf_lookup(&ev, rest(path), &ent, &dscratch);
-    h = r ? SET_ERRNO(-3, 0) : open_ent(writable);
+    if (r == EXF_ENOENT && (m == M_WRITE || m == M_APPEND))
+        r = exf_create(&ev, rest(path), 0, &ent, &dscratch);
+    h = r ? SET_ERRNO(err_of(r), 0) : open_ent(m);
     unlock();
     return h;
 }
@@ -307,14 +354,15 @@ static int ent_at(u32 loc, int index)
 
 u32 exfat_open_at(int letter, u32 loc, int index, const char *mode)
 {
-    int writable;
+    int m;
     u32 h;
     if (!ours_letter(letter))
         return S_OPEN_AT(letter, loc, index, mode);
-    if (!mode_writable(mode, &writable))
-        return refuse(R_OPEN_W, 0);
+    m = mode_of(mode);
+    if (m < 0)
+        return refuse(R_OPEN_MODE, 0);
     lock();
-    h = ent_at(loc, index) ? SET_ERRNO(-3, 0) : open_ent(writable);
+    h = ent_at(loc, index) ? SET_ERRNO(-3, 0) : open_ent(m);
     unlock();
     return h;
 }
@@ -373,19 +421,24 @@ u32 exfat_read(void *buf, u32 size, u32 count, u32 h)
 
 u32 exfat_write(const void *buf, u32 size, u32 count, u32 h)
 {
+    struct exf_file *f;
     int r;
     if (!ours_handle(h))
         return S_WRITE(buf, size, count, h);
     if (!size || !count)
         return 0;
+    f = file_of(h);
     lock();
-    r = exf_write(file_of(h), buf, size * count);
+    if (C850_U8(h + FILE_APPEND))
+        exf_seek(f, f->data.size);
+    r = exf_write(f, buf, size * count);
+    sync_size(h);
     unlock();
     exfat_stats.writes++;
-    if (r < 0) {
-        exfat_stats.last_error = r;
-        return refuse(R_WRITE, 0);
-    }
+    if (r < 0)
+        return SET_ERRNO(err_of(r), 0);
+    if ((u32)r < size * count)
+        SET_ERRNO(-11, 0);                   /* the stick filled up */
     return (u32)r / size;
 }
 
@@ -445,25 +498,50 @@ int exfat_rename(const u16 *from, const u16 *to)
     return ours_path(from) || ours_path(to) ? (int)refuse(R_RENAME, (u32)E_UNSUPPORTED) : S_RENAME(from, to);
 }
 
+/* Like the stock routine: 0 back, errno says how it went. */
 int exfat_setattr(const u16 *path, u32 attr)
 {
-    return ours_path(path) ? (int)refuse(R_SETATTR, (u32)E_UNSUPPORTED) : S_SETATTR(path, attr);
+    int r;
+    if (!ours_path(path))
+        return S_SETATTR(path, attr);
+    lock();
+    r = exf_lookup(&ev, rest(path), &ent, &dscratch);
+    if (!r)
+        r = exf_setattr(&ev, &ent, attr & 0xFF);
+    unlock();
+    return (int)SET_ERRNO(r ? err_of(r) : 0, 0);
 }
 
+/* chsize. Like the stock routine: the handle comes back, errno says how it went. */
 int exfat_truncate(u32 h, u32 size)
 {
-    return ours_handle(h) ? (int)refuse(R_TRUNCATE, (u32)E_UNSUPPORTED) : S_TRUNCATE(h, size);
+    int r;
+    if (!ours_handle(h))
+        return S_TRUNCATE(h, size);
+    if (C850_U8(h + FILE_INUSE) == 0x01)
+        return (int)SET_ERRNO(-5, h);
+    lock();
+    r = exf_truncate(file_of(h), size);
+    sync_size(h);
+    unlock();
+    return (int)SET_ERRNO(r ? err_of(r) : 0, h);
 }
 
+/* The stock mkdir returns 0 and leaves `out` alone; a folder that is
+ * already there is not an error the deck has to see. */
 int exfat_mkdir(const u16 *path, void *out)
 {
-    return ours_path(path) ? (int)refuse(R_MKDIR, (u32)E_UNSUPPORTED) : S_MKDIR(path, out);
+    int r;
+    if (!ours_path(path))
+        return S_MKDIR(path, out);
+    lock();
+    r = exf_create(&ev, rest(path), 1, &ent, &dscratch);
+    unlock();
+    if (r == EXF_EEXIST)
+        return (int)SET_ERRNO(-17, 0);
+    return r ? (int)SET_ERRNO(err_of(r), (u32)err_of(r)) : (int)SET_ERRNO(0, 0);
 }
 
-int exfat_shortpath(const u16 *path, void *out)
-{
-    return ours_path(path) ? (int)refuse(R_SHORTPATH, (u32)-1) : S_SHORTPATH(path, out);
-}
 
 int exfat_getattr(const u16 *path)
 {
@@ -546,6 +624,58 @@ int exfat_dir_close(u32 d)
 
 static void le16(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
 
+/* exFAT keeps no 8.3 names: this makes one from the long name, the same each
+ * time. A name that fits 8.3 is used uppercased; another becomes its first
+ * character, five hex digits of a hash of the whole name and "~1", then up
+ * to three characters of its extension, so different long names in a
+ * folder (the memory-cue keys of usb_short_path) stay apart. */
+static int sfn_char(u32 c)
+{
+    if (c >= 'a' && c <= 'z')
+        return (int)(c - 32);
+    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+        return (int)c;
+    switch (c) {
+    case '!': case '#': case '$': case '%': case '&': case '\'': case '(': case ')':
+    case '-': case '@': case '^': case '_': case '`': case '{': case '}': case '~':
+        return (int)c;
+    }
+    return -1;
+}
+
+static void short_name(const struct exf_ent *e, u8 raw[11])
+{
+    static const char hex[] = "0123456789ABCDEF";
+    int i, k, dot = -1, fits = 1, c;
+    u32 h = 0x811C9DC5u;
+
+    for (i = 0; i < e->namelen; i++)
+        if (e->name[i] == '.')
+            dot = i;
+    for (i = 0; i < 11; i++)
+        raw[i] = ' ';
+    if (dot == 0 || (dot < 0 ? e->namelen : dot) > 8 || (dot >= 0 && e->namelen - dot - 1 > 3))
+        fits = 0;
+    for (i = 0; i < e->namelen; i++) {
+        h = (h ^ e->name[i]) * 0x01000193u;
+        if (i != dot && sfn_char(e->name[i]) < 0)
+            fits = 0;
+    }
+    for (i = 0, k = 0; i < e->namelen && (dot < 0 || i < dot) && k < 8; i++)
+        if ((c = sfn_char(e->name[i])) >= 0)
+            raw[k++] = (u8)c;
+    if (!fits || !k) {
+        raw[0] = k ? raw[0] : '_';
+        for (k = 1; k < 6; k++)
+            raw[k] = (u8)hex[(h >> (4 * (5 - k))) & 15];
+        raw[6] = '~';
+        raw[7] = '1';
+    }
+    for (i = dot + 1, k = 8; dot >= 0 && i < e->namelen && k < 11; i++)
+        if ((c = sfn_char(e->name[i])) >= 0)
+            raw[k++] = (u8)c;
+}
+
 /* The 32-byte FAT directory entry the stock readers look at (attribute at
  * +0xB, cluster at +0x14/+0x1A, size at +0x1C, times) and an 8.3 name made
  * from the long one; the long name goes to dirent +0x12 as the stock reader
@@ -554,23 +684,11 @@ static void fill_dirent(u32 d, int slot)
 {
     u8 *raw = dir_raw[slot];
     u16 *name = (u16 *)(d + DIRENT_NAME);
-    int i, dot = -1, k;
+    int i;
 
-    for (i = 0; i < 11; i++)
-        raw[i] = ' ';
+    short_name(&ent, raw);
     for (i = 12; i < 32; i++)
         raw[i] = 0;
-    for (i = 0; i < ent.namelen; i++)
-        if (ent.name[i] == '.')
-            dot = i;
-    for (i = 0, k = 0; i < ent.namelen && (dot < 0 || i < dot) && k < 8; i++)
-        raw[k++] = ent.name[i] < 0x80 && ent.name[i] > ' ' ? (u8)(ent.name[i] >= 'a' && ent.name[i] <= 'z'
-                                                                    ? ent.name[i] - 32 : ent.name[i]) : '_';
-    if (raw[0] == 0xE5 || raw[0] == '.')
-        raw[0] = '_';
-    for (i = dot + 1, k = 8; dot >= 0 && i < ent.namelen && k < 11; i++)
-        raw[k++] = ent.name[i] < 0x80 && ent.name[i] > ' ' ? (u8)(ent.name[i] >= 'a' && ent.name[i] <= 'z'
-                                                                    ? ent.name[i] - 32 : ent.name[i]) : '_';
     raw[11] = (u8)(ent.attr & 0x37);
     le16(raw + 22, ent.mtime & 0xFFFF);
     le16(raw + 24, ent.mtime >> 16);
@@ -632,12 +750,18 @@ int exfat_space_total(int letter, u32 *units, u32 *rest_bytes)
 
 int exfat_space_free(int letter, u32 *units, u32 *rest_bytes)
 {
+    u32 n;
     int p;
     if (!ours_letter(letter))
         return S_SPACE_FREE(letter, units, rest_bytes);
-    /* An estimate from the boot sector: nothing here allocates, so it only feeds displays. */
-    p = exf_percent_in_use(&ev);
-    bytes_of(p < 0 ? 0 : ev.clusters / 100 * (u32)(100 - p), units, rest_bytes);
+    lock();
+    if (exf_free_clusters(&ev, &n)) {
+        /* no bitmap to count: the boot sector's estimate */
+        p = exf_percent_in_use(&ev);
+        n = p < 0 ? 0 : ev.clusters / 100 * (u32)(100 - p);
+    }
+    unlock();
+    bytes_of(n, units, rest_bytes);
     return SET_ERRNO(0, 0);
 }
 
@@ -654,4 +778,55 @@ int exfat_label(int letter, u8 *out)
         out[i] = label[i] < 0x80 ? (u8)label[i] : '_';
     out[i] = 0;
     return SET_ERRNO(0, 0);
+}
+
+/* usb_short_path(path, out): per path component a 0x18-byte record: drive
+ * letter, the 8.3 name as "NAME.EXT\0" from +1, location (+0x10) and entry
+ * index (+0x14), as the stock FUN_0x0C094676 writes them. 0, or -1 and errno.
+ * The memory-cue code (0x0C0D23E8) joins the names into its USBMNG.DAT key. */
+static u16 sp_buf[264];
+
+int exfat_shortpath(const u16 *path, void *out)
+{
+    const u16 *p;
+    u8 *o = out, raw[11];
+    int n = 0, i, k, r = 0, sep;
+    if (!ours_path(path))
+        return S_SHORTPATH(path, out);
+    p = rest(path);
+    for (n = 0; p[n] && n < 263; n++)
+        sp_buf[n] = p[n];
+    sp_buf[n] = 0;
+    lock();
+    for (i = 0; ; ) {
+        while (sp_buf[i] == '/' || sp_buf[i] == '\\')
+            i++;
+        if (!sp_buf[i])
+            break;
+        while (sp_buf[i] && sp_buf[i] != '/' && sp_buf[i] != '\\')
+            i++;
+        sep = sp_buf[i];
+        sp_buf[i] = 0;
+        r = exf_lookup(&ev, sp_buf, &ent, &dscratch);
+        sp_buf[i] = (u16)sep;
+        if (r)
+            break;
+        short_name(&ent, raw);
+        zero(o, 0x18);
+        o[0] = VOL_LETTER(ev_stock);
+        for (k = 0, n = 1; k < 8 && raw[k] != ' '; k++)
+            o[n++] = raw[k];
+        if (raw[8] != ' ') {
+            o[n++] = '.';
+            for (k = 8; k < 11 && raw[k] != ' '; k++)
+                o[n++] = raw[k];
+        }
+        C850_U32((u32)o + 0x10) = loc_of(&ent.dir);
+        C850_U32((u32)o + 0x14) = ent.index;
+        o += 0x18;
+        if (!sep)
+            break;
+    }
+    unlock();
+    return r ? (int)SET_ERRNO(err_of(r), (u32)-1) : 0;
 }
