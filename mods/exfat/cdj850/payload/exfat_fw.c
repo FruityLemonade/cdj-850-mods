@@ -485,22 +485,24 @@ int exfat_size(u32 h, u32 *out)
 }
 
 /* ---- calls that would change the volume's structure: refused ------------------- */
+/* errno -99 (stock's own "failed"), and -1 back like the stock routines (0x0C09519A). */
 int exfat_op_e4c0(const u16 *path, u32 arg)
 {
-    return ours_path(path) ? (int)refuse(R_OP_E4C0, (u32)E_UNSUPPORTED) : S_OP_E4C0(path, arg);
+    return ours_path(path) ? (int)refuse(R_OP_E4C0, (u32)-1) : S_OP_E4C0(path, arg);
 }
 
 int exfat_remove(const u16 *path)
 {
-    return ours_path(path) ? (int)refuse(R_REMOVE, (u32)E_UNSUPPORTED) : S_REMOVE(path);
+    return ours_path(path) ? (int)refuse(R_REMOVE, (u32)-1) : S_REMOVE(path);
 }
 
 int exfat_rename(const u16 *from, const u16 *to)
 {
-    return ours_path(from) || ours_path(to) ? (int)refuse(R_RENAME, (u32)E_UNSUPPORTED) : S_RENAME(from, to);
+    return ours_path(from) || ours_path(to) ? (int)refuse(R_RENAME, (u32)-1) : S_RENAME(from, to);
 }
 
-/* Like the stock routine: 0 back, errno says how it went. */
+/* Like the stock routine, which tail-jumps into 0x0C09519A(errno, 0): 0, or -1 for a negative
+ * errno. The hide-folder wrapper 0x0C0892E4 takes non-zero as failure (USB ERROR). */
 int exfat_setattr(const u16 *path, u32 attr)
 {
     int r;
@@ -511,7 +513,7 @@ int exfat_setattr(const u16 *path, u32 attr)
     if (!r)
         r = exf_setattr(&ev, &ent, attr & 0xFF);
     unlock();
-    return (int)SET_ERRNO(r ? err_of(r) : 0, 0);
+    return SET_ERRNO_RET(r ? err_of(r) : 0, 0);
 }
 
 /* chsize. Like the stock routine, which ends in FUN_0C09519A(errno, handle): errno is set and
@@ -532,8 +534,9 @@ int exfat_truncate(u32 h, u32 size)
     return SET_ERRNO_RET(r ? err_of(r) : 0, h);
 }
 
-/* The stock mkdir returns 0 and leaves `out` alone; a folder that is
- * already there is not an error the deck has to see. */
+/* The stock mkdir ends in 0x0C09519A(errno, 0): 0, or -1 for a negative errno, and leaves
+ * `out` alone. A folder that is already there is -1 with errno -2 in stock; here it is not an
+ * error the deck has to see (0 back, errno -2 as stock would set it). */
 int exfat_mkdir(const u16 *path, void *out)
 {
     int r;
@@ -543,8 +546,8 @@ int exfat_mkdir(const u16 *path, void *out)
     r = exf_create(&ev, rest(path), 1, &ent, &dscratch);
     unlock();
     if (r == EXF_EEXIST)
-        return (int)SET_ERRNO(-17, 0);
-    return r ? (int)SET_ERRNO(err_of(r), (u32)err_of(r)) : (int)SET_ERRNO(0, 0);
+        return (int)SET_ERRNO(-2, 0);
+    return SET_ERRNO_RET(r ? err_of(r) : 0, 0);
 }
 
 
