@@ -194,9 +194,9 @@ class Sh2a:
         if group == 0x2:
             if lo in (0, 1, 2):                                 # mov.b/w/l Rm,@Rn
                 self.store(r[n], r[m], 1 << lo)
-            elif lo == 6:                                       # mov.l Rm,@-Rn
-                r[n] = (r[n] - 4) & MASK
-                self.store(r[n], r[m], 4)
+            elif lo in (4, 5, 6):                               # mov.b/w/l Rm,@-Rn
+                r[n] = (r[n] - (1 << lo - 4)) & MASK
+                self.store(r[n], r[m], 1 << lo - 4)
             elif lo == 8:
                 self.t = int(r[n] & r[m] == 0)                  # tst
             elif lo == 9:
@@ -289,10 +289,22 @@ class Sh2a:
         r = self.r
         low = op & 0xFF
         v = r[n]
-        if low == 0x00:
-            r[n] = v << 1 & MASK                                # shll
+        if op & 0xF00F == 0x400F:                               # mac.w @Rm+,@Rn+ (S = 0: 64-bit accumulate)
+            a, b = signed(self.load(r[m], 2), 16), signed(self.load(v, 2), 16)
+            r[m], r[n] = (r[m] + 2) & MASK, (v + 2) & MASK
+            acc = (self.mach << 32 | self.macl) + a * b & 0xFFFFFFFFFFFFFFFF
+            self.mach, self.macl = acc >> 32, acc & MASK
+        elif low in (0x0A, 0x1A):                               # lds Rm,mach/macl
+            if low == 0x0A:
+                self.mach = v
+            else:
+                self.macl = v
+        elif low == 0x00:
+            r[n] = v << 1 & MASK                                # shll: T = bit shifted out
+            self.t = v >> 31
         elif low == 0x01:
             r[n] = v >> 1                                       # shlr
+            self.t = v & 1
         elif low == 0x08:
             r[n] = v << 2 & MASK
         elif low == 0x09:
@@ -307,6 +319,7 @@ class Sh2a:
             r[n] = v >> 16                                      # shlr16
         elif low == 0x21:
             r[n] = signed(v) >> 1 & MASK                        # shar
+            self.t = v & 1
         elif low == 0x24:                                       # rotcl
             r[n] = (v << 1 | self.t) & MASK
             self.t = v >> 31

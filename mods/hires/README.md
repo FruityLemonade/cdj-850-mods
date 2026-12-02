@@ -31,8 +31,8 @@ An 88.2 kHz file goes 88.2 → 44.1 kHz (filtered, in the payload) and nothing e
 
 | Rate | Filter | Passband | Stopband | Folds to | Cost | Delay |
 |---|---|---|---|---|---|---|
-| 96 kHz | 63 taps, Kaiser β 7.75, Q15 | 0.002 dB ripple to 20 kHz | 77 dB from 28 kHz | 24–28 kHz → 20–24 kHz | 16 multiplies per output sample and channel | 31 input frames (0.32 ms) |
-| 88.2 kHz | 107 taps, Kaiser β 8, Q15 | 0.0013 dB ripple to 20 kHz | 76 dB from 24.1 kHz | 22.05–24.1 kHz → 20–22.05 kHz | 27 multiplies per output sample and channel | 53 input frames (0.60 ms) |
+| 96 kHz | 63 taps, Kaiser β 7.75, Q15 | 0.002 dB ripple to 20 kHz | 77 dB from 28 kHz | 24–28 kHz → 20–24 kHz | 32 MAC.W per output sample and channel; 61 instructions per input frame (5.9 M/s, 2.9 % of 200 MHz) | 31 input frames (0.32 ms) |
+| 88.2 kHz | 107 taps, Kaiser β 8, Q15 | 0.0013 dB ripple to 20 kHz | 76 dB from 24.1 kHz | 22.05–24.1 kHz → 20–22.05 kHz | 54 MAC.W per output sample and channel; 84 instructions per input frame (7.4 M/s, 3.7 % of 200 MHz) | 53 input frames (0.60 ms) |
 
 In both cases whatever folds back lands above 20 kHz. Every other rate is passed through untouched.
 
@@ -64,5 +64,5 @@ The filtered 96 kHz output lags the unfiltered one by 15 frames at 44.1 kHz (0.3
 
 Known limits:
 
-- **CPU cost** is estimated, not measured (QEMU runs with `-icount`).
+- **CPU cost** is counted in instructions, on the compiled payload in `tests/sh2a.py` (a 1280-frame block), not in cycles: MAC.W reads both operands from SDRAM, and cache and bus waits are not modelled. The first version (one multiply per coefficient on the pre-added pair, channels in separate passes, the history moved every 512 frames) took 194 instructions per input frame at 96 kHz and 293 at 88.2 kHz, 3.2 and 3.5 times as many. On a CDJ-850 that version dropped out on 88.2k/24 and 96k/16 files, which played clean with the filter switched off (issue #54). The current output is bit-identical to the first version's (`test_decimator_matches_the_plain_filter`; QEMU PCM rings byte-identical for 96k/24 and 88.2k/24).
 - Not tested: INFO/ID3 tags inside a 96/88.2 kHz file (only the file-name title was checked), cue, loop, scratch and reverse on 96/88.2 kHz files, USB throughput at 576 KB/s (96 kHz) or 529 KB/s (88.2 kHz) for 24-bit, rekordbox exports, WAVE_FORMAT_EXTENSIBLE files (still refused by the WAV parser), real hardware.
