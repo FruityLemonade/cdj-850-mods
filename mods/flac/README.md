@@ -38,7 +38,7 @@ python3 mods/payloadbuild.py --model cdj350 build/cdj350/payload.bin flac
 
 The CDJ-350 uses one file-size pool word for both calls. Its hooks and loader
 are documented in [the CDJ-350 firmware notes](../../docs/cdj350.md#usb-flac-playback).
-Physical decks have not been tested.
+Tested on a real CDJ-350.
 
 ## Verification
 

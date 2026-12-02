@@ -97,7 +97,7 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_RECORDS         0x0C9D44D4u
 #define C850_DB_RECORD_SIZE     0x864u
 #define C850_DB_RECORD_ID(rec)  C850_U32((rec) + 0x10)
-#define C850_DB_RECORD_DRIVE(rec) C850_U16((rec) + 0x16)
+#define C850_DB_RECORD_TRACK_COUNT(rec) C850_U16((rec) + 0x16)  /* tracks in the list it loaded from [emu] */
 #define C850_DB_RECORD_TITLE(rec) ((rec) + 0x38u)
 #define C850_DB_USB_DRIVE       3u
 #define C850_DB_LOAD_SORT_MENU  0x0C0750D8u
@@ -114,9 +114,25 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_TRACK_QUERY     0x0C07C330u
 #define C850_DB_SORT_CURSOR     0x0C11D224u
 #define C850_DB_FINISH_RESULTS  0x0C0BABACu
+#define C850_DB_USB_SELECTION   0x0301u              /* low half of a local USB request's selection */
+#define C850_DB_REQUEST_SPARE_ARG 7u                 /* argument word the menu cache compares, unused by browse requests [emu] */
 #define C850_DB_RESULTS_COUNT(results) C850_U16((results) + 2)
 #define C850_DB_RESULTS_SORT(results)  C850_U8((results) + 4)
-#define C850_DB_RESULTS_INDEX(results) C850_U32((results) + 0x2C)
+#define C850_DB_RESULTS_NUMBERED(results) C850_U8((results) + 7)  /* finalizer numbers rows (+0x0A) */
+#define C850_DB_RESULTS_REQUEST(results) C850_U16((results) + 8)
+#define C850_DB_RESULTS_SELECTION(results) C850_U32((results) + 0xC)
+#define C850_DB_RESULTS_INDEX(results) C850_U32((results) + 0x2C)  /* u16 row numbers in display order */
+#define C850_DB_RESULTS_ROWS(results)  C850_U32((results) + 0x44)
+#define C850_DB_ROW_SIZE        0x14u
+#define C850_DB_ROW_ID(row)     C850_U32(row)                /* content ID for a track row [emu] */
+#define C850_DB_ROW_POSITION(row) C850_U16((row) + 0x0A)
+#define C850_DB_ROW_TYPE(row)   C850_U8((row) + 0x0C)        /* item type, 4 = track [emu] */
+#define C850_DB_ITEM_TRACK      0x04u
+#define C850_DB_MALLOC          0x0C088BC4u                  /* edbmalloc(size) */
+#define C850_DB_FREE            0x0C088C5Cu                  /* edbfree(ptr), NULL ok */
+#define C850_DB_CURSOR_NEXT     0x0C11D572u                  /* row = next(cursor, &error) */
+#define C850_DB_ROW_COLUMN      0x0C11D5E6u                  /* value = column(row, n, &converted) */
+#define C850_DB_CURSOR_CLOSE    0x0C11D39Cu
 
 /* ---- Keys (section 4b.1) ---- */
 #define C850_K0                 C850_U16(0x0CE6CA08) /* held keys, internal words */
@@ -126,6 +142,7 @@ static inline s32 c850_effective_pitch(void)
 #define C850_K1_PREV            C850_U16(0x0CE6CA24)
 #define C850_K2_PREV            C850_U16(0x0CE6CA26)
 #define C850_NEW_KEYS           C850_U8(0x0CE6D132)
+#define C850_KEY_EVENT          C850_U8(0x0CE6D0FC)  /* 1 when keys changed this cycle (gates 0x0C0D8D78) */
 #define C850_UI_LOCK            C850_U8(0x0CE6D151)
 #define C850_BEAT_FRACTION_MODE C850_U8(0x0CE6D154)  /* BEAT SELECT toggles it [emu] */
 /* K0 bits */
@@ -195,6 +212,8 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
 #define C850_LOOP_ACTIVE        C850_U8(0x0CE6D0ED)
 #define C850_CUE_OR_LOOP_EXISTS C850_U8(0x0CE6D0EC)
 #define C850_AUTO_LOOP_BEATS    C850_U8(0x0C1E1088)  /* 1/2/4/8, 0 = none */
+#define C850_LOOP_FLAG2         C850_U8(0x0CE6D0EE)
+#define C850_RELOOP_BEATS       C850_U8(0x0CE6D155)  /* beat count RELOOP restores */
 #define C850_LOOP_IN_FRAME      C850_U32(0x0C7F6498)
 #define C850_LOOP_OUT_FRAME     C850_U32(0x0C7F64B0) /* applied */
 #define C850_LOOP_OUT_REQUEST   C850_U32(0x0C7F64DC) /* from audio cmd 6 */
@@ -241,6 +260,8 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
 /* ---- Dot-matrix text rows (section 4b.7) ---- */
 /* row record: [tag, attr0, attr1, attr2, len, text[len]] */
 #define C850_MATRIX_ROW(r)      (0x0C9D0B18 + (r) * 0x105)
+#define C850_MATRIX_ROW_CURSOR  0x20u                /* row byte 0: highlighted row [emu] */
+#define C850_ITEM_MENU_CATEGORY 0x63u                /* row byte 1: top BROWSE menu category [emu] */
 #define C850_MATRIX_DIRTY       C850_U8(0x0C9D1254)
 
 /* ---- Auto standby (section 4) ---- */
@@ -251,6 +272,8 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
 /* ---- MAIN functions (section 4b; signatures as traced) ---- */
 /* auto_beat_loop_set(beats): beats = 1/2/4/8 [emu] */
 #define c850_auto_beat_loop_set        C850_FN(0x0C0E570A, void, (int beats))
+/* RELOOP/EXIT's loop exit, also the last call of player_track_load (0x0C0D7ED6) */
+#define c850_player_loop_exit          C850_FN(0x0C0DB2E8, void, (u32, u32, u32, u32))
 /* beat_loop_out_from_bpm(beats, &bpm, tracklen): 1 = enough audio buffered */
 #define c850_beat_loop_out_from_bpm    C850_FN(0x0C0E5590, int, (int beats, int *bpm, u32 tracklen))
 /* audio_send_cmd(cmd, flag, a, b, c, d, e, src); args 5..8 go on the stack */
@@ -273,6 +296,33 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
  * word 0x0C0B9310 (section 8.4, payload_demo) */
 #define c850_power_tick_1ms            C850_FN(0x0C0EF8C8, void, (void))
 #define C850_TICK_MS                   C850_U32(0x0CE49F54) /* +1 per 1 ms tick */
+/* Track playability (MAIN 1.13). track_playable_check 0x0C08D316 calls five
+ * checks through its pool; track_check_rate 0x0C08E460 is the sample-rate
+ * whitelist, reached only through pool word 0x0C08D404 (mods/hires).
+ * Track record: 0x3A4-byte slot; +0x48 codec (1/2/3 MPEG-1/2/2.5, 4 AAC,
+ * 5 WAV, 6 AIFF); +0x3A2 bits 5-8 = index into sample_rate_table 0x0C18C2C0
+ * (0 = 96000, 1 = 88200, 3 = 48000, 4 = 44100). */
+#define c850_track_check_rate          C850_FN(0x0C08E460, int, (const void *track))
+#define C850_TRACK_CODEC(t)            (*(const volatile u32 *)((const u8 *)(t) + 0x48))
+#define C850_TRACK_RATE_INDEX(t)       ((*(const volatile u16 *)((const u8 *)(t) + 0x3A2) >> 5) & 0xF)
+#define C850_CODEC_WAV                 5
+#define C850_CODEC_AIFF                6
+#define C850_RATE_INDEX_96000          0
+#define C850_RATE_INDEX_88200          1
+/* USB PCM rate conversion (MAIN 1.13). usb_decode_fill 0x0C0BF6BA calls
+ * pcm_rate_init through pool word 0x0C0BF814 (read at 0x0C0BF746) and
+ * pcm_rate_copy through 0x0C0BFA4C (read at 0x0C0BF894); nothing else reads
+ * either word. pcm_rate_copy(src, dst, channels, samples, &frames_out):
+ * samples counts s16 values (interleaved), channels is always 2.
+ * pcm_rate_init stores the rate (read only by pcm_rate_copy) and the
+ * pcm_rate_ratio block pair (in, out frames) the resampler uses. At 44100
+ * pcm_rate_copy is a plain copy of the samples. */
+#define c850_pcm_rate_init             C850_FN(0x0C0F95C0, void, (u32 rate))
+#define c850_pcm_rate_copy             C850_FN(0x0C0F95E6, u32, (const s16 *src, void *dst, u32 channels, u32 samples, u32 *frames_out))
+#define C850_PCM_SAMPLE_RATE           C850_U32(0x0CE6DBAC)
+#define C850_PCM_RATIO_IN              C850_U16(0x0CE6DBA8) /* input frames per block */
+#define C850_PCM_RATIO_OUT             C850_U16(0x0CE6DBAA) /* output frames per block */
+
 /* BPM Lock dispatcher, recalc, and pitch fader converter */
 #define c850_bpm_lock_cmd              C850_FN(0x0C0D1F14, u32, (u32 cmd, u32 a, u32 b))
 #define c850_bpm_lock_recalc           C850_FN(0x0C0D1CE6, u32, (void))

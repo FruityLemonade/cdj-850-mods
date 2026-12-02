@@ -302,8 +302,14 @@ def main():
         print('patch_update: section %d (%s, Ver%s) %d -> %d bytes'
               % (idx + 1, target, version, len(section), len(sections[idx])))
 
-    if names and not any(state != 'skipped' for state, _ in report.values()):
-        die('nothing to patch: %s' % '; '.join('%s: %s' % (n, why) for n, (_, why) in report.items()))
+    # A patch that was asked for but not applied (no sh-elf toolchain for a payload mod, a firmware
+    # version it was not verified for, ...) must never yield a UPD that looks complete: refuse, write nothing.
+    failed = {n: why for n, (state, why) in report.items() if state == 'skipped'}
+    if failed:
+        die('A modification could not be applied; nothing written. %s'
+            % '; '.join('%s: %s' % (n, why) for n, why in failed.items()))
+    if names and not report:
+        die('nothing to patch')
 
     manifest = b'' if fw.bare else b''.join(b'%d\r\n' % len(s) for s in sections)
     output = manifest + b''.join(sections) + trailer

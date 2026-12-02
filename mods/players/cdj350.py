@@ -1,13 +1,24 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """CDJ-350 MAIN v1.14 patch and startup layout."""
 from c850loader import Startup
-from sigpatch import ImageProfile
+from sigpatch import Cave, ImageProfile
 
 # The panel power-on check clears the pending byte and latches 1 (USB) or
 # 2 (CD) into the update-mode byte when the corresponding keys are held.
+# Hook trampolines (browse_sort_results) go into five unused debug shell
+# handlers, 0x0C017782..0x0C017BD0 (1,102 bytes), as on the CDJ-850: only the
+# shell command table (0x0C1399EC.., read by the shell at 0x0C0175E8) points
+# to them.
 MAIN_PROFILE = ImageProfile(
     flash_base=0x0C000000, loadtab_off=0, loadtab_n=0,
     ram_base=None, ram_end=None, byteorder='>',
+    cave=Cave(
+        handlers=(b'show semaphore info', b'show event flag info',
+                  b'show data queue info', b'show mail box info',
+                  b'show mutex info'),
+        end=b'show message buffer info',
+        sha256='7b4f4bbae8f7698eea22c85453deb87e58c3989184174f55317cc927f189f905',
+    ),
     gate=(0x0C1CAF3D, 0x0C1CAF4A),
 )
 LOADER_STARTUP = Startup(
