@@ -3,7 +3,9 @@
 
 Static: the three PoolRedirects (rate gate, rate init, rate copy), the two tag-reader
 DataPatches, their sites in stock MAIN 1.13, the gates, the boot-critical closure, and the
-two halfband filters' coefficients. Playback is checked in QEMU (mods/hires/README.md).
+two halfband filters' coefficients. On the SH-2A interpreter: the compiled decimator is
+bit-exact against the plain filter and within its instruction budget. Playback is checked in
+QEMU (mods/hires/README.md).
 """
 import math
 from pathlib import Path
@@ -136,7 +138,7 @@ def test_halfband_filter_passband_and_stopband(name, fs, stop_from, floor):
     """The Q15 taps as hires.c uses them: centre 16384, symmetric odd taps at 1, 3, ..; unity DC gain."""
     taps = _coefficients(name)
     assert abs(16384 + 2 * sum(taps) - 32768) <= 2   # DC gain within 0.001 dB
-    assert 2 * (2 * len(taps) - 1) <= 106      # fits the HB_HIST frames of history
+    assert len(taps) <= 27                     # fits HB_NMAX (the T/C history and hb_cf)
 
     def gain(f):
         w = 2 * math.pi * f / fs
@@ -153,6 +155,97 @@ def test_payload_routines_and_state():
     for _, sym, _ in POOLS.values():
         assert payloadbuild.lookup(s, sym) and payloadbuild.lookup(s, payloadbuild.gate_name(sym))
     lo, hi = s["__bss_start"], s["__bss_end"]
-    for name in ("hb_buf", "hires_diagnostics"):
+    for name in ("hb_tl", "hb_tr", "hb_cl", "hb_cr", "hb_cf", "hires_diagnostics"):
         assert lo <= payloadbuild.lookup(s, name) < hi, name
     assert all(n <= payloadbuild.STACK_LIMIT for n in p.stack.values())
+
+
+# --- the decimator on the SH-2A interpreter ---------------------------------------------------
+
+PCM_RATE_STUBS = 0x0C0F9500          # c850_pcm_rate_init 0x0C0F95C0, c850_pcm_rate_copy 0x0C0F95E6: rts
+PCM_RATIO = 0x0CE6D000               # C850_PCM_RATIO_IN/OUT live here
+BLOCK, DST, FRAMES_OUT = 0x0C300000, 0x0C310000, 0x0C300F00
+STACK = 0x0DF00800
+# Odd sizes, chunk boundaries (512), a phase flip per odd block, and a re-init (0) mid-stream.
+SIZES = [512, 1, 2, 3, 511, 0, 513, 7, 160, 1280, 5, 1025, 2]
+
+
+def _reference(taps, frames, state):
+    """The plain form of the filter (what hires.c computed before the MAC.W version): keeps
+    the whole input in `state`, returns the outputs of the new frames as signed samples."""
+    hist = 2 * len(taps) - 1
+    out = []
+    for f in frames:
+        state["x"].append(f)
+        if state["phase"]:
+            x, p = state["x"], len(state["x"]) - 1
+            for ch in (0, 1):
+                at = lambda i: x[i][ch] if i >= 0 else 0
+                c = p - hist
+                acc = at(c) << 14
+                for k, t in enumerate(taps):
+                    acc += t * (at(c - 2 * k - 1) + at(c + 2 * k + 1))
+                out.append(max(-32768, min(32767, (acc + (1 << 14)) >> 15)))
+        state["phase"] ^= 1
+    return out
+
+
+@pytest.fixture(scope="module")
+def payload():
+    if not payloadbuild.have_toolchain():
+        pytest.skip("sh-elf toolchain not installed")
+    return payloadbuild.build(["hires"], "cdj850")
+
+
+def _call(mem, payload, name, args):
+    """Run a payload routine; the callee-saved registers, MACH and MACL must come back unchanged."""
+    from sh2a import Sh2a
+    cpu = Sh2a(mem)
+    for i, a in enumerate(args):
+        cpu.r[4 + i] = a
+    cpu.r[15] = STACK
+    for i in range(8, 15):
+        cpu.r[i] = 0xA5000000 + i
+    cpu.mach, cpu.macl = 0x1234, 0x5678
+    cpu.run(payloadbuild.lookup(payload.symbols, name), Sh2a.RET, limit=10**8)
+    assert cpu.r[15] == STACK and (cpu.mach, cpu.macl) == (0x1234, 0x5678)
+    assert all(cpu.r[i] == 0xA5000000 + i for i in range(8, 15))
+    return cpu.steps
+
+
+@pytest.mark.parametrize("rate, name, budget", [
+    (96000, "hb_coef_96", 70),       # instructions per input frame; the plain form took 194
+    (88200, "hb_coef_88", 95),       # the plain form took 293
+])
+def test_decimator_matches_the_plain_filter(payload, rate, name, budget):
+    """Bit-exact against the plain filter on full-scale random input (so outputs clip), across
+    odd block sizes, chunk boundaries, phase carried between calls and a re-init; the cost of a
+    1280-frame block stays within `budget` instructions per input frame."""
+    import random
+    from sh2a import Memory
+    mem = Memory()
+    mem.add(0x0DE00020, payload.blob)
+    mem.add(PCM_RATE_STUBS, struct.pack(">HH", 0x000B, 0x0009) * 0x200)
+    mem.add(BLOCK, bytes(0x10000))
+    mem.add(0x0DF00000, bytes(0x1000))
+    mem.add(PCM_RATIO, bytes(0x2000))
+    diag = payloadbuild.lookup(payload.symbols, "hires_diagnostics")
+    taps = _coefficients(name)
+    rnd = random.Random(rate)
+    _call(mem, payload, "hires_pcm_rate_init", [rate])
+    state = {"x": [], "phase": 0}
+    for frames in SIZES:
+        if not frames:
+            _call(mem, payload, "hires_pcm_rate_init", [rate])
+            state = {"x": [], "phase": 0}
+            continue
+        data = [(rnd.choice((-32768, 32767, rnd.randint(-32768, 32767))),
+                 rnd.choice((-32768, 32767, rnd.randint(-32768, 32767)))) for _ in range(frames)]
+        mem.write(BLOCK, struct.pack(">%dh" % (2 * frames), *[v for f in data for v in f]))
+        before = mem.u32(diag + 12)
+        steps = _call(mem, payload, "hires_pcm_rate_copy", [BLOCK, DST, 2, 2 * frames, FRAMES_OUT])
+        n = mem.u32(diag + 12) - before
+        got = list(struct.unpack(">%dh" % (2 * n), mem.read(BLOCK, 4 * n)))
+        assert got == _reference(taps, data, state), frames
+        if frames == 1280:
+            assert steps / frames < budget, steps / frames
