@@ -212,6 +212,8 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
 #define C850_LOOP_ACTIVE        C850_U8(0x0CE6D0ED)
 #define C850_CUE_OR_LOOP_EXISTS C850_U8(0x0CE6D0EC)
 #define C850_AUTO_LOOP_BEATS    C850_U8(0x0C1E1088)  /* 1/2/4/8, 0 = none */
+#define C850_LOOP_FLAG2         C850_U8(0x0CE6D0EE)
+#define C850_RELOOP_BEATS       C850_U8(0x0CE6D155)  /* beat count RELOOP restores */
 #define C850_LOOP_IN_FRAME      C850_U32(0x0C7F6498)
 #define C850_LOOP_OUT_FRAME     C850_U32(0x0C7F64B0) /* applied */
 #define C850_LOOP_OUT_REQUEST   C850_U32(0x0C7F64DC) /* from audio cmd 6 */
@@ -270,6 +272,8 @@ int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the r
 /* ---- MAIN functions (section 4b; signatures as traced) ---- */
 /* auto_beat_loop_set(beats): beats = 1/2/4/8 [emu] */
 #define c850_auto_beat_loop_set        C850_FN(0x0C0E570A, void, (int beats))
+/* RELOOP/EXIT's loop exit, also the last call of player_track_load (0x0C0D7ED6) */
+#define c850_player_loop_exit          C850_FN(0x0C0DB2E8, void, (u32, u32, u32, u32))
 /* beat_loop_out_from_bpm(beats, &bpm, tracklen): 1 = enough audio buffered */
 #define c850_beat_loop_out_from_bpm    C850_FN(0x0C0E5590, int, (int beats, int *bpm, u32 tracklen))
 /* audio_send_cmd(cmd, flag, a, b, c, d, e, src); args 5..8 go on the stack */
