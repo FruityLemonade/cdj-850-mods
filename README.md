@@ -2,10 +2,17 @@
 
 [Open the patcher](https://fruitylemonade.github.io/cdj-850-mods/)
 
+<p align="center">
+  <a href="docs/img/decks/cdj850-face.png"><img src="docs/img/decks/cdj850-face.png" alt="CDJ-850 virtual deck with the display and illuminated controls" width="300"></a>
+  <a href="docs/img/decks/cdj850.png"><img src="docs/img/decks/cdj850.png" alt="CDJ-850 display during track playback" width="440"></a>
+</p>
+
+CDJ-850 during USB playback in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator).
+
 Custom firmware for the Pioneer CDJ-850. Choose a build in the browser and download a ready-to-install update file.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod except 96/88.2 kHz WAV/AIFF has been tested on a CDJ-850; Hot cues, the zoomed waveform and Loop roll still have minor known issues and are only in the Experimental build. 96/88.2 kHz WAV/AIFF, also Experimental only, has been tested in the emulator only. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod offered by this patcher except 96/88.2 kHz WAV/AIFF has been tested on a CDJ-850; Hot cues, the zoomed waveform and Loop roll still have minor known issues and are only in the Experimental build. 96/88.2 kHz WAV/AIFF, also Experimental only, has been tested in the emulator only. Keep the original update for recovery.
 
 ## How to use it
 
@@ -69,6 +76,10 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 |---|---|---|
 | **96 and 88.2 kHz WAV/AIFF playback** | Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. Tested in the emulator only, not yet on a deck. | Load the track as you would any other track. |
 
+### exFAT USB support
+
+The emulator project includes an [exFAT mod](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/mods/exfat/README.md) for browsing, playing and writing to exFAT media. It is available through the emulator project’s CLI. The browser’s Standard and Experimental builds use the stock USB filesystem support. Install firmware updates from a FAT32 stick.
+
 ## Going back to stock firmware
 
 Choose **Restore stock** in the patcher with the original v1.13 file and export it with a version number the deck does not already show, such as `1.15`, then install it with the USB update procedure above. If the deck shows `0.13`, you can instead install the original `C850MAIN.UPD` directly.
@@ -93,7 +104,7 @@ python3 -m http.server 8000 --directory dist
 
 Open `http://localhost:8000/`. The build compiles the mod payloads for each build using the existing compiler driver. It needs no firmware file. GitHub Pages serves the static build from the `gh-pages` branch.
 
-The tools and patch definitions in `vendor/` are copies from the [CDJ-850 emulator project](https://github.com/FruityLemonade/cdj-850-emulator); `vendor/UPSTREAM` names the emulator commit. The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour, commits any change to `vendor/`, rebuilds the payloads and publishes the site, so the patcher always ships the newest mods. A new CDJ-850 mod in the emulator shows up as a workflow warning until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `KNOWN_ISSUES` or `HIRES`) in `patcher.py`, the browser adapter. See [LICENSE](LICENSE).
+The tools and patch definitions in `vendor/` are copies from the [CDJ-850 emulator project](https://github.com/FruityLemonade/cdj-850-emulator); `vendor/UPSTREAM` names the emulator commit. The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour, commits any change to `vendor/`, rebuilds the payloads and publishes the site, so the published builds use current versions of their selected mods. A new CDJ-850 mod in the emulator shows up as a workflow warning until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `KNOWN_ISSUES` or `HIRES`) in `patcher.py`, the browser adapter. See [LICENSE](LICENSE).
 
 ### Enabling the repack counter
 
