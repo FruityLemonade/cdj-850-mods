@@ -737,8 +737,13 @@ def check_dsp_writes(stock_img, flat, dsp, start, rep, out_img=None):
 
 
 def is_gated_pool(stock, out, profile, span, allowed, payload):
-    """Prove the service path of an allowlisted, four-byte pool redirect."""
-    _, kind, lo, hi = span
+    """Prove the service path of an allowlisted, four-byte pool redirect. A
+    span of several adjacent pool words (the diff merges neighbours, e.g. the
+    exfat mod's 0x0C10E5BC and 0x0C10E5C0) passes when every word does."""
+    mod_name, kind, lo, hi = span
+    if kind == 'site' and not lo % 4 and hi > lo + 4 and not (hi - lo) % 4:
+        return all(is_gated_pool(stock, out, profile, (mod_name, kind, w, w + 4), allowed, payload)
+                   for w in range(lo, hi, 4))
     if (kind != 'site' or lo % 4 or hi != lo + 4 or
             profile.flash_base + lo not in allowed or not payload):
         return False
