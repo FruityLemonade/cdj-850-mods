@@ -48,8 +48,19 @@ MAIN_PROFILE = ImageProfile(
 #               AudioTask for audio states 4/5 (hot_cues_usb_tick).
 #   0x0C0BE0CC  FUN_0C0BEBA0 (decode dispatch), read only at 0x0C0BDFB4 in
 #               mp3ActTask (hot_cues_beba0, diverted cue pre-cache decode).
+# The exfat mod's 25 type-3 backend pool words of the file-system dispatcher
+# 0x0C10E150..0x0C10ED9C (mods/exfat/cdj850/patch.py CALLS): the USB update
+# reads its file through these dispatchers, so in service mode the gate sends
+# every call to the stock FAT library.
+EXFAT_POOLS = frozenset((
+                 0x0C10E304, 0x0C10E310, 0x0C10E318, 0x0C10E328, 0x0C10E590,
+                 0x0C10E5A0, 0x0C10E5AC, 0x0C10E5B4, 0x0C10E5BC, 0x0C10E5C0,
+                 0x0C10E5C8, 0x0C10E800, 0x0C10E808, 0x0C10E818, 0x0C10E83C,
+                 0x0C10EA64, 0x0C10EA70, 0x0C10EA78, 0x0C10EA88, 0x0C10EA90,
+                 0x0C10EAA0, 0x0C10ECC8, 0x0C10ECD0, 0x0C10ECDC, 0x0C10ED94,
+))
 GATED_BOOT_POOLS = frozenset((0x0C063124, 0x0C063128, 0x0C064DD8, 0x0C064DDC, 0x0C0F54D8,
-                              0x0C014E8C, 0x0C014E90, 0x0C0BE0CC))
+                              0x0C014E8C, 0x0C014E90, 0x0C0BE0CC)) | EXFAT_POOLS
 
 # The DSP56371 program MAIN uploads over SHI as four contiguous big-endian
 # segments (0x0C155B28..0x0C1593A1, 0x3879 bytes). Segments 1-3 are stage

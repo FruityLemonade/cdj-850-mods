@@ -1277,3 +1277,91 @@ def test_live_out_of_ring_hot_cues_play_from_the_precache(tmp_path):
         print("A:", ja, fa[:6])
         assert ja["cache_hits"] == 3 and ja["prefills"] == 0, ja
         assert ja["state"] == 3 and ja["frame"] > A + 160, ja
+
+
+# The same stick content on exFAT (mods/exfat): the deck's hot-cue saves (in-place rewrite from the
+# PCOB tag on, chsize, the header and USBMNG.DAT updates) go through the exfat payload.
+@needs_toolchain
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+def test_live_hot_cues_on_an_exfat_stick(tmp_path, monkeypatch):
+    if os.name == "nt":
+        pytest.skip("QMP socket descriptor inheritance requires POSIX")
+    sys.path[:0] = [str(ROOT / "scripts" / "media"), str(ROOT / "scripts" / "debug")]
+    import cdj850_trace as tr
+    import exfat_image
+    import test_cdj850_exfat as ex
+    import test_cdj850_exfat_core as core
+    import test_make_exfat_image as ref
+    build_stick(tmp_path)                                  # skips without baken, pyfatfs, numpy
+    stick = tmp_path / "exfat.img"
+    exfat_image.make_image(str(tmp_path / "stick" / "wav-stick" / "device"), str(stick), 64, "mbr", 32)
+    names = ALL_MODS + MODS + PREFILL + CACHE + SHOW + [n for n in ex.NAMES if n not in ALL_MODS + MODS]
+    flash = tmp_path / "flash.bin"
+    flash.write_bytes(patch_main.patch_flash(FLASH.read_bytes(), names, "cdj850"))
+    syms = payloadbuild.build(patch_main.payload_folders(names, "cdj850"), "cdj850").symbols
+    stats_at = payloadbuild.lookup(syms, "exfat_stats")
+    sessions, after = [], tmp_path / "after.img"
+
+    class Deck(tr.Deck):                                   # exfat_stats and the panel, before each quit
+        def close(self):
+            if self.p.poll() is None:
+                st = struct.unpack(">7IIi", self.dump(stats_at, 36))
+                sessions.append((st, [ln for ln in self.lines if "USB ERROR" in ln]))
+            super().close()
+
+    def usbmng_flags(data):
+        """(track index, flags) of USBMNG.DAT's non-zero 16-bit entries (bit 2: hot cues saved)."""
+        return [((o - 0x34) // 2, struct.unpack_from(">H", data, o)[0]) for o in range(0x34, len(data), 2)
+                if data[o] or data[o + 1]]
+
+    def anlz(image):
+        shutil.copyfile(image, after)
+        fs = ref.ExFat(ref.volume_of(after.read_bytes(), "mbr"))
+        d = fs.listdir()
+        for part in ("PIONEER", "USBANLZ"):
+            d = fs.listdir(*d[part][1:])
+        files = {}
+        for sub in d.values():
+            for name, ent in fs.listdir(*sub[1:]).items() if sub[0] & 0x10 else ():
+                for f, fe in fs.listdir(*ent[1:]).items():
+                    files[f] = fs.read(*fe[1:])
+        data = files["ANLZ0000.DAT"] if "GRID128".encode("utf-16-be") in files.get("ANLZ0000.DAT", b"") else None
+        return {"pcob": [t for t in pcob(data) if t[0] == 1][0], "size": len(data),
+                "header_size": struct.unpack_from(">I", data, 8)[0],
+                "usbmng": usbmng_flags(fs.get("PIONEER/USBANLZ/USBMNG.DAT")[1]), "bitmap": fs.bitmap_matches()}
+
+    monkeypatch.setattr(tr, "Deck", Deck)
+    monkeypatch.setattr(sys.modules[__name__], "stick_hot_cues", anlz)
+    r = drive(stick, flash, syms, tmp_path)
+    print("hot_cues exfat live:", json.dumps(r), sessions)
+    A, B = 281, 1125
+    assert len(sessions) == 2
+    for (mounts, opens, reads, writes, dirs, refused, errors, last_refused, last_error), usb_error in sessions:
+        assert mounts >= 1 and refused == 0 and errors == 0 and not usb_error, sessions
+    assert sessions[0][0][3] > 0                           # writes went through the exFAT code
+    l0 = r["loaded"]
+    assert l0["avail"] == 1 and l0["slots"][:2] == [(1, 1, 1000, 3750, 0xFFFFFFFF), (2, 2, 1000, 15000, 16875)], l0
+    # record C (a point), delete A, record A as the playing loop B: each save returns 0
+    rc = r["record_c"]
+    c = rc["last_in"]
+    assert rc["records"] == 1 and rc["last_result"] == 0 and rc["failed"] == 0 and rc["mask"] == 7, rc
+    assert rc["slots"][2] == (3, 1, 150, 2 * c, 1), rc
+    da = r["delete_a"]
+    assert da["deletes"] == 1 and da["failed"] == 0 and da["mask"] == 6 and da["slots"][0][0] == 0, da
+    ra = r["record_a_loop"]
+    assert ra["records"] == 2 and ra["failed"] == 0 and ra["slots"][0] == (1, 2, 150, 2 * B, 2 * 1265 + 1), ra
+    g = r["grid96_beat4"]
+    assert r["grid96"]["avail"] == 0 and g["failed"] == 0, g
+    # the ANLZ on the stick: the cues, the header's file length, the USBMNG.DAT hot-cue flag, a clean volume
+    a = r["anlz"]
+    typ, cnt, length, cues = a["pcob"]
+    assert (cnt, length) == (3, 3 * 0x38 + 0x18)
+    assert cues == [(1, 2, 150, 2 * B, 2 * 1265 + 1), (2, 2, 1000, 15000, 16875), (3, 1, 150, 2 * c, 1)], cues
+    assert a["header_size"] == a["size"], a["size"]
+    assert any(f & 4 for _, f in a["usbmng"]), a["usbmng"]
+    assert a["bitmap"]
+    core.fsck(str(after))
+    # reboot from the written flash and stick: the cues come back
+    rb = r["reboot"]
+    assert rb["avail"] == 1 and rb["mask"] == 7, rb
+    assert rb["slots"] == [(1, 2, 150, 2 * B, 2 * 1265 + 1), (2, 2, 1000, 15000, 16875), (3, 1, 150, 2 * c, 1)], rb
