@@ -120,6 +120,17 @@ def test_registry_declares_the_mod():
     assert patch_main.payload_folders(MODS, "cdj850") == ["beat_jump"]
 
 
+def test_mod_conf_knobs_name_every_patch():
+    # The launcher turns each CDJ_MAIN_<NAME> knob into the patch <name>
+    # (launcher/deck.py _selected_mods) and the patcher applies MOD_ENV's
+    # names, so the knobs must be exactly the patches: a missing
+    # beat_jump_tick left the jump unrun unless another mod moved the tick.
+    conf = (ROOT / "mods" / "beat_jump" / "mod.conf").read_text()
+    env = next(l for l in conf.splitlines() if l.startswith("MOD_ENV="))[len("MOD_ENV="):]
+    knobs = [k[len("CDJ_MAIN_"):].lower() for k in env.split("+")]
+    assert sorted(knobs) == sorted(MODS)
+
+
 @needs_main
 @needs_toolchain
 def test_static_pool_words_outside_the_boot_critical_closure():
