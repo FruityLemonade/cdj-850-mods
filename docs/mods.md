@@ -24,6 +24,7 @@ it on. All of them target CDJ-850 MAIN 1.13.
 | [`flac`](../mods/flac/README.md) | FLAC playback from USB (stereo, 16- or 24-bit, 44.1 or 48 kHz). |
 | [`exfat`](../mods/exfat/README.md) | exFAT USB sticks (MBR, GPT or unpartitioned): mount, rekordbox database or folder browse, playback, and the deck's own writes (hot cues, disc cue memory, UTILITY settings, `USBMNG.DAT`, `/PIONEER` folders), including rename and delete of files; firmware updates still need FAT32. |
 | [`hires`](../mods/hires/README.md) | **Experimental, emulator-tested only.** 96 and 88.2 kHz WAV/AIFF from USB: halfband decimation by 2 (to 48 or 44.1 kHz), then the stock path to 44.1 kHz. |
+| [`wav_swap_half`](../mods/wav_swap_half/README.md) | **Experimental, emulator-tested only.** Stock fix: the USB WAV decoder byte-swaps only the PCM it decoded instead of twice that (half the uncached writes per block). Decoded audio is unchanged. One two-byte DataPatch, no payload. |
 | [`loader`](../mods/loader/README.md) | Infrastructure: at boot, copies a blob of custom code and data to unused SDRAM (`0x0DE00000`) for payload mods to run from. Added automatically when a mod needs it. |
 | [`payload_demo`](../mods/payload_demo/README.md) | Reference payload mod: a C hook and a pool-literal redirect into the SDRAM payload, both only counting calls. |
 | [`bpm_probe`](../mods/bpm_probe/README.md) | Hardware probe: the BPM box shows 199 and the frame digits cycle 75–99 (a test of the display segments on one deck). |
