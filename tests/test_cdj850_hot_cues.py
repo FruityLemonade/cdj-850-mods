@@ -598,7 +598,7 @@ CACHE_POOLS = [
     (0x0C014E90, 0x0C0F6E6C, (0x0C014D40,), "hot_cues_usb_tick", True),
     (0x0C0BE0CC, 0x0C0BEBA0, (0x0C0BDFB4,), "hot_cues_beba0", True),
     (0x0C0BF818, 0x0C0EFB8E, (0x0C0BF750,), "hot_cues_pcm_init", False),
-    (0x0C0C056C, 0x0C0EFB9A, (0x0C0C02F8,), "hot_cues_pcm_write", False),
+    (0x0C0C056C, 0x0C0EFB9A, (0x0C0C02F8,), "c850_pcm_write", False),
 ]
 # 144 sectors per slot (HC_CACHE_SECTORS): 150 no longer fits below the full mod set's payload
 HC_SECTORS = 144
@@ -968,6 +968,16 @@ def drive(stick, flash, syms, work):
         while d.rw(FRAME) < f and time.monotonic() < end:
             time.sleep(0.05)
 
+    def jumped(d, key, timeout=30):
+        """Press key and wait until hot_cues counted the jump. The emulated deck runs several times
+        slower than the wall clock, and how much slower varies from run to run, so a fixed wall sleep
+        after a press can look before the deck has acted (or long after)."""
+        n0 = d.rw(S("jumps"))
+        d.key(key)
+        end = time.monotonic() + timeout
+        while d.rw(S("jumps")) == n0 and time.monotonic() < end:
+            time.sleep(0.05)
+
     def toggle(d):
         d.hold("beat_select")
         time.sleep(0.6)
@@ -978,12 +988,13 @@ def drive(stick, flash, syms, work):
 
     log = open(work / "qemu.log", "w")
     try:
-        return _drive_steps(tr, stick, flash, log, res, snap, frames, leds, ensure_playing, wait_frame, toggle)
+        return _drive_steps(tr, stick, flash, log, res, snap, frames, leds, ensure_playing, wait_frame, toggle,
+                            jumped)
     finally:
         (work / "drive.json").write_text(json.dumps(res))       # what was seen, also when a step fails
 
 
-def _drive_steps(tr, stick, flash, log, res, snap, frames, leds, ensure_playing, wait_frame, toggle):
+def _drive_steps(tr, stick, flash, log, res, snap, frames, leds, ensure_playing, wait_frame, toggle, jumped):
     with tr.Deck(stick, flash=flash, log=log, writable=True) as d:
         written = d.usb
         d.wait_line("mode=0x0a", "[GRID128]", timeout=300)
@@ -1032,7 +1043,7 @@ def _drive_steps(tr, stick, flash, log, res, snap, frames, leds, ensure_playing,
         d.key("reloop")                                   # RELOOP alone: stock exit
         time.sleep(1.5)
         snap(d, "exit2")
-        d.key("beat_1")                                   # A (the loop) while playing
+        jumped(d, "beat_1")                               # A (the loop) while playing
         time.sleep(0.5)
         res["jump_a_loop_frames"] = frames(d, 4.0)
         snap(d, "jump_a_loop")
@@ -1041,8 +1052,7 @@ def _drive_steps(tr, stick, flash, log, res, snap, frames, leds, ensure_playing,
         d.key("play")                                     # pause
         time.sleep(1.5)
         snap(d, "paused")
-        d.key("beat_4")                                   # C while paused: auto-plays from C
-        time.sleep(2.5)
+        jumped(d, "beat_4")                               # C while paused: auto-plays from C
         res["paused_frames"] = frames(d, 2.0)
         snap(d, "jump_c_paused")
         toggle(d)                                         # mode off: BEAT 4 is stock again

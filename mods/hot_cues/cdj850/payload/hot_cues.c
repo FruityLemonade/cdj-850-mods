@@ -43,7 +43,8 @@
  *   hot_cues_beba0      0x0C0BE0CC (FUN_0C0BEBA0, mp3ActTask decode dispatch, gated),
  *   hot_cues_pcm_init   0x0C0BF818 (pcm_ring_set_sector) and
  *   hot_cues_pcm_write  0x0C0C056C (pcm_ring_write) in the decoder: run a tagged
- *                       job's decode into the SDRAM cue cache instead of the ring.
+ *                       job's decode into the SDRAM cue cache instead of the ring
+ *                       (called by the shared c850_pcm_write, common/c850_pcm.c).
  *
  * Integer only (no FPU here; the MAIN routines called use the FPU as they do
  * for stock). Key handling runs on playertask; the cache restore and the
@@ -828,6 +829,7 @@ static int hc_try_cache_restore(int p2, u32 max, u32 pos, int p7)
               hc_cache_pcm(slot - 1u), n * C850_PCM_SECTOR_BYTES);
     HC_MEMCPY(HC_META_BASE + HC_PREFILL_SLOT * HC_META_BYTES,
               hc_cache_meta(slot - 1u), n * HC_META_BYTES);
+    c850_pcm_ring_changed(HC_PREFILL_SLOT, n);     /* the waveform's cached levels */
     hc_clear_ring_sentinels(0u, HC_PREFILL_SLOT);
     hc_clear_ring_sentinels(HC_PREFILL_SLOT + n, 32u);
     if (track_len != 0u && cont >= track_len && HC_PREFILL_SLOT + n < C850_PCM_RING_SLOTS)

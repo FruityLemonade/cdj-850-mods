@@ -124,7 +124,7 @@ Thirteen pool-word redirects and the shared display hook, no cave bytes; payload
 | `hot_cues_usb_tick` | `0x0C014E90` (`player_tick_usb_playback`) | `0x0C014D40`, AudioTask, audio states 4/5 (boot-critical closure, gated) | `hot_cues_usb_tick`: the same while paused or cued |
 | `hot_cues_beba0` | `0x0C0BE0CC` (`FUN_0C0BEBA0`) | `0x0C0BDFB4`, mp3ActTask's job dispatch (boot-critical closure, gated) | `hot_cues_beba0`: runs a tagged job's decode into the cache, marks the slot ready |
 | `hot_cues_pcm_init` | `0x0C0BF818` (`pcm_ring_set_sector`) | `0x0C0BF750`, decoder `FUN_0C0BF6BA` | `hot_cues_pcm_init`: a no-ring decode pass (kind 10, mode 2) for the tagged job |
-| `hot_cues_pcm_write` | `0x0C0C056C` (`pcm_ring_write`) | `0x0C0C02F8`, `FUN_0C0C02D4` | `hot_cues_pcm_write`: the decoded PCM and sector records into the cache slot |
+| `hot_cues_pcm_write` | `0x0C0C056C` (`pcm_ring_write`) | `0x0C0C02F8`, `FUN_0C0C02D4` | shared `c850_pcm_write` (`payload/common/c850_pcm.c`; waveform redirects the word to it too), which calls `hot_cues_pcm_write`: the decoded PCM and sector records into the cache slot |
 
 `hot_cues_prefill`, `hot_cues_play_tick`, `hot_cues_usb_tick` and `hot_cues_beba0` sit inside
 the boot-critical closure (`mods/bootcrit.py`: AudioTask and mp3ActTask): they are gated boot

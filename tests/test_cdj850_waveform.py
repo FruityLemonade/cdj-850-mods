@@ -18,6 +18,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -39,7 +40,7 @@ BPM_HOOK_SITE = 0x0C0642AA
 ROTARY_HOOK_SITE = 0x0C0E782E
 MODS = ["waveform", "waveform_rotary", "waveform_utility_scroll",
         "waveform_utility_select", "waveform_center_marker", "waveform_cue_column",
-        "waveform_tx_waveform"]
+        "waveform_tx_waveform", "waveform_pcm_write"]
 
 DISPLAY_MODE = 0x0C9D0AF8
 ROWS = 0x0C9D0B18
@@ -644,6 +645,92 @@ def test_interpreter_quiet_master_adaptation_and_zero_tx():
     wf_qm = mem.read(WF_SAMPLES, 100)
     assert wf_qm[0] >= 10, wf_qm[:8]  # adapted up to 4..5 dots instead of sitting flat!
 
+
+PCM_WRITE_POOL = 0x0C0C056C
+STOCK_PCM_WRITE = 0x0C0EFB9A
+STOCK_WRITE_STUB = """
+        mov.l   1f,r1
+        mov.w   @r1,r2
+        mov.l   3f,r3
+        mulu.w  r3,r2
+        sts     macl,r2
+        mov.l   2f,r6
+        add     r2,r6
+4:      mov.l   @r4+,r0
+        mov.l   r0,@r6
+        add     #4,r6
+        dt      r5
+        bf      4b
+        rts
+        nop
+        .align 2
+1:      .long   0x0CE6DB94
+2:      .long   0x0C1E8E5C
+3:      .long   2352
+"""
+
+
+def _asm(addr, src):
+    """Assemble SH-2A source at addr (a stand-in for a MAIN routine)."""
+    pre = payloadbuild.tool_prefix()
+    with tempfile.TemporaryDirectory() as tmp:
+        s, o, e, b = (os.path.join(tmp, n) for n in ("s.s", "s.o", "s.elf", "s.bin"))
+        Path(s).write_text(src)
+        subprocess.run([pre + "as", "-isa=sh2a", "-big", "-o", o, s], check=True)
+        subprocess.run([pre + "ld", "-EB", "-Ttext=%#x" % addr, "-o", e, o], check=True, capture_output=True)
+        subprocess.run([pre + "objcopy", "-O", "binary", "-j", ".text", e, b], check=True)
+        return Path(b).read_bytes()
+
+
+@needs_main
+@needs_toolchain
+def test_interpreter_refilled_ring_slot_is_rescanned_not_stale():
+    """A slot cached as silent, then refilled by the decoder's pcm_ring_write with loud audio of the
+    same track/frame key, must show the loud level (the cache used to keep the old one)."""
+    out = patch_main.patch(MAIN.read_bytes(), patch_main.with_loader(MODS, "cdj850"), "cdj850")
+    p = payloadbuild.build(MODS, "cdj850")
+    writer = struct.unpack_from(">I", out, PCM_WRITE_POOL - BASE)[0]   # what the decoder's call reaches
+    mem = _mem(p)
+    mem.add(0x0C1E1090, bytes(0x40))                                  # service-mode gate bytes (0 = mods on)
+    mem.add(0x0CE6DB90, bytes(8))                                     # pcm_ring_write's slot / position
+    mem.add(0x0DDF0000, bytes(0x1000))
+    mem.add(STOCK_PCM_WRITE - 2, _asm(STOCK_PCM_WRITE - 2, "nop\n" + STOCK_WRITE_STUB))  # 2 mod 4
+    mem.add(0x0C00586C, bytes.fromhex("e009 000b 0009"))              # sector_to_track: track 9
+    mem.add(0x0C00851E, bytes.fromhex("6043 000b 0009"))              # mov r4,r0; rts; nop
+    mem.add(0x0C0662AE, bytes.fromhex("e02a 000b 0009"))
+    mem.write(SETTINGS + 0x22, b"\x56")                                # LEFT playhead (col 0)
+    mem.add(PCM_RING, bytes(24 * PCM_SECTOR_BYTES))
+    mem.write(RING_READ, struct.pack(">H", 0))
+    mem.write(RING_WRITE, struct.pack(">H", 24))
+    mem.write(INFO_TRACK, struct.pack(">h", 9))
+    mem.put32(TRACK_LEN, 4800)
+    mem.put32(DISPLAY_MODE, 10)
+    mem.write(0x0DDF0000, struct.pack(">h", 0x6000) * (PCM_SECTOR_BYTES // 2))
+
+    _call(p, mem, "waveform_hook", 0, 0)
+    assert mem.read(WF_SAMPLES, 4)[0] == 0                            # slot 0 scanned: silent, cached
+
+    # the decoder refills slot 0 through the pool word, as FUN_0C0C02D4 calls it
+    cpu = Sh2a(mem)
+    cpu.r[15] = 0x0DE00000
+    cpu.r[4], cpu.r[5] = 0x0DDF0000, PCM_SECTOR_BYTES // 4
+    cpu.run(writer, Sh2a.RET)
+    assert mem.read(PCM_RING + 4, 2) == struct.pack(">h", 0x6000)
+    _call(p, mem, "waveform_hook", 0, 0)
+    assert mem.read(WF_SAMPLES, 4)[0] >= 13, mem.read(WF_SAMPLES, 4)  # loud again, not the cached silence
+
+    # back to silence behind the cache's back: a write that wraps (slots 2399, 2400, 0) reaches slot 0
+    mem.write(PCM_RING, bytes(PCM_SECTOR_BYTES))
+    _call(p, mem, "waveform_ring_changed", 2399, 3)
+    _call(p, mem, "waveform_hook", 0, 0)
+    assert mem.read(WF_SAMPLES, 4)[0] == 0
+
+    # a track change drops the whole table (wf_adapt_reset)
+    mem.write(PCM_RING, mem.read(0x0DDF0000, PCM_SECTOR_BYTES))
+    mem.write(0x0C00586C, bytes.fromhex("e00a 000b 0009"))
+    mem.write(INFO_TRACK, struct.pack(">h", 10))
+    _call(p, mem, "waveform_hook", 0, 0)
+    assert mem.read(WF_SAMPLES, 4)[0] >= 13
 
 # ---- live ----
 
