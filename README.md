@@ -78,7 +78,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 
 ### exFAT USB support
 
-The emulator project includes an [exFAT mod](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/mods/exfat/README.md) for browsing, playing and writing to exFAT media. It is available through the emulator project’s CLI. The browser’s Standard and Experimental builds use the stock USB filesystem support. Install firmware updates from a FAT32 stick.
+This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, playing and writing to exFAT media. It is available through the emulator project’s CLI. The browser’s Standard and Experimental builds use the stock USB filesystem support. Install firmware updates from a FAT32 stick.
 
 ## Going back to stock firmware
 
@@ -90,21 +90,39 @@ The browser checks the SHA-256 of your file to make sure it is the original v1.1
 
 ## Development
 
-The mods are developed in the [CDJ-850 emulator project](https://github.com/FruityLemonade/cdj-850-emulator). Go there to write a new mod, change an existing one, test in the emulator or report a mod bug. This repository only packages those mods into the browser patcher.
+This repository holds the mod sources for the CDJ-850 and CDJ-350 (`mods/`: one folder per mod, plus the patching framework `sigpatch.py`, `patch_main.py`, `patch_update.py`, `validate.py`, `payloadbuild.py`, the loader and the shared payload code), their tests (`tests/`), the design notes (`docs/`, start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md)) and the browser patcher (`patcher.py`, `build.py`, `web/`). The [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator) is where the mods are tried out; this repository needs it only for the live tests.
+
+`vendor/` holds copies of emulator code the mods import: `launcher/`, `models/` and `scripts/firmware/`. Do not edit it by hand: `sync_vendor.py` replaces it, and `vendor/UPSTREAM` names the emulator commit.
+
+### Tests
+
+```sh
+python3 -m pip install -r requirements-dev.txt
+python3 -m pytest tests
+```
+
+This runs the static tests. Tests that need the stock firmware, the SH toolchain or the emulator skip with a reason. To run the live tests, which boot the emulator's QEMU (`-M cdj850`, `-M cdj350`), point `CDJ_EMULATOR` at an emulator checkout that has its QEMU build, `extract/` firmware images and `tools/baken`:
+
+```sh
+CDJ_EMULATOR=/path/to/cdj-850-emulator python3 -m pytest tests
+```
+
+`CDJ_EMULATOR` is also where `mods/validate.py` looks for the stock firmware, and where `tools/cdj850_rollback.py` and the other emulator-driving scripts in `tools/` find the emulator's helpers. Build the SH toolchain once with `tools/sh_elf_toolchain.sh` (it installs into `tools/sh-elf`, which `payloadbuild.py` finds by itself; `CDJ850_SH_ELF` can point elsewhere) to run the payload tests. The [tests workflow](.github/workflows/tests.yml) runs the static tests on every push.
 
 ### Building the patcher site
 
-Install the [CDJ-850 SH-2A toolchain](https://github.com/FruityLemonade/cdj-850-emulator/blob/main/scripts/build/sh_elf_toolchain.sh). Put the `sh-elf-*` tools on your PATH or point `CDJ850_SH_ELF` at the toolchain prefix, for example `/opt/sh-elf/bin/sh-elf-`.
+Build the SH-2A toolchain once, or put the `sh-elf-*` tools on your PATH, or point `CDJ850_SH_ELF` at the toolchain prefix, for example `/opt/sh-elf/bin/sh-elf-`.
 
 ```sh
-python3 sync_vendor.py ../cdj-850-emulator   # optional: take the mods from a local emulator checkout
+tools/sh_elf_toolchain.sh
+python3 sync_vendor.py ../cdj-850-emulator   # optional: refresh vendor/ from a local emulator checkout
 python3 build.py
 python3 -m http.server 8000 --directory dist
 ```
 
-Open `http://localhost:8000/`. The build compiles the mod payloads for each build using the existing compiler driver. It needs no firmware file. GitHub Pages serves the static build from the `gh-pages` branch.
+Open `http://localhost:8000/`. The build compiles the mod payloads for each build using the existing compiler driver. It needs no firmware file. `patcher.zip` keeps the layout the browser expects: `launcher/`, `models/`, `mods/` and `scripts/firmware/` side by side, with `mods/` taken from this repository and the rest from `vendor/`. GitHub Pages serves the static build from the `gh-pages` branch.
 
-The tools and patch definitions in `vendor/` are copies from the [CDJ-850 emulator project](https://github.com/FruityLemonade/cdj-850-emulator); `vendor/UPSTREAM` names the emulator commit. The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour, commits any change to `vendor/`, rebuilds the payloads and publishes the site, so the published builds use current versions of their selected mods. A new CDJ-850 mod in the emulator shows up as a workflow warning until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `KNOWN_ISSUES` or `HIRES`) in `patcher.py`, the browser adapter. See [LICENSE](LICENSE).
+The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour and commits any change to `vendor/`, then rebuilds the payloads (with the toolchain built from `tools/sh_elf_toolchain.sh`, cached) and publishes the site; a push to `main` rebuilds it as well. A CDJ-850 mod in `mods/` shows up as a warning in `sync_vendor.py` until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `KNOWN_ISSUES` or `HIRES`) in `patcher.py`, the browser adapter, or to `NOT_OFFERED` in `sync_vendor.py`. See [LICENSE](LICENSE).
 
 ### Enabling the repack counter
 

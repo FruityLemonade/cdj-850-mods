@@ -130,7 +130,7 @@ unit are the ones in the file, and whether the updater takes an update of equal
 version. Nothing here boots the file. A pass does not replace testing on a real
 deck, with a way back (the official file and service mode) at hand.
 
-**Then run it.** `mod_check.py` boots a modified MAIN image beside the
+**Then run it.** `mod_check.py` (in the emulator repository, `scripts/test/`) boots a modified MAIN image beside the
 installed stock one, takes its pictures at the same points in both (idle, the
 browser, a cued track, the menus), and passes when the image matches stock
 outside the `--allow` regions the change is meant to touch:
