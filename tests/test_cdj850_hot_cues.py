@@ -600,7 +600,10 @@ CACHE_POOLS = [
     (0x0C0BF818, 0x0C0EFB8E, (0x0C0BF750,), "hot_cues_pcm_init", False),
     (0x0C0C056C, 0x0C0EFB9A, (0x0C0C02F8,), "hot_cues_pcm_write", False),
 ]
-HC_CACHE_BASE, HC_CACHE_END, HC_SLOT_STRIDE, HC_SLOT_PCM = 0x0DE6BD70, 0x0DF6FFF0, 0x56B80, 150 * 0x930
+# 144 sectors per slot (HC_CACHE_SECTORS): 150 no longer fits below the full mod set's payload
+HC_SECTORS = 144
+HC_CACHE_BASE, HC_CACHE_END = 0x0DE763F0, 0x0DF6FFF0
+HC_SLOT_STRIDE, HC_SLOT_PCM = HC_SECTORS * (0x930 + 16), HC_SECTORS * 0x930
 RING, RING_META, SECTOR = 0x0C1E8E5C, 0x0C750C3C, 0x930
 MEMCPY = """
         tst     r6,r6
@@ -647,7 +650,7 @@ def test_cache_lies_above_every_cdj850_payload():
     p = payloadbuild.build(payloadbuild.payload_mods("cdj850"), "cdj850")
     assert _sym(p, "_payload_end") <= HC_CACHE_BASE
     assert HC_CACHE_BASE + 3 * HC_SLOT_STRIDE == HC_CACHE_END <= 0x0DF6FFFC
-    assert HC_SLOT_STRIDE == 150 * (0x930 + 16)
+    assert HC_SLOT_STRIDE == 0x53400 == 144 * (0x930 + 16)
 
 
 def _cache_mem(p):
@@ -681,7 +684,7 @@ def test_pcm_write_diverts_decoded_sectors_into_the_cache_slot():
     mem.write(0x0DD00000, pcm)
     mem.write(_sym(p, "hc_bg_divert"), b"\x01")
     mem.write(_sym(p, "hc_bg_slot"), b"\x02")
-    mem.write(_sym(p, "hc_bg_want"), struct.pack(">H", 150))
+    mem.write(_sym(p, "hc_bg_want"), struct.pack(">H", HC_SECTORS))
     mem.put32(_sym(p, "hc_bg_frame"), 4500)
     mem.write(0x0CE5A9E4, struct.pack(">H", 3))
     _call(p, mem, "hot_cues_pcm_write", 0x0DD00000, 2 * SECTOR // 4)
@@ -734,10 +737,10 @@ def test_beba0_marks_the_slot_ready_after_a_diverted_decode(cancel):
     mem = _cache_mem(p)
     sectors = _sym(p, "hc_bg_sectors")
     divert = _sym(p, "hc_bg_divert")
-    # FUN_0C0BEBA0 stand-in: the decode filled 150 sectors; log whether the divert flag was up
+    # FUN_0C0BEBA0 stand-in: the decode filled HC_SECTORS sectors; log whether the divert flag was up
     _stub(mem, 0x0C0BEBA0, """
         mov.l   1f,r1
-        mov     #150,r0
+        mov     #%d,r0
         extu.b  r0,r0
         mov.w   r0,@r1
         mov.l   2f,r1
@@ -750,7 +753,7 @@ def test_beba0_marks_the_slot_ready_after_a_diverted_decode(cancel):
 1:      .long   %#x
 2:      .long   %#x
 3:      .long   %#x
-""" % (sectors, divert, LOG + 0x40 * 9))
+""" % (HC_SECTORS, sectors, divert, LOG + 0x40 * 9))
     _slot(mem, p, 2, 6187, 1, out=6328, loop=1)
     mem.write(_sym(p, "hc_bg_inflight"), b"\x01")
     mem.write(_sym(p, "hc_bg_slot"), b"\x03")
@@ -766,7 +769,7 @@ def test_beba0_marks_the_slot_ready_after_a_diverted_decode(cancel):
         assert mem.u32(LOG + 0x40 * 9) == 0                 # a cancelled job is not decoded
     else:
         assert mem.u32(LOG + 0x40 * 9) == 1                 # decoded with the divert up
-        assert _slot_get(mem, p, 2)[4:6] == (150, 3)
+        assert _slot_get(mem, p, 2)[4:6] == (HC_SECTORS, 3)
         assert mem.u32(_sym(p, "hot_cues_precaches")) == 1 and mem.u32(_sym(p, "hot_cues_cache_mask")) == 4
     # a stock message passes straight through, divert down
     mem.write(0x0DD10011, b"\x06\x00")
@@ -1125,7 +1128,7 @@ def test_live_hot_cues_with_every_branch_mod(tmp_path):
     # B: the loop plays
     jb = r["jump_b"]
     assert jb["state"] == 4 and jb["active"] == 1 and (jb["in"], jb["out"]) == (B, 1265), jb
-    # a loop slot takes the CALL path; B's 2 s were copied out of the ring after the load (snapshot cache),
+    # a loop slot takes the CALL path; B's 1.92 s were copied out of the ring after the load (snapshot cache),
     # so the CALL restores them from SDRAM instead of waiting for a prefill
     if not os.environ.get("HC_LIVE_NO_PREFILL"):
         assert jb["cache_hits"] == 1 and jb["prefills"] == 0, jb
@@ -1244,7 +1247,7 @@ def test_live_out_of_ring_hot_cues_play_from_the_precache(tmp_path):
         d.release("beat_select")
         time.sleep(0.5)
 
-        # B, ~60 s ahead: on B within one poll, playing throughout, on past the 150 cached sectors
+        # B, ~60 s ahead: on B within one poll, playing throughout, on past the 144 cached sectors
         d.key("beat_2")
         fb = follow(lambda fr, st: fr > B + 200)
         jb = stats()
