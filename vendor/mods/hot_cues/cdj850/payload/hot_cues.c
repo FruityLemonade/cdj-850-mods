@@ -473,7 +473,9 @@ static void hot_cues_key_filter(const u16 *k, const u16 *p, u16 *own)
         hc_toggle_mode();
         hot_cues_owned++;
     }
-    if ((p1 & HC_K1_BEATS) && hot_cues_mode() && C850_IS_USB_MODE == 1 && hc_ctx_current()) {
+    /* Not with BEAT SELECT held: BEAT SELECT + BEAT n is beat_jump's jump size. */
+    if ((p1 & HC_K1_BEATS) && !(k[0] & C850_K0_BEAT_SELECT) && hot_cues_mode() &&
+        C850_IS_USB_MODE == 1 && hc_ctx_current()) {
         own[1] |= p1 & HC_K1_BEATS;
         hot_cues_owned++;
         for (i = 0; i < 3; i++)
@@ -1207,6 +1209,42 @@ static void hc_jump(u32 n, u32 rec, u32 st)
     /* Wait in hot_cues_tick until c850_cue_call_prev_next's seek settles, then auto-play. */
     hc_play = HC_PLAY_TRIES;
     hc_play_wait = 1;
+}
+
+/* Restart playback at `frame` through the CALL path, as a hot-cue jump out of
+ * the ring does (180-sector prefill, PLAY presses until it plays): beat_jump's
+ * fallback for a target the ring does not hold. A synthetic point cue (no
+ * slot, no cache) is the selection of the next cue_call_prev_next. Playing
+ * only. 1 = started, 0 = refused (nothing changed). */
+int hot_cues_goto(u32 frame)
+{
+    u32 k;
+
+    if (C850_PLAYER_STATE != C850_STATE_PLAYING || C850_IS_USB_MODE != 1 || hc_sel)
+        return 0;
+    for (k = 0; k < 9; k++)
+        hc_entry[k] = 0;
+    hc_entry[0] = 1u << 16;
+    hc_entry[1] = HC_TRACK_NO;
+    hc_entry[3] = frame;
+    hc_entry[5] = frame;
+    hc_restore_slot = 0;
+    hc_bg_abort();
+    hc_prefill_arm();
+    hc_sel = 1;
+    c850_cue_call_prev_next(1);
+    if (hc_sel) {                     /* the CALL path's gates said no */
+        hc_sel = 0;
+        hot_cues_failed++;
+        return 0;
+    }
+    hot_cues_jumps++;
+    hot_cues_last_slot = 0;
+    hot_cues_last_in = frame;
+    hot_cues_last_out = 0;
+    hc_play = HC_PLAY_TRIES;
+    hc_play_wait = 1;
+    return 1;
 }
 
 /* Write hot cue n (rec) through the stock ANLZ hot-cue setter. */
