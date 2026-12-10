@@ -151,8 +151,17 @@ def test_every_entry_redirect_jumps_to_its_gate_and_the_gate_picks_the_moved_ent
         entry = BASE + off
         assert kind == "site" and stock[off:off + size] == e.old
         assert out[off:off + size] == sigpatch.entry_jump(entry, gate), name
-        # the moved entry runs the replaced bytes and goes on behind them in MAIN
-        assert p.blob[moved - L.PAYLOAD:moved - L.PAYLOAD + size] == e.old
+        # the moved entry runs the replaced bytes and goes on behind them in MAIN; a pc-relative
+        # load among them (EntryRedirect.pcrel) loads the same value from a literal of its own
+        code = p.blob[moved - L.PAYLOAD:moved - L.PAYLOAD + size]
+        pcrel = dict(e.pcrel)
+        for k in range(size // 2):
+            op, want = struct.unpack_from(">H", code, 2 * k)[0], struct.unpack_from(">H", e.old, 2 * k)[0]
+            if k in pcrel:
+                lit = ((moved + 2 * k) & ~3) + 4 + (op & 0xFF) * 4
+                assert op & 0xFF00 == want & 0xFF00 and u32(p.blob, lit - L.PAYLOAD) == pcrel[k], name
+            else:
+                assert op == want, name
         for flags, want in (((0, 0), real), ((1, 0), moved), ((2, 0), moved), ((0, 1), moved), ((1, 1), moved)):
             cpu = _cpu(out, p, flags)
             cpu.r[4:8] = [0x11, 0x22, 0x33, 0x44]

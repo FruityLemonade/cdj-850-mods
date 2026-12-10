@@ -52,4 +52,4 @@ Not run: other sample rates (the resample branch was checked at 48 kHz only), bl
 
 ## Next step
 
-A one-pass decode (read the cached window once, write big-endian halfwords once) would remove the rest of the uncached traffic. `hires` decimates in place in the same buffer, downstream of the swap, so it would need a different destination.
+[`wav_one_pass`](../wav_one_pass/README.md) does this: it reads the cached window once and writes the big-endian block once, so the swap is not run at all. It supersedes this mod; `hires` works with it unchanged, because the decode buffer holds the same bytes when the decoder returns.

@@ -121,6 +121,9 @@ class Sh2a:
             self.store(r[n] + (op & 15) * 4, r[m], 4)
         elif top == 0xA:                                        # bra
             return self.branch(pc, pc + 4 + signed(op & 0xFFF, 12) * 2)
+        elif top == 0xB:                                        # bsr
+            self.pr = pc + 4
+            return self.branch(pc, pc + 4 + signed(op & 0xFFF, 12) * 2)
         elif op & 0xFF00 == 0xC700:                             # mova @(disp,pc),R0
             r[0] = (pc & ~3) + 4 + imm * 4
         elif op & 0xFF00 in (0x8900, 0x8B00, 0x8D00, 0x8F00):   # bt, bf, bt/s, bf/s
@@ -172,6 +175,9 @@ class Sh2a:
             return self.branch(pc, (pc + 4 + r[n]) & MASK)
         elif op == 0x006B:                                      # rts/n (no delay slot)
             return self.pr
+        elif op & 0xF0FF == 0x007B:                             # rtv/n Rm: R0 = Rm, return (no delay slot)
+            r[0] = r[n]
+            return self.pr
         elif op & 0xF0FF == 0x404B:                             # jsr/n @Rn (no delay slot)
             self.pr = pc + 2
             return r[n]
@@ -205,6 +211,8 @@ class Sh2a:
                 r[n] ^= r[m]                                    # xor
             elif lo == 0xB:
                 r[n] |= r[m]
+            elif lo == 0xD:                                     # xtrct: middle 32 bits of Rm:Rn
+                r[n] = (r[m] << 16 | r[n] >> 16) & MASK
             elif lo == 0xE:                                     # mulu.w
                 self.macl = (r[n] & 0xFFFF) * (r[m] & 0xFFFF)
             elif lo == 0xF:                                     # muls.w
@@ -232,6 +240,11 @@ class Sh2a:
                 r[n] = signed(r[m], 8) & MASK                   # exts.b
             elif lo == 0xF:
                 r[n] = signed(r[m], 16) & MASK                  # exts.w
+            elif lo == 0x8:                                     # swap.b: swap the low two bytes
+                v = r[m]
+                r[n] = (v & 0xFFFF0000) | (v & 0xFF) << 8 | (v >> 8 & 0xFF)
+            elif lo == 0x9:                                     # swap.w: swap the halfwords
+                r[n] = (r[m] << 16 | r[m] >> 16) & MASK
             else:
                 raise AssertionError('op %#06x' % op)
         elif group == 0x0:
@@ -305,6 +318,18 @@ class Sh2a:
         elif low == 0x01:
             r[n] = v >> 1                                       # shlr
             self.t = v & 1
+        elif low == 0x20:
+            r[n] = v << 1 & MASK                                # shal: T = bit shifted out
+            self.t = v >> 31
+        elif low == 0x04:
+            r[n] = (v << 1 | v >> 31) & MASK                    # rotl
+            self.t = v >> 31
+        elif low == 0x05:
+            r[n] = v >> 1 | (v & 1) << 31                       # rotr
+            self.t = v & 1
+        elif low == 0x25:
+            r[n] = v >> 1 | self.t << 31                        # rotcr
+            self.t = v & 1
         elif low == 0x08:
             r[n] = v << 2 & MASK
         elif low == 0x09:
@@ -348,6 +373,24 @@ class Sh2a:
                 self.macl = val
             else:
                 self.pr = val
+        elif low in (0xF0, 0xF1):
+            # movmu.l Rm,@-R15 (F0): push PR, then R14 down to Rm; movml.l Rm,@-R15 (F1): push Rm
+            # down to R0, PR in place of R15 (SH-2A software manual; Rm = n here)
+            regs = list(range(n, 15)) + ['pr'] if low == 0xF0 else list(range(0, n + 1))
+            for k in reversed(regs):
+                r[15] = (r[15] - 4) & MASK
+                self.store(r[15], self.pr if k in ('pr', 15) else r[k], 4)
+        elif low in (0xF4, 0xF5):
+            # movmu.l @R15+,Rn (F4): pop Rn up to R14, then PR; movml.l @R15+,Rn (F5): pop R0 up
+            # to Rn, PR in place of R15 -- the exact reverse of the pushes
+            regs = list(range(n, 15)) + ['pr'] if low == 0xF4 else list(range(0, n + 1))
+            for k in regs:
+                val = self.load(r[15], 4) & MASK
+                r[15] = (r[15] + 4) & MASK
+                if k in ('pr', 15):
+                    self.pr = val
+                else:
+                    r[k] = val
         elif low == 0x84:                                       # divu R0,Rn (SH-2A)
             r[n] = v // r[0] if r[0] else MASK
         elif low == 0x94:                                       # divs R0,Rn (SH-2A)
