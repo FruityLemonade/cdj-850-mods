@@ -5,7 +5,7 @@
 # GCC 15.3, C only, no libc) into tools/sh-elf (gitignored). Sources and build
 # trees go to tools/src. Needs curl, gpg, make and a host C/C++ compiler.
 #
-#   scripts/build/sh_elf_toolchain.sh
+#   tools/sh_elf_toolchain.sh
 #
 # Then: tools/sh-elf/bin/sh-elf-as -isa=sh2a -big (cave routines,
 # mods/patch_main.py --assemble) and sh-elf-gcc -m2a-nofpu -mb -mrenesas ...
@@ -22,7 +22,7 @@
 # resolves to that default libgcc.a, which is what payloadbuild.py links.
 # Most payload code needs none of it: GCC emits SH-2A divs/divu for division.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/tools/src"
 PREFIX="$ROOT/tools/sh-elf"
 B=binutils-2.47; G=gcc-15.3.0

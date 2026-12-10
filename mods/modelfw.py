@@ -15,6 +15,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
+# In this repo launcher/ is vendored under vendor/; in the patcher zip it sits beside mods/.
+if os.path.isdir(os.path.join(HERE, '..', 'vendor', 'launcher')):
+    sys.path.insert(0, os.path.join(HERE, '..', 'vendor'))
 from launcher import model as cdj_model
 
 DEFAULT_MODEL = cdj_model.DEFAULT

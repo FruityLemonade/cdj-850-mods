@@ -43,7 +43,7 @@ callee sees exactly the stock call. Hook routines are gated by their
 trampoline (sigpatch.trampoline). A symbol redirected from two pool words
 must have one stock function.
 
-The toolchain is tools/sh-elf/bin/sh-elf-* (scripts/build/sh_elf_toolchain.sh)
+The toolchain is tools/sh-elf/bin/sh-elf-* (tools/sh_elf_toolchain.sh)
 unless $CDJ850_SH_ELF names another prefix (e.g. /opt/sh/bin/sh-elf-). The
 integer helpers of libgcc come from the default multilib's libgcc.a, since
 GCC 15.3 cannot build the m2a-nofpu one (docs/cdj850-modding.md, section 8.4).
@@ -282,7 +282,7 @@ def build(mods, model='cdj850', keep=None):
         return _CACHE[key]
     if not have_toolchain():
         raise PayloadError('the sh-elf toolchain is not installed (tools/sh-elf, see '
-                           'scripts/build/sh_elf_toolchain.sh, or set $CDJ850_SH_ELF)')
+                           'tools/sh_elf_toolchain.sh, or set $CDJ850_SH_ELF)')
     with tempfile.TemporaryDirectory() as tmp:
         work = keep or tmp
         os.makedirs(work, exist_ok=True)

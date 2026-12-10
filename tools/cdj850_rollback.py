@@ -31,7 +31,7 @@ user would do it on the deck, through the firmware's own service-mode USB update
               mod-written range back to stock in SDRAM, GRID128 plays, and the
               settings record's +0x22 byte left by hot_cues is reported
 
-    .venv/bin/python scripts/test/cdj850_rollback.py [--work DIR] [--upd MOD.UPD]
+    CDJ_EMULATOR=/path/to/cdj-850-emulator python3 tools/cdj850_rollback.py [--work DIR] [--upd MOD.UPD]
             [--mods m1 m2 ...] [--no-gdb] [--skip-same-version]
 
 Prints one PASS/FAIL line per check and a JSON summary (DIR/summary.json); exit 1 on
@@ -48,9 +48,12 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-for p in ("mods", "scripts/firmware", "scripts/debug"):
-    sys.path.insert(0, str(ROOT / p))
+ROOT = Path(__file__).resolve().parents[1]
+# The emulator checkout (CDJ_EMULATOR) supplies the QEMU build, the trace helpers, the
+# stick builder and the stock firmware; the mods and c850_repack are this repo's.
+EMU = Path(os.environ.get("CDJ_EMULATOR") or ROOT).resolve()
+for p in (ROOT / "mods", ROOT / "vendor" / "scripts" / "firmware", EMU / "scripts" / "debug"):
+    sys.path.insert(0, str(p))
 import c850_repack  # noqa: E402
 import c850loader as L  # noqa: E402
 import cdj850_trace as tr  # noqa: E402
@@ -58,9 +61,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 import sigpatch  # noqa: E402
 
-PY = str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv" / "bin" / "python").is_file() else sys.executable
-STOCK_UPD = ROOT / "C850MAIN.UPD"
-STOCK_FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+PY = str(EMU / ".venv" / "bin" / "python") if (EMU / ".venv" / "bin" / "python").is_file() else sys.executable
+STOCK_UPD = EMU / "C850MAIN.UPD"
+STOCK_FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 DEFAULT_MODS = ["auto_standby", "bpm999", "bpm_decimals", "quant_loops", "loop_resize", "hot_cues",
                 "tempo_wide", "flac"]
 SERVICE_USB = "0:+usb,0:+reloop,8000:-usb,8000:-reloop"    # service manual mode 4
@@ -108,7 +111,7 @@ def update_stick(work, upd_path, name):
     d.mkdir(parents=True)
     shutil.copyfile(upd_path, d / "C850MAIN.UPD")
     img = work / (name + ".img")
-    subprocess.run([PY, str(ROOT / "scripts" / "media" / "make_usb_image.py"), str(d), str(img), "16"],
+    subprocess.run([PY, str(EMU / "scripts" / "media" / "make_usb_image.py"), str(d), str(img), "16"],
                    check=True, capture_output=True)
     return img
 

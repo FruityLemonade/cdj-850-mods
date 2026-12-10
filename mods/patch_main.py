@@ -61,6 +61,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIRMWARE = os.path.join(HERE, '..', 'scripts', 'firmware')
+if not os.path.isdir(FIRMWARE):  # in this repo the emulator's scripts are vendored
+    FIRMWARE = os.path.join(HERE, '..', 'vendor', 'scripts', 'firmware')
 sys.path.insert(0, HERE)
 sys.path.insert(0, FIRMWARE)
 import dsppatch

@@ -86,6 +86,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIRMWARE = os.path.join(HERE, '..', 'scripts', 'firmware')
+if not os.path.isdir(FIRMWARE):  # in this repo the emulator's scripts are vendored
+    FIRMWARE = os.path.join(HERE, '..', 'vendor', 'scripts', 'firmware')
 sys.path.insert(0, HERE)
 sys.path.insert(0, FIRMWARE)
 
@@ -179,9 +181,12 @@ def conf_rows(model=None):
     (three_band) stands for every patch it switches on. With a model, a mod's
     MOD_ENV_<MODEL> list replaces its MOD_ENV (the CDJ-350 ports name other
     patches than the CDJ-850 ones)."""
-    rows = mod_rows.load(layout.Layout())
+    lay = layout.Layout()
+    # Layout finds mods/ beside launcher/; in this repo launcher/ is vendored one level down.
+    lay.emu = os.path.dirname(HERE)
+    rows = mod_rows.load(lay)
     if model:
-        by_key = {row.key: row for row in mod_rows.load(layout.Layout(), model)}
+        by_key = {row.key: row for row in mod_rows.load(lay, model)}
         rows = [by_key.get(row.key, row) for row in rows]
     return {row.key: [re.sub(r'^CDJ_(GUI|MAIN)_', '', knob).lower() for knob in row.env.split('+')]
             for row in rows}

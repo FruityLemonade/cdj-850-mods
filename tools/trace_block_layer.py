@@ -10,8 +10,8 @@ With --map (the payload map of a `usbb_ramdisk` flash, given with --flash and us
 --no-stick) the breakpoint goes on the payload driver instead of the stock dispatcher,
 and the mod's status and counters are read at the end.
 
-  CDJ850_EMU_DIR=~/Documents/cdj-nxs2 \
-    $CDJ850_EMU_DIR/.venv/bin/python tools/trace_block_layer.py [--stick IMG] [--out JSON]
+  CDJ_EMULATOR=~/Documents/cdj-850-emulator \
+    $CDJ_EMULATOR/.venv/bin/python tools/trace_block_layer.py [--stick IMG] [--out JSON]
     [--flash FLASH --no-stick --map PAYLOAD.map]
 """
 import argparse
@@ -23,7 +23,8 @@ import sys
 import time
 from pathlib import Path
 
-EMU = Path(os.environ.get("CDJ850_EMU_DIR", Path.home() / "Documents" / "cdj-nxs2")).resolve()
+EMU = Path(os.environ.get("CDJ_EMULATOR") or os.environ.get("CDJ850_EMU_DIR")
+           or Path.home() / "Documents" / "cdj-nxs2").resolve()
 sys.path.insert(0, str(EMU / "scripts" / "debug"))
 import cdj850_trace as tr  # noqa: E402
 

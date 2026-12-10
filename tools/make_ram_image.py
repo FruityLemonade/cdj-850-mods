@@ -8,8 +8,8 @@ the USBMNG.DAT the deck writes at mount (384 KB). Writes {OUT}.part (the bare FA
 partition the payload links) and {OUT} (the same partition behind an MBR at LBA 63,
 for a stock USB-A run).
 
-  CDJ850_EMU_DIR=~/Documents/cdj-nxs2 \\
-    $CDJ850_EMU_DIR/.venv/bin/python tools/make_ram_image.py /tmp/usbdjlink-ram.img
+  CDJ_EMULATOR=~/Documents/cdj-850-emulator \\
+    $CDJ_EMULATOR/.venv/bin/python tools/make_ram_image.py /tmp/usbdjlink-ram.img
 """
 import argparse
 import os
@@ -18,7 +18,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-EMU = Path(os.environ.get("CDJ850_EMU_DIR", Path.home() / "Documents" / "cdj-nxs2")).resolve()
+EMU = Path(os.environ.get("CDJ_EMULATOR") or os.environ.get("CDJ850_EMU_DIR")
+           or Path.home() / "Documents" / "cdj-nxs2").resolve()
 sys.path.insert(0, str(EMU / "scripts" / "debug"))
 import cdj850_trace as tr  # noqa: E402
 from pyfatfs.PyFat import PyFat  # noqa: E402

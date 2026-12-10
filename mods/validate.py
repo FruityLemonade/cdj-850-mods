@@ -68,6 +68,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'scripts', 'firmware'))
+sys.path.insert(0, os.path.join(HERE, '..', 'vendor', 'scripts', 'firmware'))  # in this repo
 
 import bootcrit
 import c850loader
@@ -1066,11 +1067,15 @@ def identify(data):
 def find_stock(model, directory):
     """Path of the official MAIN file of `model` (the one models/<id>.conf
     pins by sha256) in the folder of the file under test, the checkout's fw/
-    tree or the model's firmware folder; None when there is none."""
+    tree or the model's firmware folder; None when there is none. With
+    $CDJ_EMULATOR set, the checkout is that emulator checkout."""
     from launcher import layout
     from launcher import model as cdj_model
     name, digest = modelfw.main_file(model)
     lay = layout.Layout()
+    if os.environ.get('CDJ_EMULATOR'):  # stock firmware lives in an emulator checkout
+        lay.root = os.path.abspath(os.environ['CDJ_EMULATOR'])
+        lay.extract = os.path.join(lay.root, 'extract')
     folders = [directory, cdj_model.extract_dir(lay, cdj_model.load(model))]
     for root, _, _ in os.walk(os.path.join(lay.root, 'fw')):
         folders.append(root)
