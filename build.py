@@ -14,10 +14,13 @@ ROOT = Path(__file__).resolve().parent
 VENDOR = ROOT / "vendor"
 DIST = ROOT / "dist"
 
-sys.path[:0] = [str(VENDOR / base) for base in ("", "mods", "scripts/firmware")]
+# The patcher zip keeps the old layout: launcher/, models/, mods/ and scripts/firmware/ side by
+# side. Here mods/ is this repo's and the rest comes from vendor/.
+sys.path[:0] = [str(VENDOR), str(ROOT / "mods"), str(VENDOR / "scripts/firmware")]
 import patcher  # noqa: E402
 import payloadbuild  # noqa: E402
 from launcher.model import load  # noqa: E402
+from sync_vendor import wanted  # noqa: E402
 
 
 def package_engine(path, sources):
@@ -45,13 +48,18 @@ def main():
     web = ROOT / "web"
     sources = [(ROOT / "patcher.py", "patcher.py")]
     mod_dirs = patcher.MODS.keys() | {"loader", "payload", "players"}
-    for path in sorted(VENDOR.rglob("*")):
-        if not path.is_file() or path.suffix not in {".py", ".conf", ".bin", ".s", ".S", ".c", ".h", ".ld"}:
-            continue
-        name = path.relative_to(VENDOR)
-        if name.parts[0] == "mods" and len(name.parts) > 2 and name.parts[1] not in mod_dirs:
-            continue
-        sources.append((path, name.as_posix()))
+    collected = []
+    for base, prefix in ((VENDOR, ""), (ROOT / "mods", "mods/")):
+        for path in base.rglob("*"):
+            if not path.is_file() or path.suffix not in {".py", ".conf", ".bin", ".s", ".S", ".c", ".h", ".ld"}:
+                continue
+            name = path.relative_to(base)
+            if not all(wanted(Path(part)) for part in name.parts):
+                continue
+            if prefix and len(name.parts) > 1 and name.parts[0] not in mod_dirs:
+                continue
+            collected.append((path, prefix + name.as_posix()))
+    sources += sorted(collected, key=lambda item: item[1])
     model = load(patcher.MODEL)
     config = {
         "stockVersion": model.fw_version,
