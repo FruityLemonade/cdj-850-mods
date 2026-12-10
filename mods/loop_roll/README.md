@@ -7,6 +7,7 @@ Default off. **Prototype**: emulator-tested only, never run on a deck.
 | UTILITY > `SLIP MODE` | `ON` (default, saved to USB): enables slip mode | `OFF`: disables slip mode, `BEAT SELECT + LOOP OUT`, and momentary `REV` hold |
 | hold BEAT SELECT, press LOOP OUT | arms/disarms slip mode in RAM (not saved, zero flash/USB writes); `VINYL` jog indicator flashes while active; displays `SLIP ON` / `SLIP OFF` for 1.5 s | same (when UTILITY `SLIP MODE` is `ON`) |
 | hold BEAT 1 / 2 / 4 / 8 while playing | the stock auto beat loop plays while the button is held (with `quant_loops`: on the grid, wrapping to the block); another beat button while held resizes it | stock beat loop |
+| hold BEAT SELECT, press BEAT 1 / 2 / 4 / 8 | no roll starts (it is `beat_jump`'s jump-size selector) | stock (or `beat_jump`) |
 | release every beat button | playback lands where it would be had the loop never played, and the loop is left | stock: the loop keeps playing |
 | hold REV >= 0.75 s while playing | slips during reverse and jumps to the shadow on release (or on the next quantize beat) | momentary slip-reverse while held (>= 0.75 s), then exits reverse and jumps to the shadow on release (VINYL indicator flashes) |
 | short press REV (< 0.75 s) while playing | track reverses until REV is pressed again; on returning to forward playback, jumps to the shadow playhead | normal non-slip reverse |
@@ -54,6 +55,8 @@ UTILITY > `SLIP MODE` enables/disables slip mode persistently (default `ON`, sav
 - **Roll lengths.** With `quant_loops` (quantize on, a grid) the roll's loop wraps to the
   84-sample block, so 1/8 and 1/16 beat rolls are even (within 1.9 ms). Without it the stock loop
   wraps on whole CD frames and short rolls alternate between neighbouring lengths.
+
+`loop_roll_busy()` reports whether a roll owns the loop; `beat_jump`'s Loop Move refuses (`BEAT JUMP: LOOP ON`) while it does.
 
 USB only (CD sources keep stock behavior). Section 12b of [docs/cdj850-modding.md](../../docs/cdj850-modding.md)
 and [docs/cdj850-slip-design.md](../../docs/cdj850-slip-design.md) have the trace and design;
