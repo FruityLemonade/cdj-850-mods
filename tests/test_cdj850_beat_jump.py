@@ -296,6 +296,7 @@ raise SystemExit(stick.main(['--spec', str(sp), '--out', out_dir + '/wav-stick',
 
 PLAY_FRAME, STATE_USB, RING_READ, RING_WRITE = 0x0C7F647C, 0x0CE6D25F, 0x0C7F645C, 0x0C7F645E
 BEATS, RELOOP_BEATS = 0x0C1E1088, 0x0CE6D155
+GUEST_MS = 0x0CE49F54                                # the deck's 1 ms tick counter
 FLASH_COUNT_SYM = "c850_ui_flashes"
 COUNTERS = ("presses", "jumps", "restarts", "refused", "last_from", "last_to", "last_why")
 
@@ -450,12 +451,31 @@ def drive_far(stick, flash, syms, hot_cues):
         L.set_size("beat_8", 8)                      # 8 beats at 40 BPM = 12 s = 900 frames
         d.hold("beat_select")
         time.sleep(0.5)
-        for k in range(5):                           # quick presses: the ring cannot keep up, one leaves it
+        # Two jumps forward (in the ring), then back until one leaves it. Forward jumps cannot be made to
+        # leave the ring here: the emulated stick refills ~1050 sectors ahead within 300 guest ms, faster
+        # than any press rate. Behind is fixed: the writer overwrote what lies more than ~1350 frames back,
+        # so the second 900-frame jump back is out of the ring whatever the feeder's speed.
+        # Presses are paced in GUEST time (the deck's 1 ms tick): the emulated deck runs several times
+        # slower than the wall clock, so a wall sleep can start the next press before the deck saw the
+        # release of the last one (the two merge, the edge is lost). A press the deck never saw (counter
+        # unchanged) is simply pressed again.
+        keys = ["search_next"] * 2 + ["search_prev"] * 4
+        for _ in range(12):                          # bounded: a press the deck never sees is retried
+            if not keys:
+                break
+            key = keys[0]
             before = L.c()
-            d.key("search_next", dur=100)
-            time.sleep(0.6)
+            ms0 = d.rw(GUEST_MS)
+            d.key(key, dur=100)
+            end = time.monotonic() + 30
+            while d.rw(GUEST_MS) - ms0 < 250 and time.monotonic() < end:
+                time.sleep(0.1)
             now = L.c()
-            out["presses"].append({"state": L.state(), "frame": L.frame(), "before": before, "after": now,
+            if now["presses"] == before["presses"]:
+                continue
+            keys.pop(0)
+            out["presses"].append({"key": key, "state": L.state(), "frame": L.frame(), "before": before, "after": now,
+                                   "guest_ms": d.rw(GUEST_MS) - ms0,
                                    "ring": (d.rh(RING_READ), d.rh(RING_WRITE))})
             if now["restarts"] or now["refused"]:
                 break
@@ -532,11 +552,13 @@ def test_live_far_jump_restarts_or_is_refused(tmp_path, hot_cues):
     e = res["grid"]
     last = res["presses"][-1]["after"]
     assert res["presses"][0]["after"]["jumps"] == 1, res["presses"]      # the first (900 frames) is in the ring
+    back = [p for p in res["presses"] if p["key"] == "search_prev"]
+    assert len(back) == 2 and back[0]["after"]["jumps"] == back[0]["before"]["jumps"] + 1, res["presses"]
     # the jump that left the ring: one restart (hot_cues) or one refusal, never a silent retry
     if hot_cues:
         assert last["restarts"] == 1 and last["refused"] == 0, last
         dst = last["last_to"]
-        assert dst == ref_target(e, last["last_from"], 8), last
+        assert dst == ref_target(e, last["last_from"], -8), last
         fin = res["final"]
         assert fin["state"] == 3 and 0 <= fin["frame"] - dst // 7 <= 400, (fin, dst // 7)
         assert fin["c"]["restarts"] == 1                                   # it did not repeat by itself
