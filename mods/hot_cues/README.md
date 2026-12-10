@@ -11,6 +11,7 @@ Default off. Adds a hot-cue mode to the beat-loop buttons, backed by the rekordb
 | BEAT 1 / 2 / 4, slot set | jump to hot cue A / B / C and auto-play (even from paused or cued state); instant from anywhere in the track once the cue is pre-cached | stock beat loops |
 | BEAT 1 / 2 / 4, slot empty | record the position into the slot (the nearest beat with quantize on, below) and write the ANLZ | stock |
 | hold BEAT 8, press 1 / 2 / 4 | delete the slot and write the ANLZ | stock |
+| hold BEAT SELECT, press BEAT 1 / 2 / 4 / 8 | ignored by the pads (it is `beat_jump`'s jump-size selector) | stock (or `beat_jump`) |
 | beat LEDs 1 / 2 / 4 | lit = set, blinking = empty; BEAT 8 blinks while active | stock |
 
 - **Jump.** Three ways, the fast one first:
@@ -36,6 +37,7 @@ Default off. Adds a hot-cue mode to the beat-loop buttons, backed by the rekordb
     - **Short prefill (cache miss).** The hot-cue CALL **prefills 180 sectors (2.4 s of audio)
       instead of the stock 400 (5.33 s)** before PLAY is taken (`hot_cues_prefill`, payload word,
       0 = stock, smaller values are raised to 180), see *Prefill* below.
+- **`hot_cues_goto(frame)`.** Entry for `beat_jump`: a CALL-path restart at a frame outside the ring (a synthetic point cue, 180-sector prefill, PLAY presses until the deck plays). Playing USB tracks only; returns 1 when started, 0 when refused (nothing changed).
 - **Pre-cache.** Like the snapshot the stock CUE button keeps for instant cue play (`0x0C75A2DC`,
   section 4b.11), the mod keeps the first **144 sectors (1.92 s)** after each set hot cue A, B, C
   in unused SDRAM at `0x0DE763F0..0x0DF6FFF0` (3 × 340,992 B: PCM, then the ring's 16-byte sector
