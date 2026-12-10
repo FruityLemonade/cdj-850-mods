@@ -203,6 +203,7 @@ int c850_loop_out_isr(int sector, u32 out, int z);
 int c850_resize_req(u32 frame, int z);
 u32 c850_read_pos(void);               /* block the read pointer names (frame * 7 + block) */
 int c850_ring_jump(u32 pos_block);     /* 1 = read pointer moved there (in the ring) */
+void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slots from `slot` were refilled */
 
 /* ---- Waveform staging & ANLZ buffers (section 5, FUN_0C066402, FUN_0C0C2402) ---- */
 #define C850_WAVEFORM_SEQUENCE  C850_U8(0x0C9D1184)  /* 0x70 byte 1 sequence */

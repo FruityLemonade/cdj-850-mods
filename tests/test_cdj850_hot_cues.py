@@ -598,7 +598,7 @@ CACHE_POOLS = [
     (0x0C014E90, 0x0C0F6E6C, (0x0C014D40,), "hot_cues_usb_tick", True),
     (0x0C0BE0CC, 0x0C0BEBA0, (0x0C0BDFB4,), "hot_cues_beba0", True),
     (0x0C0BF818, 0x0C0EFB8E, (0x0C0BF750,), "hot_cues_pcm_init", False),
-    (0x0C0C056C, 0x0C0EFB9A, (0x0C0C02F8,), "hot_cues_pcm_write", False),
+    (0x0C0C056C, 0x0C0EFB9A, (0x0C0C02F8,), "c850_pcm_write", False),
 ]
 # 144 sectors per slot (HC_CACHE_SECTORS): 150 no longer fits below the full mod set's payload
 HC_SECTORS = 144
