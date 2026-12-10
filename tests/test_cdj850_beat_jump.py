@@ -1,0 +1,546 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""beat_jump on the CDJ-850 MAIN 1.13: BEAT SELECT + SEARCH << / >> jumps by beats.
+
+* static: the two pool-word redirects (the shared key filter and state tick, outside the
+  boot-critical closure), composition with the other mods, the payload size on the full set;
+* the compiled target arithmetic (beat_jump_target) on the SH-2A interpreter (tests/sh2a.py)
+  against a Python reference: the same fractional offset inside the target beat on constant and
+  variable grids, and every refusal (before the grid, outside the window, not the deck's tempo
+  grid, no window);
+* live (QEMU + a baken stick: 128.00 BPM, first downbeat 0.35 s, and 40.00 BPM): BEAT SELECT +
+  SEARCH >> / << move the play position by 4 / 2 beats keeping the phase in the beat, the stock
+  SEARCH alone still scans, a loop and a paused deck refuse, and a jump past the PCM ring
+  restarts through hot_cues' CALL path (hot_cues built) or is refused (not built).
+"""
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "mods"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import patch_main  # noqa: E402
+import payloadbuild  # noqa: E402
+from sh2a import Memory, Sh2a  # noqa: E402
+
+MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = ROOT / "tools" / "baken" / "baken"
+BASE = 0x0C000000
+MODS = ["beat_jump_keys", "beat_jump_tick", "beat_jump_flash"]
+HOT_CUES = ["hot_cues", "hot_cues_tick", "hot_cues_select", "hot_cues_select2", "hot_cues_leds",
+            "hot_cues_anlz", "hot_cues_prefill"]
+# (pool word, stock value, the instruction that reads it, payload symbol)
+POOLS = [(0x0C0ED038, 0x0C0DD492, 0x0C0ECEFC, "c850_ui_keys"),
+         (0x0C0EC838, 0x0C0EB388, 0x0C0EC73E, "c850_ui_tick")]
+GRID_CTX = 0x0C9D24FC
+BASE_TENTHS = 0x0C9D23EC
+USB_MODE = 0x0CE6D25A
+SOURCE = 0x0CE6D252
+PLAYER_STATE = 0x0CE6D25D        # + source
+HOT_CUES_CEILING = 0x0DE763F0    # the hot-cue cache base of the 144-sector slots (pending PR)
+
+needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+
+WHY_STATE, WHY_LOOP, WHY_GRID, WHY_RANGE, WHY_FAR = 1, 2, 3, 4, 5
+
+
+# ---- Python reference of beat_jump_target ----
+
+def blk(ms):
+    return (ms * 21 + 20) // 40
+
+
+def pos_ms(pos):
+    return (pos * 40 + 10) // 21
+
+
+def ref_target(e, pos, beats, base=None, w=0, total=None):
+    """Target block for `beats` from block `pos`, or a WHY_* code (int < 10)."""
+    n = max(0, min(1000, (len(e) + 500 * w if total is None else total) - 500 * w))
+    base = (e[0][1] + 5) // 10 if base is None else base
+    ms = pos_ms(pos)
+    t = [x[2] for x in e[:n]]
+    if n < 2 or ms < t[0]:
+        return WHY_GRID
+    i = n - 1 if ms >= t[-1] else max(k for k in range(n) if t[k] <= ms)
+    if i + 1 >= n:
+        return WHY_GRID
+    if not any((e[j][1] + 5) // 10 == base for j in range(max(0, i - 8), min(n, i + 9))):
+        return WHY_GRID
+    if t[i + 1] <= t[i]:
+        return WHY_GRID
+    f = (((ms - t[i]) << 16) + ((t[i + 1] - t[i]) >> 1)) // (t[i + 1] - t[i])
+    j = i + beats
+    if j < 0 or j + 1 >= n:
+        return WHY_RANGE
+    return blk(t[j] + ((f * (t[j + 1] - t[j]) + 0x8000) >> 16))
+
+
+def phase(e, pos):
+    """Fraction (0..1) of the beat the block `pos` is in, from the grid entries."""
+    ms = pos_ms(pos)
+    t = [x[2] for x in e]
+    i = max(k for k in range(len(t) - 1) if t[k] <= ms)
+    return (ms - t[i]) / (t[i + 1] - t[i])
+
+
+def const_grid(bpm, first_ms, n):
+    return [((i % 4) + 1, round(bpm * 100), round(first_ms + i * 60000 / bpm)) for i in range(n)]
+
+
+def var_grid():
+    """120.00 for 32 beats (500 ms), then 133.33 (450 ms)."""
+    e = [((i % 4) + 1, 12000, 500 * i) for i in range(32)]
+    e += [((i % 4) + 1, 13333, 16000 + 450 * (i - 32)) for i in range(32, 96)]
+    return e
+
+
+# ---- static ----
+
+def test_registry_declares_the_mod():
+    mods = patch_main.mods_for("cdj850")
+    for n in MODS:
+        assert n in mods
+    assert patch_main.payload_folders(MODS, "cdj850") == ["beat_jump"]
+
+
+@needs_main
+@needs_toolchain
+def test_static_pool_words_outside_the_boot_critical_closure():
+    import bootcrit
+    stock = MAIN.read_bytes()
+    report = {}
+    out = patch_main.patch(stock, MODS, "cdj850", report)
+    assert {n: report[n][0] for n in MODS} == {n: "applied" for n in MODS}
+    p = payloadbuild.build(["beat_jump"], "cdj850")
+    closure = bootcrit.closure(stock, BASE, byteorder=">")
+    for pool, old, reader, symbol in POOLS:
+        o = pool - BASE
+        assert struct.unpack_from(">I", stock, o)[0] == old, hex(pool)
+        assert struct.unpack_from(">I", out, o)[0] == payloadbuild.lookup(p.symbols, payloadbuild.gate_name(symbol)), hex(pool)
+        assert not closure.hit(o, o + 4), hex(pool)
+        assert not closure.hit(reader - BASE, reader - BASE + 2), hex(reader)
+        readers = [BASE + 2 * k for k in range(len(stock) // 2)
+                   if struct.unpack_from(">H", stock, 2 * k)[0] & 0xF000 == 0xD000
+                   and (((BASE + 2 * k) & ~3) + 4 + (struct.unpack_from(">H", stock, 2 * k)[0] & 0xFF) * 4) == pool]
+        assert readers == [reader], hex(pool)
+    # nothing but the two words, the hook slot and the cave changes in the code that reads them
+    diff = [a for a in range(0x0C0EC000, 0x0C0ED400) if stock[a - BASE] != out[a - BASE]]
+    assert all(any(pool <= a < pool + 4 for pool, *_ in POOLS) for a in diff), [hex(a) for a in diff]
+
+
+@needs_main
+@needs_toolchain
+def test_composes_with_the_branch_mods():
+    names = MODS + HOT_CUES + ["quant_loops", "quant_loops_auto_send", "quant_loops_auto_send2",
+                               "quant_loops_auto_keep", "quant_loops_loop_in", "quant_loops_loop_out",
+                               "quant_loops_loop_out2", "quant_loops_tick", "quant_loops_blocks",
+                               "quant_loops_resize", "quant_loops_resize_req", "loop_resize",
+                               "loop_resize_tick", "loop_resize_memory", "bpm_decimals", "bpm999"]
+    report = {}
+    patch_main.patch(MAIN.read_bytes(), names, "cdj850", report)
+    assert all(report[n][0] == "applied" for n in names), {n: report[n] for n in names if report[n][0] != "applied"}
+
+
+@needs_toolchain
+def test_payload_has_no_fpu_code_small_frames_and_fits_the_full_set():
+    p = payloadbuild.build(["beat_jump"], "cdj850")
+    end = p.symbols["__bss_start"] - 0x0DE00020
+    for name in ("beat_jump_target", "beat_jump_on"):
+        assert payloadbuild.lookup(p.symbols, name) is not None
+    at = payloadbuild.lookup(p.symbols, "beat_jump_target") - 0x0DE00020
+    assert at < end and not [w for w in struct.unpack(">24H", p.blob[at:at + 48]) if w >> 12 == 0xF]
+    assert max(p.stack.values()) <= 64
+    # the whole CDJ-850 set links and passes payloadbuild.check (build runs it) below the hot-cue cache
+    names = list(patch_main.mods_for("cdj850"))
+    folders = patch_main.payload_folders(names, "cdj850")
+    assert "beat_jump" in folders and "hot_cues" in folders
+    full = payloadbuild.build(folders, "cdj850")
+    assert full.symbols["__payload_end"] <= HOT_CUES_CEILING
+    without = payloadbuild.build([f for f in folders if f != "beat_jump"], "cdj850")
+    grown = len(full.blob) - len(without.blob)
+    print("beat_jump grows the full payload by", grown, "bytes, ends at", hex(full.symbols["__payload_end"]))
+    assert 0 < grown < 2048
+    # hot_cues supplies the fallback restart when built; the weak stub stands in otherwise
+    assert payloadbuild.lookup(full.symbols, "hot_cues_goto") != payloadbuild.lookup(p.symbols, "hot_cues_goto")
+
+
+# ---- interpreter ----
+
+SETTINGS = 0x0C9DA23C
+
+
+def _mem(p, entries, w=0, total=None, base=None, usb=1, window_ok=1):
+    mem = Memory()
+    mem.add(0x0DE00020, p.blob)
+    mem.add(0x0DDFF000, bytes(0x1000))                   # stack + the out word
+    ctx = bytearray(0x7C + 8 * 1000)
+    struct.pack_into(">I", ctx, 0x70, window_ok)
+    struct.pack_into(">I", ctx, 0x74, len(entries) + 500 * w if total is None else total)
+    struct.pack_into(">H", ctx, 0x78, w)
+    for i, e in enumerate(entries[:1000]):
+        struct.pack_into(">HHI", ctx, 0x7C + 8 * i, *e)
+    mem.add(GRID_CTX, ctx)
+    mem.add(BASE_TENTHS, struct.pack(">H", (entries[0][1] + 5) // 10 if base is None else base))
+    mem.add(USB_MODE, bytes([usb]))
+    mem.add(SOURCE, bytes([2]))
+    mem.add(PLAYER_STATE, bytes([3] * 4))
+    return mem
+
+
+def _target(p, mem, pos, beats):
+    cpu = Sh2a(mem)
+    cpu.r[15] = 0x0DDFFF00
+    cpu.r[4], cpu.r[5], cpu.r[6] = pos, beats & 0xFFFFFFFF, 0x0DDFF000
+    cpu.run(payloadbuild.lookup(p.symbols, "beat_jump_target"), Sh2a.RET)
+    r = cpu.r[0] - (1 << 32) if cpu.r[0] >> 31 else cpu.r[0]
+    return r if r else mem.u32(0x0DDFF000)
+
+
+GRIDS = {"128 @0.35": const_grid(128.0, 350, 120), "127.96 @0.35": const_grid(127.96, 350, 120),
+         "120->133.33": var_grid()}
+
+
+@needs_toolchain
+@pytest.mark.parametrize("name", sorted(GRIDS))
+def test_target_matches_the_reference_and_keeps_the_phase(name):
+    p = payloadbuild.build(["beat_jump"], "cdj850")
+    e = GRIDS[name]
+    mem = _mem(p, e)
+    checked = 0
+    for pos in range(blk(e[0][2]) + 3, blk(e[-1][2]) - 50, 977):
+        for beats in (1, 2, 4, 8, -1, -2, -4, -8):
+            want = ref_target(e, pos, beats)
+            got = _target(p, mem, pos, beats)
+            assert got == want, (name, pos, beats, got, want)
+            if want >= 10:
+                # the same fractional offset inside the target beat (within two blocks)
+                d = abs(phase(e, pos) - phase(e, want))
+                d = min(d, 1 - d)
+                beat_blocks = 450 * 21 / 40                 # the shortest beat of the grids
+                assert d <= 2.5 / beat_blocks, (name, pos, beats, want, d)
+                checked += 1
+    assert checked > 50
+
+
+@needs_toolchain
+def test_target_on_a_constant_grid_is_n_beats_of_blocks():
+    p = payloadbuild.build(["beat_jump"], "cdj850")
+    e = const_grid(128.0, 350, 120)
+    mem = _mem(p, e)
+    pos = blk(e[10][2]) + 100
+    for beats in (1, 2, 4, 8, -4):
+        got = _target(p, mem, pos, beats)
+        assert abs((got - pos) - beats * 60000 / 128 * 21 / 40) <= 2, (beats, got - pos)
+
+
+@needs_toolchain
+def test_refusals():
+    p = payloadbuild.build(["beat_jump"], "cdj850")
+    e = const_grid(128.0, 350, 120)
+    mem = _mem(p, e)
+    before_grid = blk(e[0][2]) - 10
+    assert _target(p, mem, before_grid, 4) == WHY_GRID                  # before the first beat
+    assert _target(p, mem, blk(e[3][2]) + 5, -4) == WHY_RANGE           # target before beat 0
+    assert _target(p, mem, blk(e[3][2]) + 5, -3) > 10                   # beat 0 itself is fine
+    assert _target(p, mem, blk(e[118][2]) + 5, 4) == WHY_RANGE          # past the window's last beat
+    assert _target(p, mem, blk(e[119][2]) + 5, 1) == WHY_GRID           # in the last beat: no length
+    # the deck's tempo is not the grid's (BPM word 130.0): not trusted
+    assert _target(p, _mem(p, e, base=1300), blk(e[10][2]) + 5, 4) == WHY_GRID
+    assert _target(p, _mem(p, e, usb=0), blk(e[10][2]) + 5, 4) == WHY_GRID
+    assert _target(p, _mem(p, e, window_ok=0), blk(e[10][2]) + 5, 4) == WHY_GRID
+    assert _target(p, _mem(p, e[:1]), 100, 4) == WHY_GRID               # one beat is no grid
+    # a window of beats 500..: a position before its first beat lies in another window
+    assert _target(p, _mem(p, e, w=1, total=700), blk(e[0][2]) - 3, 4) == WHY_GRID
+
+
+# ---- live ----
+
+_STICK_BUILDER = r'''
+import json, sys, wave, pathlib
+import numpy as np
+root, out_dir, image, baken = sys.argv[1:5]
+sys.path.insert(0, root)
+import make_test_stick as stick
+def render(track, path):
+    rate = 44100
+    t = np.arange(round(stick.track_length(track) * rate)) / rate
+    phase = (t - track['first_downbeat']) % (60 / track['bpm'])
+    sig = 0.65 * np.sin(2 * np.pi * 55 * phase) * np.exp(-25 * phase)
+    s = np.rint(sig * 32767).astype('<i2')
+    with wave.open(path, 'wb') as w:
+        w.setparams((2, 2, rate, 0, 'NONE', 'not compressed'))
+        w.writeframes(np.repeat(s, 2).tobytes())
+    return True
+stick.have_ffmpeg = lambda: True
+stick.render_audio = render
+stick.file_name = lambda n, title: f'{title}.wav'
+pathlib.Path(out_dir).mkdir(parents=True, exist_ok=True)
+tracks = [("BJ128", 128.00, 0.35, 24), ("BJ40", 40.0, 0.5, 14)]
+spec = {"device_name": "BJUMP", "playlist": "Beat Jump", "tracks": [
+    {"title": t, "bpm": b, "first_downbeat": fd, "bars": n} for t, b, fd, n in tracks]}
+sp = pathlib.Path(out_dir) / 'spec.json'
+sp.write_text(json.dumps(spec))
+raise SystemExit(stick.main(['--spec', str(sp), '--out', out_dir + '/wav-stick',
+                             '--image', image, '--size-mb', '40', '--baken', baken]))
+'''
+
+PLAY_FRAME, STATE_USB, RING_READ, RING_WRITE = 0x0C7F647C, 0x0CE6D25F, 0x0C7F645C, 0x0C7F645E
+BEATS, RELOOP_BEATS = 0x0C1E1088, 0x0CE6D155
+FLASH_COUNT_SYM = "c850_ui_flashes"
+COUNTERS = ("presses", "jumps", "restarts", "refused", "last_from", "last_to", "last_why")
+
+
+def build_stick(path):
+    import importlib.util
+    if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick")
+    image = path / "bjump.img"
+    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(ROOT / "scripts" / "media"),
+                    str(path / "stick"), str(image), str(BAKEN)],
+                   check=True, capture_output=True, text=True, timeout=300)
+    return image
+
+
+def _flash(path, names):
+    flash = path / "flash.bin"
+    flash.write_bytes(patch_main.patch_flash(FLASH.read_bytes(), names, "cdj850"))
+    return flash
+
+
+class Live:
+    """A booted deck with the payload's counters readable."""
+
+    def __init__(self, d, syms):
+        self.d, self.syms = d, syms
+
+    def sym(self, name):
+        return payloadbuild.lookup(self.syms, name)
+
+    def c(self):
+        return {n: self.d.rw(self.sym("beat_jump_" + n)) for n in COUNTERS}
+
+    def frame(self):
+        return self.d.rw(PLAY_FRAME)
+
+    def state(self):
+        return self.d.rb(STATE_USB)
+
+    def start_playing(self):
+        for _ in range(4):
+            if self.state() == 3:
+                return
+            self.d.key("play")
+            time.sleep(2.5)
+        assert self.state() == 3
+
+    def combo(self, key, settle=1.2):
+        """BEAT SELECT held, SEARCH << / >> pressed, both released; the counters after."""
+        d = self.d
+        d.hold("beat_select")
+        time.sleep(0.5)
+        t0 = self.frame()
+        d.key(key, dur=100)
+        time.sleep(settle)
+        f = self.frame()
+        d.release("beat_select")
+        time.sleep(0.3)
+        return t0, f
+
+    def grid(self):
+        d = self.d
+        n = d.rw(GRID_CTX + 0x74)
+        raw = d.dump(GRID_CTX + 0x7C, 8 * min(n, 200))
+        return [struct.unpack_from(">HHI", raw, 8 * i) for i in range(min(n, 200))]
+
+    def set_size(self, key, want):
+        """BEAT 1/2/4/8 starts the auto beat loop, RELOOP leaves it: the size stays."""
+        d = self.d
+        d.key(key)
+        time.sleep(2.0)
+        assert self.state() == 4
+        d.key("reloop")
+        time.sleep(2.0)
+        assert self.state() == 3
+        assert want in (d.rb(BEATS), d.rb(RELOOP_BEATS))
+
+
+def _load_track(d, nth):
+    for _ in range(nth):
+        fid = d.rw(GRID_CTX + 4)
+        d.key("next")
+        end = time.monotonic() + 180
+        while d.rw(GRID_CTX + 4) == fid:
+            assert time.monotonic() < end, "no next grid"
+            time.sleep(0.5)
+    time.sleep(1.5)
+
+
+def drive_grid_track(stick, flash, syms):
+    import cdj850_trace as tr
+    out = {}
+    with tr.Deck(stick, flash=flash) as d:
+        d.wait_line("mode=0x0a", "[BJ128]", timeout=300)
+        time.sleep(1.5)
+        L = Live(d, syms)
+        L.start_playing()
+        time.sleep(2.0)
+        out["grid"] = L.grid()
+        # 1. default size (4 beats): forward, then back
+        c0 = L.c()
+        out["fwd4"] = (L.combo("search_next"), L.c(), c0)
+        c1 = L.c()
+        out["back4"] = (L.combo("search_prev"), L.c(), c1)
+        out["fraction_mode"] = d.rb(0x0CE6D154)
+        # 2. the stock SEARCH alone scans (the combo counters do not move)
+        c2 = L.c()
+        f0 = L.frame()
+        d.hold("search_next")
+        time.sleep(1.5)
+        f1 = L.frame()
+        d.release("search_next")
+        time.sleep(0.5)
+        out["search"] = (f0, f1, c2, L.c())
+        # normal play rate for the same wall time
+        g0 = L.frame()
+        time.sleep(1.5)
+        out["plain"] = (g0, L.frame())
+        # 3. a beat-loop size of 2: back 2 beats
+        L.set_size("beat_2", 2)
+        c3 = L.c()
+        out["back2"] = (L.combo("search_prev"), L.c(), c3)
+        # 4. a loop refuses
+        d.key("beat_4")
+        time.sleep(2.0)
+        out["loop_state"] = L.state()
+        c4 = L.c()
+        out["in_loop"] = (L.combo("search_next"), L.c(), c4)
+        d.key("reloop")
+        time.sleep(2.0)
+        # 5. paused refuses
+        d.key("play")
+        time.sleep(2.0)
+        out["paused_state"] = L.state()
+        c5 = L.c()
+        out["paused"] = (L.combo("search_next"), L.c(), c5)
+        out["flashes"] = d.rw(L.sym("c850_ui_flashes"))
+    return out
+
+
+def drive_far(stick, flash, syms, hot_cues):
+    import cdj850_trace as tr
+    out = {"presses": []}
+    with tr.Deck(stick, flash=flash) as d:
+        d.wait_line("mode=0x0a", "[BJ128]", timeout=300)
+        time.sleep(1.5)
+        _load_track(d, 1)
+        L = Live(d, syms)
+        L.start_playing()
+        time.sleep(2.0)
+        out["grid"] = L.grid()
+        L.set_size("beat_8", 8)                      # 8 beats at 40 BPM = 12 s = 900 frames
+        d.hold("beat_select")
+        time.sleep(0.5)
+        for k in range(5):                           # quick presses: the ring cannot keep up, one leaves it
+            before = L.c()
+            d.key("search_next", dur=100)
+            time.sleep(0.6)
+            now = L.c()
+            out["presses"].append({"state": L.state(), "frame": L.frame(), "before": before, "after": now,
+                                   "ring": (d.rh(RING_READ), d.rh(RING_WRITE))})
+            if now["restarts"] or now["refused"]:
+                break
+        d.release("beat_select")
+        for _ in range(40):                          # the restart finishes: playing again
+            if L.state() == 3:
+                break
+            time.sleep(0.5)
+        time.sleep(1.0)
+        out["final"] = {"state": L.state(), "frame": L.frame(), "c": L.c()}
+    return out
+
+
+@needs_toolchain
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+def test_live_beat_jump_on_a_baken_grid(tmp_path):
+    if os.name == "nt":
+        pytest.skip("QMP socket descriptor inheritance requires POSIX")
+    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    stick = build_stick(tmp_path)
+    syms = payloadbuild.build(["beat_jump", "hot_cues"], "cdj850").symbols
+    res = drive_grid_track(stick, _flash(tmp_path, MODS + HOT_CUES), syms)
+    print("beat_jump live (128 BPM):", json.dumps({k: v for k, v in res.items() if k != "grid"}))
+    e = res["grid"]
+    assert len(e) >= 90 and e[0][1] == 12800
+    blocks_per_beat = 60000 / 128 * 21 / 40
+
+    def check(name, jump, beats):
+        (f_before, f_after), c, c0 = jump
+        assert c["presses"] == c0["presses"] + 1 and c["jumps"] == c0["jumps"] + 1, (name, c, c0)
+        assert c["refused"] == c0["refused"] and c["restarts"] == c0["restarts"], (name, c)
+        src, dst = c["last_from"], c["last_to"]
+        assert dst == ref_target(e, src, beats), (name, src, dst)
+        assert abs((dst - src) - beats * blocks_per_beat) <= 2                        # N beats
+        d = abs(phase(e, src) - phase(e, dst))
+        assert min(d, 1 - d) <= 2.5 / blocks_per_beat, (name, d)                       # same phase in the beat
+        # the play position landed on the target (and has moved on only by the time of the read)
+        landed = f_after - dst // 7
+        print("beat_jump %s: from block %d to %d (%+.1f frames), play frame before %d, after %d (target %d, +%d)"
+              % (name, src, dst, (dst - src) / 7, f_before, f_after, dst // 7, landed))
+        assert 0 <= landed <= 120, (name, landed)
+
+    check("fwd4", res["fwd4"], 4)
+    check("back4", res["back4"], -4)
+    check("back2", res["back2"], -2)
+    assert res["fraction_mode"] == 0                       # the BEAT SELECT fraction toggle was undone
+    # the stock SEARCH alone still scans: the combo counters stay, and it moves faster than play
+    f0, f1, c0, c1 = res["search"]
+    assert c1["presses"] == c0["presses"] and c1["jumps"] == c0["jumps"]
+    g0, g1 = res["plain"]
+    assert f1 - f0 > 2 * (g1 - g0) > 0, res["search"]
+    # a loop and a paused deck refuse, without moving the position
+    assert res["loop_state"] == 4
+    (fb, fa), c, c0 = res["in_loop"]
+    assert c["refused"] == c0["refused"] + 1 and c["last_why"] == WHY_LOOP and c["jumps"] == c0["jumps"], c
+    assert res["paused_state"] != 3
+    _, c, c0 = res["paused"]
+    assert c["refused"] == c0["refused"] + 1 and c["last_why"] == WHY_STATE and c["jumps"] == c0["jumps"], c
+    assert res["flashes"] >= 5                             # every action showed its message
+
+
+@needs_toolchain
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.parametrize("hot_cues", [True, False])
+def test_live_far_jump_restarts_or_is_refused(tmp_path, hot_cues):
+    if os.name == "nt":
+        pytest.skip("QMP socket descriptor inheritance requires POSIX")
+    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    stick = build_stick(tmp_path)
+    folders = ["beat_jump"] + (["hot_cues"] if hot_cues else [])
+    syms = payloadbuild.build(folders, "cdj850").symbols
+    res = drive_far(stick, _flash(tmp_path, MODS + (HOT_CUES if hot_cues else [])), syms, hot_cues)
+    print("beat_jump far (hot_cues %s):" % hot_cues, json.dumps(res["presses"] + [res["final"]]))
+    e = res["grid"]
+    last = res["presses"][-1]["after"]
+    assert res["presses"][0]["after"]["jumps"] == 1, res["presses"]      # the first (900 frames) is in the ring
+    # the jump that left the ring: one restart (hot_cues) or one refusal, never a silent retry
+    if hot_cues:
+        assert last["restarts"] == 1 and last["refused"] == 0, last
+        dst = last["last_to"]
+        assert dst == ref_target(e, last["last_from"], 8), last
+        fin = res["final"]
+        assert fin["state"] == 3 and 0 <= fin["frame"] - dst // 7 <= 400, (fin, dst // 7)
+        assert fin["c"]["restarts"] == 1                                   # it did not repeat by itself
+    else:
+        assert last["restarts"] == 0 and last["refused"] == 1 and last["last_why"] == WHY_FAR, last
+        assert res["final"]["state"] == 3                                  # playback was not disturbed
+        assert res["final"]["c"]["refused"] == 1
