@@ -9,8 +9,10 @@
   grid, no window);
 * live (QEMU + a baken stick: 128.00 BPM, first downbeat 0.35 s, and 40.00 BPM): BEAT SELECT +
   SEARCH >> / << move the play position by 4 / 2 beats keeping the phase in the beat, the stock
-  SEARCH alone still scans, a loop and a paused deck refuse, and a jump past the PCM ring
-  restarts through hot_cues' CALL path (hot_cues built) or is refused (not built).
+  SEARCH alone still scans, a paused deck refuses, a jump past the PCM ring restarts through
+  hot_cues' CALL path (hot_cues built) or is refused (not built), and Loop Move: with a 4-beat
+  loop playing the combo moves the whole loop (in and out by the same frames, the loop stays active
+  and wraps inside the new in/out) forward and back to the original.
 """
 import json
 import os
@@ -85,6 +87,11 @@ def ref_target(e, pos, beats, base=None, w=0, total=None):
     return blk(t[j] + ((f * (t[j + 1] - t[j]) + 0x8000) >> 16))
 
 
+def blk_round(t):
+    """The loop move's new in frame from the target block: nearest frame."""
+    return (t + 3) // 7
+
+
 def phase(e, pos):
     """Fraction (0..1) of the beat the block `pos` is in, from the grid entries."""
     ms = pos_ms(pos)
@@ -155,11 +162,22 @@ def test_composes_with_the_branch_mods():
 def test_payload_has_no_fpu_code_small_frames_and_fits_the_full_set():
     p = payloadbuild.build(["beat_jump"], "cdj850")
     end = p.symbols["__bss_start"] - 0x0DE00020
-    for name in ("beat_jump_target", "beat_jump_on"):
+    for name in ("beat_jump_target", "beat_jump_on", "beat_jump_size_sets", "beat_jump_size", "beat_jump_loop_moves",
+                 "beat_jump_last_loop_in", "beat_jump_last_loop_out", "loop_roll_busy"):
         assert payloadbuild.lookup(p.symbols, name) is not None
     at = payloadbuild.lookup(p.symbols, "beat_jump_target") - 0x0DE00020
     assert at < end and not [w for w in struct.unpack(">24H", p.blob[at:at + 48]) if w >> 12 == 0xF]
     assert max(p.stack.values()) <= 64
+    # the jump-size selector: its messages are static strings in the payload
+    for msg in (b"JUMP SIZE 1\0", b"JUMP SIZE 2\0", b"JUMP SIZE 4\0", b"JUMP SIZE 8\0", b"JUMP SIZE 16\0",
+                b"JUMP SIZE 32\0", b"BEAT JUMP +16\0", b"BEAT JUMP +32\0", b"BEAT JUMP -16\0",
+                b"BEAT JUMP -32\0"):
+        assert msg in p.blob, msg
+    # Loop Move: the six sizes each way
+    for sign in (b"+", b"-"):
+        for n in (b"1", b"2", b"4", b"8", b"16", b"32"):
+            assert b"LOOP MOVE " + sign + n + b"\0" in p.blob, (sign, n)
+    assert b"BEAT JUMP: LOOP ON\0" in p.blob
     # the whole CDJ-850 set links and passes payloadbuild.check (build runs it) below the hot-cue cache
     names = list(patch_main.mods_for("cdj850"))
     folders = patch_main.payload_folders(names, "cdj850")
@@ -169,9 +187,12 @@ def test_payload_has_no_fpu_code_small_frames_and_fits_the_full_set():
     without = payloadbuild.build([f for f in folders if f != "beat_jump"], "cdj850")
     grown = len(full.blob) - len(without.blob)
     print("beat_jump grows the full payload by", grown, "bytes, ends at", hex(full.symbols["__payload_end"]))
-    assert 0 < grown < 2048
+    assert 0 < grown < 4608
     # hot_cues supplies the fallback restart when built; the weak stub stands in otherwise
     assert payloadbuild.lookup(full.symbols, "hot_cues_goto") != payloadbuild.lookup(p.symbols, "hot_cues_goto")
+    # loop_roll supplies loop_roll_busy (the weak stub stands in without it)
+    assert "loop_roll" in folders
+    assert payloadbuild.lookup(full.symbols, "loop_roll_busy") != payloadbuild.lookup(p.symbols, "loop_roll_busy")
 
 
 # ---- interpreter ----
@@ -298,7 +319,10 @@ PLAY_FRAME, STATE_USB, RING_READ, RING_WRITE = 0x0C7F647C, 0x0CE6D25F, 0x0C7F645
 BEATS, RELOOP_BEATS = 0x0C1E1088, 0x0CE6D155
 GUEST_MS = 0x0CE49F54                                # the deck's 1 ms tick counter
 FLASH_COUNT_SYM = "c850_ui_flashes"
-COUNTERS = ("presses", "jumps", "restarts", "refused", "last_from", "last_to", "last_why")
+LOOP_IN, LOOP_OUT_A, LOOP_OUT_B, LOOP_OUT_SEL = 0x0C7F6498, 0x0C7F64B0, 0x0C7F64C4, 0x0C7F64E1
+LOOP_ACTIVE, LOOP_REQUEST, AUDIO_LOOP = 0x0CE6D0ED, 0x0C7F64DC, 0x0C7F6674
+COUNTERS = ("presses", "jumps", "restarts", "refused", "last_from", "last_to", "last_why",
+            "size_sets", "size", "loop_moves", "last_loop_in", "last_loop_out")
 
 
 def build_stick(path):
@@ -356,6 +380,54 @@ class Live:
         d.release("beat_select")
         time.sleep(0.3)
         return t0, f
+
+    def size_combo(self, key, settle=2.0):
+        """BEAT SELECT held, BEAT 1/2/4/8 pressed, both released (a size selection, no loop)."""
+        d = self.d
+        d.hold("beat_select")
+        time.sleep(0.5)
+        d.key(key, dur=100)
+        time.sleep(settle)                       # the tick queues the JUMP SIZE flash
+        d.release("beat_select")
+        time.sleep(0.3)
+
+    def loop(self):
+        """(in, effective out) of the loop records: the feeder uses record A while 0x0C7F64E1 == 0, else B."""
+        d = self.d
+        return d.rw(LOOP_IN), d.rw(LOOP_OUT_B if d.rb(LOOP_OUT_SEL) else LOOP_OUT_A)
+
+    def loop_move(self, key):
+        """BEAT SELECT held, SEARCH >> / << pressed until loop_moves rises (paced in guest time: a press the deck
+        never saw, counter unchanged, is pressed again). The counters before and after."""
+        d = self.d
+        before = self.c()
+        d.hold("beat_select")
+        time.sleep(0.5)
+        for _ in range(8):
+            ms0 = d.rw(GUEST_MS)
+            d.key(key, dur=100)
+            end = time.monotonic() + 30
+            while d.rw(GUEST_MS) - ms0 < 400 and time.monotonic() < end:
+                time.sleep(0.1)
+            now = self.c()
+            if now["presses"] != before["presses"]:
+                break
+        d.release("beat_select")
+        end = time.monotonic() + 30
+        while self.c()["loop_moves"] == before["loop_moves"] and self.c()["refused"] == before["refused"] \
+                and time.monotonic() < end:
+            time.sleep(0.2)
+        return before, self.c()
+
+    def play_samples(self, guest_ms):
+        """PLAY_FRAME sampled for `guest_ms` of guest time (the deck's 1 ms tick)."""
+        d = self.d
+        out, ms0 = [], d.rw(GUEST_MS)
+        end = time.monotonic() + 60
+        while d.rw(GUEST_MS) - ms0 < guest_ms and time.monotonic() < end:
+            out.append(self.frame())
+            time.sleep(0.05)
+        return out
 
     def grid(self):
         d = self.d
@@ -419,14 +491,36 @@ def drive_grid_track(stick, flash, syms):
         L.set_size("beat_2", 2)
         c3 = L.c()
         out["back2"] = (L.combo("search_prev"), L.c(), c3)
-        # 4. a loop refuses
+        # 3b. the jump size selector: BEAT SELECT + BEAT 2 (no loop starts), then a jump by 2;
+        # BEAT SELECT + BEAT 8 three times steps 8, 16, 32
+        c3b = L.c()
+        L.size_combo("beat_2")
+        out["sel2"] = (L.c(), c3b, L.state())
+        c3c = L.c()
+        out["fwd2"] = (L.combo("search_next"), L.c(), c3c)
+        sizes = []
+        for _ in range(3):
+            L.size_combo("beat_8")
+            sizes.append(L.c()["size"])
+        out["sel8"] = (sizes, L.c(), L.state())
+        # 4. Loop Move: size 4, a 4-beat loop plays; BEAT SELECT + SEARCH >> moves the whole loop, << back
+        L.size_combo("beat_4")
+        assert L.c()["size"] == 4
         d.key("beat_4")
         time.sleep(2.0)
         out["loop_state"] = L.state()
-        c4 = L.c()
-        out["in_loop"] = (L.combo("search_next"), L.c(), c4)
-        d.key("reloop")
+        loop0 = L.loop()
+        out["loop0"] = (loop0, d.rb(LOOP_ACTIVE), d.rb(AUDIO_LOOP))
+        fwd = L.loop_move("search_next")
+        out["lm_fwd"] = (fwd, L.loop(), L.state(), d.rb(LOOP_ACTIVE), d.rw(LOOP_REQUEST))
+        samples = L.play_samples(2600)                 # longer than the 1.875 s loop: a wrap shows
+        out["lm_samples"] = (samples, L.loop(), L.state(), d.rb(AUDIO_LOOP))
+        back = L.loop_move("search_prev")
+        out["lm_back"] = (back, L.loop(), L.state(), d.rb(LOOP_ACTIVE), d.rw(LOOP_REQUEST))
+        out["lm_samples_back"] = (L.play_samples(2600), L.loop(), L.state())
+        d.key("reloop")                                # exit the loop (RELOOP/EXIT)
         time.sleep(2.0)
+        out["after_loop_state"] = L.state()
         # 5. paused refuses
         d.key("play")
         time.sleep(2.0)
@@ -521,16 +615,50 @@ def test_live_beat_jump_on_a_baken_grid(tmp_path):
     check("fwd4", res["fwd4"], 4)
     check("back4", res["back4"], -4)
     check("back2", res["back2"], -2)
+    c, c0, st = res["sel2"]
+    assert c["size"] == 2 and c["size_sets"] == c0["size_sets"] + 1 and st == 3, (c, c0, st)   # no loop started
+    check("fwd2", res["fwd2"], 2)                          # the explicit size drives the jump
+    sizes, c, st = res["sel8"]
+    assert sizes == [8, 16, 32] and st == 3 and c["size_sets"] == c0["size_sets"] + 4, (sizes, c, st)
     assert res["fraction_mode"] == 0                       # the BEAT SELECT fraction toggle was undone
     # the stock SEARCH alone still scans: the combo counters stay, and it moves faster than play
     f0, f1, c0, c1 = res["search"]
     assert c1["presses"] == c0["presses"] and c1["jumps"] == c0["jumps"]
     g0, g1 = res["plain"]
     assert f1 - f0 > 2 * (g1 - g0) > 0, res["search"]
-    # a loop and a paused deck refuse, without moving the position
+    # Loop Move: the whole loop moves 4 beats forward and back, the loop stays active and keeps playing
     assert res["loop_state"] == 4
-    (fb, fa), c, c0 = res["in_loop"]
-    assert c["refused"] == c0["refused"] + 1 and c["last_why"] == WHY_LOOP and c["jumps"] == c0["jumps"], c
+    (in0, out0), active, playing = res["loop0"]
+    assert active == 1 and playing == 1 and out0 > in0
+    t4 = ref_target(e, in0 * 7, 4)
+    assert t4 >= 10, t4                                                    # a block, not a WHY_* code
+    expect = blk_round(t4) - in0                                           # 4 beats in frames, same phase
+    assert abs(expect * 7 - 4 * blocks_per_beat) <= 8, (expect, in0)
+
+    def check_move(name, move, loops, want_delta):
+        (c0, c1), (in1, out1), st, act, req = move
+        assert c1["loop_moves"] == c0["loop_moves"] + 1 and c1["refused"] == c0["refused"], (name, c0, c1)
+        assert c1["jumps"] == c0["jumps"] and c1["restarts"] == c0["restarts"], (name, c1)
+        assert st == 4 and act == 1, (name, st, act)                      # the loop stays active
+        assert (c1["last_loop_in"], c1["last_loop_out"]) == (in1, out1), (name, c1, in1, out1)
+        assert req == out1, (name, req, out1)                              # the request word follows (RELOOP rebuilds)
+        (pin, pout) = loops
+        assert in1 - pin == out1 - pout == want_delta, (name, in1 - pin, out1 - pout, want_delta)
+        print("beat_jump loop move %s: in %d -> %d, out %d -> %d (%+d frames)" % (name, pin, in1, pout, out1, want_delta))
+
+    check_move("fwd4", res["lm_fwd"], (in0, out0), expect)
+    for name, key in (("fwd4", "lm_samples"), ("back4", "lm_samples_back")):
+        samples, loop_now = res[key][0], res[key][1]
+        assert len(samples) > 20 and res[key][2] == 4, (name, res[key][2])
+        # every sampled play frame lies in the moved loop (one frame of slack: the feeder names the next sector
+        # at the wrap) and the loop wrapped (the play frame went back) while it played
+        assert all(loop_now[0] <= f <= loop_now[1] + 1 for f in samples), (name, loop_now, samples)
+        assert any(b < a for a, b in zip(samples, samples[1:])), (name, "no wrap seen", samples)
+    assert res["lm_samples"][3] == 1                                       # the feeder still plays a loop
+    # back: the original in and out (a move forth and back returns to the same frames)
+    check_move("back4", res["lm_back"], res["lm_fwd"][1], -expect)
+    assert res["lm_back"][1] == (in0, out0), (res["lm_back"][1], (in0, out0))
+    assert res["after_loop_state"] == 3
     assert res["paused_state"] != 3
     _, c, c0 = res["paused"]
     assert c["refused"] == c0["refused"] + 1 and c["last_why"] == WHY_STATE and c["jumps"] == c0["jumps"], c

@@ -464,7 +464,9 @@ static void hot_cues_key_filter(const u16 *k, const u16 *p, u16 *own)
         hc_toggle_mode();
         hot_cues_owned++;
     }
-    if ((p1 & HC_K1_BEATS) && hot_cues_mode() && C850_IS_USB_MODE == 1 && hc_ctx_current()) {
+    /* Not with BEAT SELECT held: BEAT SELECT + BEAT n is beat_jump's jump size. */
+    if ((p1 & HC_K1_BEATS) && !(k[0] & C850_K0_BEAT_SELECT) && hot_cues_mode() &&
+        C850_IS_USB_MODE == 1 && hc_ctx_current()) {
         own[1] |= p1 & HC_K1_BEATS;
         hot_cues_owned++;
         for (i = 0; i < 3; i++)
