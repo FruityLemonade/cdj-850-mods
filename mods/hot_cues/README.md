@@ -28,22 +28,24 @@ Default off. Adds a hot-cue mode to the beat-loop buttons, backed by the rekordb
     auto-play: after the jump the payload gives the state-6 handler PLAY presses until the deck
     plays. Jumping leaves a playing loop, as CDJ hot
     cues do. The CALL restarts the ring and the audio task asks for a prefill; there:
-    - **Cached (pre-cache hit).** When the slot's first 2 s are in the SDRAM cue cache (below),
+    - **Cached (pre-cache hit).** When the slot's first 1.92 s are in the SDRAM cue cache (below),
       `hot_cues_ring_request` copies them into ring slots 120.. instead of asking the reader,
       reports the cue ready at once (audio substate 0x72 → stock case 0x73) and asks the reader
-      for the rest from the cue + 150 sectors while the cached 2 s play. No wait, from anywhere
+      for the rest from the cue + 144 sectors while the cached 1.92 s play. No wait, from anywhere
       in the track, on the first hit. `hot_cues_cache_hits` counts these.
     - **Short prefill (cache miss).** The hot-cue CALL **prefills 180 sectors (2.4 s of audio)
       instead of the stock 400 (5.33 s)** before PLAY is taken (`hot_cues_prefill`, payload word,
       0 = stock, smaller values are raised to 180), see *Prefill* below.
 - **Pre-cache.** Like the snapshot the stock CUE button keeps for instant cue play (`0x0C75A2DC`,
-  section 4b.11), the mod keeps the first **150 sectors (2.0 s)** after each set hot cue A, B, C
-  in unused SDRAM at `0x0DE6BD70..0x0DF6FFF0` (3 × 355,200 B: PCM, then the ring's 16-byte sector
-  records; not in the payload's `.bss`, which `payload.ld` writes into the image). A slot whose
+  section 4b.11), the mod keeps the first **144 sectors (1.92 s)** after each set hot cue A, B, C
+  in unused SDRAM at `0x0DE763F0..0x0DF6FFF0` (3 × 340,992 B: PCM, then the ring's 16-byte sector
+  records; not in the payload's `.bss`, which `payload.ld` writes into the image; the build
+  refuses a payload that ends past the cache base, and 144 rather than 150 sectors is what fits
+  below the full mod set). A slot whose
   audio is already in the ring (just recorded, or near the play position) is copied out of it
   (`hot_cues_cache_captures`). The others are decoded in the background: while the deck plays
   (or pauses) steadily with at least 8 s read ahead (6.7 s paused) and the reader idle, the
-  AudioTask hooks give mp3ActTask a tagged read of the cue's 150 sectors; the decoder writes them
+  AudioTask hooks give mp3ActTask a tagged read of the cue's 144 sectors; the decoder writes them
   into the slot instead of the ring (`hot_cues_pcm_init` turns the pass into a no-ring decode,
   `hot_cues_pcm_write` takes the PCM), and the next stock read-ahead re-seeks to where the ring
   left off. One slot at a time, between stock read-aheads (`hot_cues_precaches`). A jump, a seek,

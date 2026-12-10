@@ -90,6 +90,30 @@ def test_payload_symbols_and_bounds_are_checked(tmp_path):
         sigpatch.payload_address(good.symbols, "nope")
 
 
+def test_payload_ceiling_symbols_are_enforced():
+    base, n = payloadbuild.BASE, 0x40
+    ceiling_at = base + 0x10
+
+    def image(ceiling):
+        blob = bytearray(n)
+        blob[0x10:0x14] = ceiling.to_bytes(4, "big")
+        blob[-4:] = payloadbuild.END_MARKER.to_bytes(4, "big")
+        syms = {"__payload_start": base, "__payload_end": base + n, "__bss_start": base + 0x20,
+                "__bss_end": base + 0x30, "_payload_ceiling_demo": ceiling_at}
+        return bytes(blob), syms
+
+    blob, syms = image(base + n)                    # ends exactly at the ceiling
+    payloadbuild.check(blob, syms, {})
+    blob, syms = image(base + n - 0x10)
+    with pytest.raises(payloadbuild.PayloadError, match="16 bytes past demo' ceiling.*ceiling") as e:
+        payloadbuild.check(blob, syms, {})
+    assert "_payload_ceiling_demo" in str(e.value)
+    with pytest.raises(payloadbuild.PayloadError, match="ceiling"):
+        payloadbuild.check(blob, dict(syms, __payload_ceiling_demo=syms["_payload_ceiling_demo"]), {})
+    with pytest.raises(payloadbuild.PayloadError, match="outside the image"):
+        payloadbuild.check(blob, dict(syms, _payload_ceiling_demo=base + n), {})
+
+
 def test_registry_declares_payload_hook_and_redirect():
     mods = patch_main.mods_for("cdj850")
     assert sigpatch.payload_symbol(mods["payload_demo"]) == "payload_demo_count"
