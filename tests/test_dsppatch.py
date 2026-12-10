@@ -17,10 +17,10 @@ import patch_main
 import patch_update
 import sigpatch
 import validate
-from helpers import path
+from emu import EMU
 
-REAL_XDJ700 = path("..", "fw", "crossmodel", "XDJ700_v115", "XDJ700.UPD")
-needs_xdj700 = pytest.mark.skipif(not os.path.exists(REAL_XDJ700), reason="XDJ700.UPD 1.15 not present")
+REAL_XDJ700 = str(EMU.parent / "fw" / "crossmodel" / "XDJ700_v115" / "XDJ700.UPD")
+needs_xdj700 = pytest.mark.skipif(not os.path.exists(REAL_XDJ700), reason="XDJ700.UPD 1.15 not present (needs CDJ_EMULATOR; looked up in ../fw of the checkout)")
 
 LOAD = 0xC0000000
 HEAD = tuple(0x11110000 + k for k in range(8))

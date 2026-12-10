@@ -15,8 +15,10 @@ import time
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+import emu  # noqa: E402
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
-sys.path.insert(0, str(ROOT / "scripts" / "firmware"))
+sys.path.insert(0, str(ROOT / "vendor" / "scripts" / "firmware"))
 
 import c850_repack
 import c850loader as L
@@ -33,11 +35,11 @@ def _find_c850():
     for p in ("C850MAIN.UPD", "extract/cdj850/C850MAIN.UPD", "fw/C850MAIN.UPD"):
         if (ROOT / p).is_file():
             return ROOT / p
-    return ROOT / "C850MAIN.UPD"
+    return EMU / "C850MAIN.UPD"
 
 
 C850 = _find_c850()
-FLASH_BIN = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+FLASH_BIN = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 STUB_SOURCE = ROOT / "mods" / "loader" / "cdj850" / "main_loader.s"
 
 
@@ -53,7 +55,7 @@ def synthetic_stock():
 
 def stock_image():
     if not C850.is_file():
-        pytest.skip("C850MAIN.UPD is not present")
+        pytest.skip("C850MAIN.UPD is not present (needs CDJ_EMULATOR)")
     return c850_repack.unpack_main(C850.read_bytes())
 
 
@@ -181,7 +183,7 @@ def run(*args, env=None):
 
 def test_patch_update_and_validate_accept_the_loader_and_reject_a_bad_one(tmp_path):
     if not C850.is_file():
-        pytest.skip("C850MAIN.UPD is not present")
+        pytest.skip("C850MAIN.UPD is not present (needs CDJ_EMULATOR)")
     out = tmp_path / "C850MAIN.UPD"
     r = run(ROOT / "mods" / "patch_update.py", "--model", "cdj850", C850, out, "loader", "tempo_wide")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -214,16 +216,13 @@ def test_check_loader_rejects_spans_it_did_not_write():
 
 
 def _qemu():
-    binary = os.environ.get("GUI_QEMU", os.path.expanduser("~/qemu-build-eb/qemu-system-sh4eb"))
-    if not os.path.isfile(binary):
-        pytest.skip("qemu-system-sh4eb is not built")
-    return binary
+    return emu._cdj850_binary()
 
 
 def test_loader_build_boots_and_leaves_the_blob_in_sdram(tmp_path, monkeypatch):
     binary = _qemu()
     if not FLASH_BIN.is_file():
-        pytest.skip("extract/cdj850/flash_cdj850.bin is not present")
+        pytest.skip("extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     payload = os.urandom(0x10002)     # random, so the packed MAIN ends past the stock 0x200000

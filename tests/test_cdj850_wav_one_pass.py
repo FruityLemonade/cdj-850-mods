@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -38,8 +39,8 @@ import sigpatch  # noqa: E402
 import test_cdj850_wav_swap_half as W  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
 PATCH = modelfw.mod_patch("wav_one_pass", "cdj850")
 NAMES = ["wav_one_pass"]
@@ -56,7 +57,7 @@ BUF, BUF_UNCACHED, BUFN = 0x0DFE0000, 0x2DFE0000, 0x4000
 EOF = -107 & 0xFFFFFFFF
 HIRES_NAMES = ["hires", "hires_rate_init", "hires_rate_copy", "hires_wav_tags", "hires_aiff_tags"]
 
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 
 
@@ -523,7 +524,7 @@ def _build(work, case):
     raw = W.make_pcm(ch, sw, rate, 12)
     W._write_wav(music / "Track.wav", raw, ch, sw, rate)
     image = work / (label + ".img")
-    subprocess.run([sys.executable, str(ROOT / "scripts" / "media" / "make_usb_image.py"), str(music),
+    subprocess.run([sys.executable, str(EMU / "scripts" / "media" / "make_usb_image.py"), str(music),
                     str(image), "32"], check=True, timeout=300)
     return image, raw
 
@@ -532,7 +533,7 @@ def _probe(image, flash, folder, diag=None):
     """Decode BLOCKS blocks of the first track under the gdbstub. Per block: the frames asked
     for, the result, *count and the whole decode buffer at the return into usb_decoder_read
     (pre-filled with a sentinel at the entry), and the feeder block pcm_ring_write receives."""
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import time
     import cdj850_trace as tr
     port = W._free_port()
@@ -598,8 +599,8 @@ def live_flashes(tmp_path_factory):
     return get
 
 
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
-@pytest.mark.skipif(not (ROOT / "tools" / "baken" / "baken").is_file(), reason="tools/baken/baken is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
+@pytest.mark.skipif(not (EMU / "tools" / "baken" / "baken").is_file(), reason="tools/baken/baken is not present (needs CDJ_EMULATOR)")
 @pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 @pytest.mark.parametrize("case", CASES, ids=[c[0] for c in CASES])
 def test_live_one_pass_decodes_what_stock_decodes(case, live_flashes, tmp_path):

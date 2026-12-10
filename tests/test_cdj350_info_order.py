@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -25,7 +26,7 @@ import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 from test_cdj850_hot_cues import _stub  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj350" / "c350_main_unpacked.bin"
+MAIN = EMU / "extract" / "cdj350" / "c350_main_unpacked.bin"
 BASE = 0x0C000000
 NAMES = ["info_order_page0", "info_order_page1", "info_order_scroll", "info_order_meta"]
 POOLS = [(0x0C068428, 0x0C06C3DC, 0x0C06833A), (0x0C06842C, 0x0C06C3F8, 0x0C068392),
@@ -36,7 +37,7 @@ LOG = 0x0DDFE000
 NEXT_PAGE = 0x0F103F80
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj350/c350_main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj350/c350_main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 @needs_main

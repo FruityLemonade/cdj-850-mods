@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -31,9 +32,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 MODS = ["quant_loops", "quant_loops_auto_send", "quant_loops_auto_send2", "quant_loops_auto_keep",
         "quant_loops_loop_in", "quant_loops_loop_out", "quant_loops_loop_out2", "quant_loops_tick",
@@ -77,7 +78,7 @@ TRACKLEN_TABLE = 0x0CE59B58     # + slot * 0x3A4
 NEXT_SECTOR = 0x0DDFE100        # test stand-in: what FUN_0C0059D2 "computes"
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- Python reference of payload/quant_loops.c ----
@@ -828,9 +829,9 @@ SYMS = ("last_pos", "last_in", "last_out", "auto_count", "in_count", "out_count"
 def build_stick(path):
     import importlib.util
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick")
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick (needs CDJ_EMULATOR)")
     image = path / "qloops.img"
-    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(ROOT / "scripts" / "media"),
+    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(EMU / "scripts" / "media"),
                     str(path / "stick"), str(image), str(BAKEN)],
                    check=True, capture_output=True, text=True, timeout=300)
     return image
@@ -856,7 +857,7 @@ def _drift_gdb(syms):
 
 def drive(stick, flash=None, syms=None):
     """Boot, play each track and press the plan; returns {grid bpm100: {scenario: values}}."""
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     res = {}
 
@@ -1008,7 +1009,7 @@ def expected(entries, count, v, name):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_loops_on_the_grid(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -25,8 +26,8 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
 MODS = ["loop_load_reset"]
 POOL, STOCK, READER = 0x0C0D8320, 0x0C0DB2E8, 0x0C0D829A
@@ -36,7 +37,7 @@ STATE_USB = 0x0CE6D25F
 LED_B6 = 0x0C9D0AEA
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- static ----
@@ -154,7 +155,7 @@ def test_payload_has_no_fpu_code():
 # ---- live ----
 
 def _scenario(flash):
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
 
     def until(d, want, key):
@@ -207,7 +208,7 @@ def _scenario(flash):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_load_after_a_paused_loop(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")

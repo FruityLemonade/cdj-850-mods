@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import payloadbuild  # noqa: E402
+import emu  # noqa: E402
 import test_cdj350_quant_loops as tq  # noqa: E402
 
 RING = 0x0C1D7710
@@ -337,9 +338,9 @@ def test_live_block_loop_and_loop_divide(tmp_path):
     """Live: BEAT LOOP at 128 BPM, 40 s of passes, then LOOP DIVIDE - (count 1)."""
     import subprocess
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    qemu = os.environ.get("GUI_QEMU") or str(ROOT / "qemu-build-eb" / "qemu-system-sh4eb")
+    qemu = emu.qemu_eb() or ""
     if not (os.path.isfile(qemu) and tq.FLASH.is_file() and tq.BAKEN.is_file() and payloadbuild.have_toolchain()):
-        pytest.skip("cdj350 qemu, flash_cdj350.bin, baken or the toolchain not available")
+        pytest.skip("cdj350 qemu, flash_cdj350.bin, baken or the toolchain not available (live tests need CDJ_EMULATOR)")
     flash = tmp_path / "flash.bin"
     subprocess.run([sys.executable, str(ROOT / "mods" / "patch_main.py"), "--flash", "--model", "cdj350",
                     str(tq.FLASH), str(flash), *tq.MODS], cwd=str(ROOT), check=True)

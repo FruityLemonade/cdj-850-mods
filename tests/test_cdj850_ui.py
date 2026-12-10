@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -27,7 +28,7 @@ import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 from test_cdj850_hot_cues import _logger, _stub  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 BASE = 0x0C000000
 KEY_POOL = 0x0C0ED038
 K0, K1, K2 = 0x0CE6CA08, 0x0CE6CA0A, 0x0CE6CA0C
@@ -45,7 +46,7 @@ HOT = ["hot_cues", "hot_cues_tick", "hot_cues_select", "hot_cues_select2", "hot_
        "hot_cues_flash"]
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- static ----
@@ -342,13 +343,13 @@ def test_flash_follows_a_view_change():
 
 # ---- live ----
 
-FLASH_BIN = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+FLASH_BIN = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 STATE_USB, ACTIVE, BEATS = 0x0CE6D25F, 0x0CE6D0ED, 0x0C1E1088
 
 
 def drive(stick, flash, syms, work):
     import time
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     S = lambda n: payloadbuild.lookup(syms, n)
     res = {}
@@ -423,7 +424,7 @@ def drive(stick, flash, syms, work):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH_BIN.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH_BIN.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_quantize_and_hot_cue_switches_on_the_display(tmp_path):
     import json
     import os

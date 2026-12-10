@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -33,9 +34,9 @@ from sh2a import Memory, Sh2a  # noqa: E402
 from test_cdj850_hot_cues import _asm, _logger, _stub  # noqa: E402
 from test_cdj850_utility_items import QUANT, WAVE  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 MOUNT_POOL, MOUNT_STOCK = 0x0C0C11E8, 0x0C0C45B4
 SETTINGS = 0x0C9DA23C
@@ -45,7 +46,7 @@ FILE = 0x0DDFDC00                    # what the fread stand-in returns
 DRIFT_OFF, WAVE_CENTER, QUANT_OFF = 0x20, 0x10, 0x01
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- static ----
@@ -306,15 +307,15 @@ def _stick_file(image, path):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_settings_travel_with_the_stick(tmp_path):
     import importlib.util
     import os
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None:
-        pytest.skip("tools/baken/baken and pyfatfs are needed")
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+        pytest.skip("tools/baken/baken and pyfatfs are needed (needs CDJ_EMULATOR)")
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
 
     stick = tmp_path / "usbset.img"

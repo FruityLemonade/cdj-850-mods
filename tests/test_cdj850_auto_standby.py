@@ -38,7 +38,7 @@ MODS = ["autostandby", "autostandby_activity", "autostandby_usb_settings", "auto
         "autostandby_utility_select", "autostandby_flash"]
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not UNPACKED_BIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not UNPACKED_BIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 def _sym(p, name):

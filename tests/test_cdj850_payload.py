@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
-sys.path.insert(0, str(ROOT / "scripts" / "firmware"))
+sys.path.insert(0, str(ROOT / "vendor" / "scripts" / "firmware"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import c850_repack  # noqa: E402
@@ -26,9 +27,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 import sigpatch  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-C850 = ROOT / "C850MAIN.UPD"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+C850 = EMU / "C850MAIN.UPD"
 BASE = 0x0C000000
 BPM_SITE = 0x0C0642AA            # display_stage_bpm tail (bpm999, bpm_probe, payload_demo)
 REDIRECT_POOL = 0x0C0B9310       # pool word the 1 ms tick routine loads at 0x0C0B92EA
@@ -38,7 +39,7 @@ STANDBY_SECONDS = 0x0C1E10AE
 DEMO = ["payload_demo", "payload_demo_redirect"]
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 def u32(data, off):
@@ -126,7 +127,9 @@ def test_registry_declares_payload_hook_and_redirect():
 def test_cave_reservation_and_room_left():
     """The registry-fixed cave layout: payload hooks take no routine bytes, only trampoline slots."""
     ps = patch_main.PATCH_SETS["cdj850"]
-    offsets, total = sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), ps.mods, ps.profile.gate)
+    # The usbb_* mods (USBdjLink firmware) add three more trampoline slots; this pins the others.
+    mods = {k: v for k, v in ps.mods.items() if not k.startswith("usbb_")}
+    offsets, total = sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), mods, ps.profile.gate)
     assert "payload_demo" not in offsets and "bpm_decimals" not in offsets
     # Four trampoline sites, including the USB browse row builder. The
     # service gates consume 112 more bytes after alignment across the sites.
@@ -135,7 +138,7 @@ def test_cave_reservation_and_room_left():
     # autostandby_flash adds one 16-byte slot on display_stage_bpm.
     # beat_jump_flash adds one 16-byte slot on display_stage_bpm.
     assert total == 960
-    assert sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), ps.mods)[1] == 832
+    assert sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), mods)[1] == 832
     if MAIN.is_file():
         img = sigpatch.Image(ps.profile, MAIN.read_bytes())
         start, end = sigpatch.find_cave(img)
@@ -230,7 +233,7 @@ def _run(*args):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not C850.is_file(), reason="C850MAIN.UPD is not present")
+@pytest.mark.skipif(not C850.is_file(), reason="C850MAIN.UPD is not present (needs CDJ_EMULATOR)")
 def test_patch_update_adds_the_loader_and_validate_accepts_all_mods_combined(tmp_path):
     out = tmp_path / "C850MAIN.UPD"
     names = [ln.split()[0] for ln in _run(ROOT / "mods" / "patch_update.py", "--model", "cdj850", "--list")
@@ -262,19 +265,19 @@ def test_validate_rejects_a_payload_call_without_the_loader():
 
 
 def _qemu():
-    import test_cdj850_usb as tu
+    import emu as tu
     return tu._cdj850_binary()
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_payload_demo_hook_and_redirect_run(tmp_path):
     """Boot payload_demo: the hook counter (display_stage_bpm tail) and the redirect counter (power
     state machine) rise, the power state machine still does its job (the auto-standby seconds
     counter keeps counting), and the loader's guards and payload are intact in SDRAM."""
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
-    import test_cdj850_usb as tu
+    import emu as tu
     binary = _qemu()
     p_built = payloadbuild.build(["payload_demo"], "cdj850")
     bpm_calls = payloadbuild.lookup(p_built.symbols, "payload_demo_bpm_calls")

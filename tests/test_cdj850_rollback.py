@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """A modded CDJ-850 goes back to stock through its own service-mode USB update.
 
-The live test runs scripts/test/cdj850_rollback.py end to end (about 10 minutes):
+The live test runs tools/cdj850_rollback.py end to end (about 10 minutes):
 install every user mod of the branch, exactly as patch_update.py writes it, on an
 emulated stock deck through USB SELECT + RELOOP at power-on, boot and play it, roll back
 with the stock C850MAIN.UPD the same way (with gdb breakpoints on all mod code: zero
@@ -18,19 +18,21 @@ import sys
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+import emu  # noqa: E402
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
-sys.path.insert(0, str(ROOT / "scripts" / "firmware"))
-sys.path.insert(0, str(ROOT / "scripts" / "test"))
+sys.path.insert(0, str(ROOT / "vendor" / "scripts" / "firmware"))
+sys.path.insert(0, str(ROOT / "tools"))
 
 import c850_repack  # noqa: E402
 import payloadbuild  # noqa: E402
 
-STOCK = ROOT / "C850MAIN.UPD"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+STOCK = EMU / "C850MAIN.UPD"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 
 
-@pytest.mark.skipif(not STOCK.is_file(), reason="C850MAIN.UPD is not present")
+@pytest.mark.skipif(not STOCK.is_file(), reason="C850MAIN.UPD is not present (needs CDJ_EMULATOR)")
 def test_relabel_changes_only_the_version_field_and_keeps_the_checksums():
     stock = STOCK.read_bytes()
     assert stock[c850_repack.VERSION_OFF:c850_repack.VERSION_OFF + 4] == b"1.13"
@@ -73,7 +75,7 @@ def test_patch_update_label_options():
         patch_update.label_option(["--version", "1.2"])
 
 
-@pytest.mark.skipif(not STOCK.is_file(), reason="C850MAIN.UPD is not present")
+@pytest.mark.skipif(not STOCK.is_file(), reason="C850MAIN.UPD is not present (needs CDJ_EMULATOR)")
 def test_patch_update_writes_the_mod_label_by_default(tmp_path):
     """One real run: the output of patch_update for a data-only mod carries "0.13",
     validates, and differs from its input only in the version field and the patched MAIN."""
@@ -94,18 +96,15 @@ def test_patch_update_writes_the_mod_label_by_default(tmp_path):
 
 
 def _qemu():
-    for b in (os.environ.get("GUI_QEMU", ""), str(ROOT / "qemu-build-eb" / "qemu-system-sh4eb")):
-        if b and os.path.isfile(b):
-            return b
-    return None
+    return emu.qemu_eb()
 
 
-@pytest.mark.skipif(not (STOCK.is_file() and FLASH.is_file()), reason="stock update or flash not present")
-@pytest.mark.skipif(_qemu() is None, reason="qemu-system-sh4eb is not built")
+@pytest.mark.skipif(not (STOCK.is_file() and FLASH.is_file()), reason="stock update or flash not present (needs CDJ_EMULATOR)")
+@pytest.mark.skipif(_qemu() is None, reason="qemu-system-sh4eb is not built (needs CDJ_EMULATOR)")
 @pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 @pytest.mark.skipif(not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None
                     or importlib.util.find_spec("numpy") is None,
-                    reason="tools/baken/baken, pyfatfs and numpy are needed for the stick")
+                    reason="tools/baken/baken, pyfatfs and numpy are needed for the stick (needs CDJ_EMULATOR)")
 @pytest.mark.skipif(os.name == "nt", reason="QMP socket descriptor inheritance requires POSIX")
 def test_install_all_mods_and_roll_back_through_the_service_update(tmp_path, capsys):
     import cdj850_rollback

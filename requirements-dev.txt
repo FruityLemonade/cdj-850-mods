@@ -1,0 +1,13 @@
+# What the tests need (tests/, run by .github/workflows/tests.yml):
+#
+#   python -m pip install -r requirements-dev.txt
+#   python -m pytest tests
+#
+# No firmware, SH toolchain or QEMU is needed: tests that depend on them skip.
+# For the live tests (CDJ_EMULATOR) install the emulator's requirements too.
+pytest>=7
+# Test sticks for the live tests (the emulator's scripts/media tools).
+pyfatfs>=1.0
+# pyfatfs imports pkg_resources through fs.
+setuptools<81
+numpy>=1.24

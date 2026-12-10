@@ -18,10 +18,10 @@ import sys
 import pytest
 
 from helpers import path as repo_path
-import test_make_exfat_image as ref
 
-sys.path.insert(0, repo_path("scripts", "media"))
-import exfat_image  # noqa: E402
+# The independent reader and the image builder live in the emulator (CDJ_EMULATOR).
+ref = pytest.importorskip("test_make_exfat_image", reason="needs CDJ_EMULATOR: the emulator's tests/test_make_exfat_image.py")
+exfat_image = pytest.importorskip("exfat_image", reason="needs CDJ_EMULATOR: the emulator's scripts/media/exfat_image.py")
 
 CORE = repo_path("mods", "exfat", "payload")
 HOST_C = repo_path("mods", "exfat", "test", "host.c")

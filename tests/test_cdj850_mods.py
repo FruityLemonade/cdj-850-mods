@@ -12,8 +12,9 @@ import time
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
-sys.path.insert(0, str(ROOT / "scripts" / "firmware"))
+sys.path.insert(0, str(ROOT / "vendor" / "scripts" / "firmware"))
 
 import bootcrit
 import dsppatch
@@ -23,7 +24,7 @@ import sigpatch
 import validate
 from launcher import model as launcher_model, mods as launcher_mods
 
-from test_cdj850_controls import (
+from emu import (
     SHI_CMD0,
     _drain_stderr,
     _free_udp_port,
@@ -31,7 +32,7 @@ from test_cdj850_controls import (
     _tap,
     _wait_cond,
 )
-from test_cdj850_usb import (
+from emu import (
     PLAYER_STATE,
     READ_INDEX,
     SPEED,
@@ -48,12 +49,12 @@ def _find_c850():
         cand = (ROOT / rel).resolve()
         if cand.is_file():
             return cand
-    return ROOT / "C850MAIN.UPD"
+    return EMU / "C850MAIN.UPD"
 
 
 C850 = _find_c850()
-FLASH_BIN = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-UNPACKED_BIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH_BIN = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+UNPACKED_BIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 
 
 def _make_synthetic_shi_blob(extra_tail=()):
@@ -148,7 +149,7 @@ def test_dsp_shi_profile_patch_idempotent_and_boot_checks():
 
 def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
     if not C850.is_file() or not UNPACKED_BIN.is_file() or not FLASH_BIN.is_file():
-        pytest.skip("CDJ-850 firmware files are not present")
+        pytest.skip("CDJ-850 firmware files are not present (needs CDJ_EMULATOR)")
 
     stock = UNPACKED_BIN.read_bytes()
     profile = patch_main.PATCH_SETS["cdj850"].profile
@@ -196,7 +197,7 @@ def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
 def test_cdj850_modded_flash_boots_and_runs_both_mods(tmp_path):
     binary = _cdj850_binary()
     if not FLASH_BIN.is_file():
-        pytest.skip("extract/cdj850/flash_cdj850.bin is not present")
+        pytest.skip("extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
 

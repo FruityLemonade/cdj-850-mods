@@ -16,18 +16,19 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "mods"), str(ROOT / "scripts" / "media"), str(ROOT / "scripts" / "debug")]
+from emu import EMU  # noqa: E402
+sys.path[:0] = [str(ROOT / "mods"), str(EMU / "scripts" / "media"), str(EMU / "scripts" / "debug")]
 
 import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 import sigpatch  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 def _patch_module():
@@ -111,7 +112,7 @@ def _qemu():
 
 
 needs_live = pytest.mark.skipif(not (FLASH.is_file() and _qemu() and os.name != "nt"),
-                                reason="needs extract/cdj850/flash_cdj850.bin and the cdj850 QEMU")
+                                reason="needs extract/cdj850/flash_cdj850.bin and the cdj850 QEMU (needs CDJ_EMULATOR)")
 
 
 def _wav(seconds=20, rate=44100):
@@ -232,7 +233,7 @@ def test_live_exfat_folder_browse_load_and_play(media, tmp_path, layout):
 def test_live_fat_stick_plays_with_the_mod(media, tmp_path):
     pytest.importorskip("pyfatfs")
     img = tmp_path / "f.img"
-    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "media" / "make_usb_image.py"), str(media), str(img), "64"],
+    r = subprocess.run([sys.executable, str(EMU / "scripts" / "media" / "make_usb_image.py"), str(media), str(img), "64"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     samples, lines, st = _session(img, _flash(tmp_path, NAMES), LOAD_BETA, stats=_stats_symbol(["exfat"]))

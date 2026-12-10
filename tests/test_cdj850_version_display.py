@@ -19,8 +19,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+import emu  # noqa: E402
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
-sys.path.insert(0, str(ROOT / "scripts" / "firmware"))
+sys.path.insert(0, str(ROOT / "vendor" / "scripts" / "firmware"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bootcrit  # noqa: E402
@@ -28,8 +30,8 @@ import c850_repack  # noqa: E402
 import patch_main  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 
 
 def _stock_upd():
@@ -38,7 +40,7 @@ def _stock_upd():
         p = ROOT / rel
         if p.is_file():
             return p
-    return ROOT / "C850MAIN.UPD"
+    return EMU / "C850MAIN.UPD"
 
 
 STOCK = _stock_upd()
@@ -87,7 +89,7 @@ def _run_hook(patched, *, mode=12, level=2, cursor=6, running=b"1.23",
     return rec[5:5 + length].decode("ascii")
 
 
-@pytest.mark.skipif(not MAIN.is_file(), reason="main_unpacked.bin not present")
+@pytest.mark.skipif(not MAIN.is_file(), reason="main_unpacked.bin not present (needs CDJ_EMULATOR)")
 def test_version_display_static_and_interpreter():
     stock = MAIN.read_bytes()
     profile = patch_main.PATCH_SETS["cdj850"].profile
@@ -113,7 +115,7 @@ def test_version_display_static_and_interpreter():
     assert _run_hook(patched, running=b"1.23", keys_pending=1) == "Ver. 1.13"
 
 
-@pytest.mark.skipif(not STOCK.is_file(), reason="C850MAIN.UPD not present")
+@pytest.mark.skipif(not STOCK.is_file(), reason="C850MAIN.UPD not present (needs CDJ_EMULATOR)")
 def test_patch_update_auto_includes_version_display_and_validates(tmp_path):
     out = tmp_path / "C850MAIN.UPD"
     r = subprocess.run(
@@ -135,17 +137,14 @@ def test_patch_update_auto_includes_version_display_and_validates(tmp_path):
 
 
 def _qemu():
-    for b in (os.environ.get("GUI_QEMU", ""), str(ROOT / "qemu-build-eb" / "qemu-system-sh4eb")):
-        if b and os.path.isfile(b):
-            return b
-    return None
+    return emu.qemu_eb()
 
 
-@pytest.mark.skipif(not FLASH.is_file(), reason="flash_cdj850.bin not present")
-@pytest.mark.skipif(_qemu() is None, reason="qemu-system-sh4eb not built")
+@pytest.mark.skipif(not FLASH.is_file(), reason="flash_cdj850.bin not present (needs CDJ_EMULATOR)")
+@pytest.mark.skipif(_qemu() is None, reason="qemu-system-sh4eb not built (needs CDJ_EMULATOR)")
 @pytest.mark.skipif(os.name == "nt", reason="QMP socket descriptor inheritance requires POSIX")
 def test_live_utility_displays_custom_and_base_version(tmp_path):
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
 
     flash_bytes = patch_main.patch_flash(FLASH.read_bytes(), ["version_display"], "cdj850")

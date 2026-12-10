@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -32,9 +33,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 MODS = ["beat_jump_keys", "beat_jump_tick", "beat_jump_flash"]
 HOT_CUES = ["hot_cues", "hot_cues_tick", "hot_cues_select", "hot_cues_select2", "hot_cues_leds",
@@ -50,7 +51,7 @@ PLAYER_STATE = 0x0CE6D25D        # + source
 HOT_CUES_CEILING = 0x0DE763F0    # the hot-cue cache base of the 144-sector slots (pending PR)
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 WHY_STATE, WHY_LOOP, WHY_GRID, WHY_RANGE, WHY_FAR = 1, 2, 3, 4, 5
 
@@ -339,9 +340,9 @@ COUNTERS = ("presses", "jumps", "restarts", "refused", "last_from", "last_to", "
 def build_stick(path):
     import importlib.util
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick")
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick (needs CDJ_EMULATOR)")
     image = path / "bjump.img"
-    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(ROOT / "scripts" / "media"),
+    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(EMU / "scripts" / "media"),
                     str(path / "stick"), str(image), str(BAKEN)],
                    check=True, capture_output=True, text=True, timeout=300)
     return image
@@ -595,11 +596,11 @@ def drive_far(stick, flash, syms, hot_cues):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_beat_jump_on_a_baken_grid(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     stick = build_stick(tmp_path)
     syms = payloadbuild.build(["beat_jump", "hot_cues"], "cdj850").symbols
     res = drive_grid_track(stick, _flash(tmp_path, MODS + HOT_CUES), syms)
@@ -677,12 +678,12 @@ def test_live_beat_jump_on_a_baken_grid(tmp_path):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 @pytest.mark.parametrize("hot_cues", [True, False])
 def test_live_far_jump_restarts_or_is_refused(tmp_path, hot_cues):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     stick = build_stick(tmp_path)
     folders = ["beat_jump"] + (["hot_cues"] if hot_cues else [])
     syms = payloadbuild.build(folders, "cdj850").symbols

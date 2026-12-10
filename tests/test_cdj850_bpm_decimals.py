@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -29,9 +30,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 HOOK_SITE = 0x0C0642AA        # display_stage_bpm tail: span 0x0C0642AA..0x0C0642B8 (bpm999's)
 GRID_POOL = 0x0C073830        # FUN_0C073788's pool word for grid_find_beat
@@ -47,7 +48,7 @@ GRID_CTX = 0x0C9D24FC
 MODS = ["bpm_decimals", "bpm_decimals_grid"]
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- Python reference of payload/bpm_decimals.c ----
@@ -350,9 +351,9 @@ raise SystemExit(stick.main(['--spec', str(sp), '--out', out_dir + '/wav-stick',
 def _stick(tmp_path):
     import importlib.util
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick")
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick (needs CDJ_EMULATOR)")
     image = tmp_path / "bpmdec.img"
-    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(ROOT / "scripts" / "media"),
+    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(EMU / "scripts" / "media"),
                     str(tmp_path / "stick"), str(image), str(BAKEN)],
                    check=True, capture_output=True, text=True, timeout=300)
     return image
@@ -372,13 +373,13 @@ def _set_fader(deck, value):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_info_view_bpm_row(tmp_path):
     """One boot of the mod: per grid track, INFO view scrolled to the BPM item; the row record the
     panel gets, at pitch 0, with the fader moved, and across the variable grid's tempo change."""
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     stick = _stick(tmp_path)
     flash = tmp_path / "flash.bin"

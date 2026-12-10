@@ -7,14 +7,15 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
-sys.path.insert(0, str(ROOT / "scripts" / "firmware"))
+sys.path.insert(0, str(ROOT / "vendor" / "scripts" / "firmware"))
 
 import patch_update  # noqa: E402
 import payloadbuild  # noqa: E402
 
-UPD = ROOT / "C850MAIN.UPD"
-pytestmark = pytest.mark.skipif(not UPD.is_file(), reason="C850MAIN.UPD is not present")
+UPD = EMU / "C850MAIN.UPD"
+pytestmark = pytest.mark.skipif(not UPD.is_file(), reason="C850MAIN.UPD is not present (needs CDJ_EMULATOR)")
 
 
 @pytest.mark.parametrize("mod", ["flac", "hires", "hot_cues"])

@@ -24,6 +24,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+import emu  # noqa: E402
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -31,9 +33,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj350" / "c350_main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj350" / "flash_cdj350.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj350" / "c350_main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj350" / "flash_cdj350.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 MODS = [
     "quant_loops", "quant_loops_auto_send",
@@ -88,7 +90,7 @@ RING_ALT = 0x0C7E4F78
 TRACKLEN_TABLE = 0x0CD3D7E0   # + slot * 0x33C
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj350/c350_main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj350/c350_main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 def ms_to_frames(ms):
@@ -629,11 +631,11 @@ def test_live_loops_on_the_grid(tmp_path):
     import subprocess
     import time
 
-    qemu = os.environ.get("GUI_QEMU") or str(ROOT / "qemu-build-eb" / "qemu-system-sh4eb")
-    flash_src = ROOT / "extract" / "cdj350" / "flash_cdj350.bin"
-    baken = ROOT / "tools" / "baken" / "baken"
+    qemu = emu.qemu_eb() or ""
+    flash_src = EMU / "extract" / "cdj350" / "flash_cdj350.bin"
+    baken = EMU / "tools" / "baken" / "baken"
     if not (os.path.isfile(qemu) and flash_src.is_file() and baken.is_file()):
-        pytest.skip("cdj350 qemu, flash_cdj350.bin, or baken not available")
+        pytest.skip("cdj350 qemu, flash_cdj350.bin, or baken not available (live tests need CDJ_EMULATOR)")
 
     patched_flash = tmp_path / "flash_cdj350_quant.bin"
     quant_mods = MODS
@@ -672,7 +674,7 @@ def test_live_loops_on_the_grid(tmp_path):
         "    '--image', sys.argv[4], '--size-mb', '32', '--baken', sys.argv[5]]))\n"
     )
     subprocess.run(
-        [sys.executable, "-c", builder, str(ROOT / "scripts" / "media"),
+        [sys.executable, "-c", builder, str(EMU / "scripts" / "media"),
          str(spec_path), str(tmp_path / "stick"), str(usb_img), str(baken)],
         check=True, timeout=180,
     )
@@ -851,7 +853,7 @@ class LiveDeck:
             "tracks": [{"title": "GRID128", "bpm": 128, "first_downbeat": 0.35, "bars": 32}],
         }))
         usb = tmp_path / "usb.img"
-        subprocess.run([sys.executable, "-c", STICK_BUILDER, str(ROOT / "scripts" / "media"),
+        subprocess.run([sys.executable, "-c", STICK_BUILDER, str(EMU / "scripts" / "media"),
                         str(spec), str(tmp_path / "stick"), str(usb), str(BAKEN)], check=True, timeout=300)
         self.tmp = tmp_path
         env = os.environ.copy()

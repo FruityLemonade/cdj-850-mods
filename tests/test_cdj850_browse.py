@@ -8,6 +8,7 @@ import sys
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -18,7 +19,7 @@ from sh2a import Memory, Sh2a
 
 pytestmark = pytest.mark.skipif(not payloadbuild.have_toolchain(),
                                 reason="sh-elf toolchain not installed")
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 RECORD = 0x0C9D44D4
 ROW = 0x0DDF0100
 REGS = 0x0DDF0000

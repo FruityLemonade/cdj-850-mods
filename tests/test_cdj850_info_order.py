@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -29,9 +30,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 HOOK_SITE = 0x0C0642AA
 RECORDS = 0x0C9D44D4          # 3 DB records of loaded tracks, 0x864 bytes each
@@ -46,7 +47,7 @@ CODE_STOP = Sh2a.RET
 STOCK = [0x04, 0x07, 0x02, 0x0D, 0x23, 0x0F]          # the test stick's list, stock order
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- Python reference of payload/info_order.c ----
@@ -171,7 +172,7 @@ def test_hook_is_outside_the_boot_critical_closure_and_runs_before_bpm_decimals(
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_composes_with_the_other_mods():
     mods = ["info_order", "info_order_rating", "bpm_decimals", "bpm_decimals_grid", "bpm999", "hot_cues", "quant_loops"]
     patch_main.patch_flash(FLASH.read_bytes(), mods, "cdj850")
@@ -397,20 +398,20 @@ def _udp(deck, msg):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_info_screens(tmp_path):
     import importlib.util
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the stick")
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the stick (needs CDJ_EMULATOR)")
     image = tmp_path / "info.img"
-    subprocess.run([sys.executable, "-c", _STICK, str(ROOT / "scripts" / "media"), str(tmp_path / "stick"),
+    subprocess.run([sys.executable, "-c", _STICK, str(EMU / "scripts" / "media"), str(tmp_path / "stick"),
                     str(image), str(BAKEN)], check=True, capture_output=True, text=True, timeout=300)
     flash = tmp_path / "flash.bin"
     flash.write_bytes(patch_main.patch_flash(FLASH.read_bytes(),
                                              ["info_order", "info_order_rating", "bpm_decimals", "bpm_decimals_grid"], "cdj850"))
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
 
     def screen(d):

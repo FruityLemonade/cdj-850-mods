@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -33,9 +34,9 @@ import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 from test_cdj850_hot_cues import _logger, _stub  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 
 MODS = [
@@ -69,7 +70,7 @@ BEAT_SELECT = 0x0040
 MASTER_TEMPO = 0x0100
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- static ----
@@ -357,7 +358,7 @@ def _udp(deck, msg):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_bpm_lock_wide_in_qemu(tmp_path):
     """Hold BEAT SELECT + MASTER TEMPO 1 s on 128 BPM track -> Master BPM 128.0 -> rotary +1.0 ->
     load 80 BPM track -> short press engages BPM Lock at +61.25% (WIDE, >16% range)."""
@@ -365,8 +366,8 @@ def test_live_bpm_lock_wide_in_qemu(tmp_path):
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     import importlib.util
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed")
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed (needs CDJ_EMULATOR)")
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
 
     stick = tmp_path / "bpmlock.img"

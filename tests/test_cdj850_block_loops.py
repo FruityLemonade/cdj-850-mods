@@ -22,13 +22,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import payloadbuild  # noqa: E402
 import test_cdj850_quant_loops as tq  # noqa: E402
 
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 RING = 0x0C1E8E5C
 READ_PTR, PLAY_SEC, WRITE_SEC = 0x0C7F6470, 0x0C7F645C, 0x0C7F645E
 LOOP_IN, IN_SEC, OUT_REC, OUT_REQ = 0x0C7F6498, 0x0C7F64A8, 0x0C7F64B0, 0x0C7F64DC
@@ -346,7 +347,7 @@ LIVE_SYMS = ("blk_arms", "blk_derived", "blk_calls", "blk_wraps", "blk_realigns"
 
 
 def drive(stick, flash, syms, seconds=60.0):
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     res = {}
 
@@ -394,7 +395,7 @@ def drive(stick, flash, syms, seconds=60.0):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_block_loop_60s(tmp_path):
     import patch_main
     stick = tq.build_stick(tmp_path)

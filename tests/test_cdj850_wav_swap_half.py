@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -33,8 +34,8 @@ import payloadbuild  # noqa: E402
 import sigpatch  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
 PATCH = modelfw.mod_patch("wav_swap_half", "cdj850")
 NAMES = ["wav_swap_half"]
@@ -47,7 +48,7 @@ SHLL_R7, NOP = 0x4700, 0x0009
 BLOCK_FRAMES = 320
 BUF, BUF_UNCACHED, BUFN = 0x0DFE0000, 0x2DFE0000, 0x4000
 
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 def u16(data, off):
@@ -230,14 +231,14 @@ def _build_stick(work, case):
         _write_wav(work / "src.wav", raw, ch, sw, rate)
         subprocess.run(["flac", "-f", "-s", "-8", "--no-seektable", "-o", str(music / "Track.flac"),
                         str(work / "src.wav")], check=True, stderr=subprocess.DEVNULL)
-        subprocess.run([sys.executable, str(ROOT / "scripts" / "media" / "make_usb_image.py"), str(music),
+        subprocess.run([sys.executable, str(EMU / "scripts" / "media" / "make_usb_image.py"), str(music),
                         str(image), "32"], check=True, timeout=300)
         return image, raw
     spec = work / "spec.json"
     spec.write_text(json.dumps({"device_name": "WSH", "playlist": "Wav", "tracks": [
         {"title": "T" + label.upper(), "bpm": 128, "first_downbeat": 0, "bars": 8}]}))
-    subprocess.run([sys.executable, "-c", BUILDER, str(ROOT / "scripts" / "media"), str(Path(__file__).parent),
-                    str(spec), str(work / "stick"), str(image), str(ROOT / "tools" / "baken" / "baken"),
+    subprocess.run([sys.executable, "-c", BUILDER, str(EMU / "scripts" / "media"), str(Path(__file__).parent),
+                    str(spec), str(work / "stick"), str(image), str(EMU / "tools" / "baken" / "baken"),
                     str(ch), str(sw), str(rate)], check=True, timeout=600)
     return image, (work / "stick.raw").read_bytes()
 
@@ -252,7 +253,7 @@ def _probe(image, flash, flac=False):
     """Decode BLOCKS blocks of the first track under the gdbstub. Per block: the loop limit
     (r7 at the swap loop), the whole decode buffer after the swap (pre-filled with a sentinel) and
     the feeder block pcm_ring_write receives."""
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import time
     import cdj850_trace as tr
     port = _free_port()
@@ -330,8 +331,8 @@ def live_flashes(tmp_path_factory):
     return get
 
 
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
-@pytest.mark.skipif(not (ROOT / "tools" / "baken" / "baken").is_file(), reason="tools/baken/baken is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
+@pytest.mark.skipif(not (EMU / "tools" / "baken" / "baken").is_file(), reason="tools/baken/baken is not present (needs CDJ_EMULATOR)")
 @pytest.mark.parametrize("case", CASES, ids=[c[0] for c in CASES])
 def test_live_decoded_audio_unchanged_and_swap_halved(case, live_flashes, tmp_path):
     if os.name == "nt":

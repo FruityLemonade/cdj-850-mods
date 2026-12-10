@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -134,8 +135,8 @@ def test_ring_jump_write_index_on_last_slot_is_not_out_of_bounds():
 
 # ---- stock pcm_ring_write: the slot variable, driven in the interpreter ------------------------------
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 BASE = 0x0C000000
 PRW, PRW_SET = 0x0C0EFB9C, 0x0C0EFB8E       # pcm_ring_write entered after its movmu.l push (not in sh2a.py)
 PRW_END = 0x0C0EFC0A                 # its movmu.l pop

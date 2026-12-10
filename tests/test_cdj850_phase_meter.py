@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -30,9 +31,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 HOOK_SITE = 0x0C0642AA
 MODS = ["phase_meter"]
@@ -51,7 +52,7 @@ GRID_CTX = 0x0C9D24FC
 BL_ACTIVE, BL_PITCH = 0x0CE649AC, 0x0CE649BC
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- static ----
@@ -214,7 +215,7 @@ def _udp(deck, msg):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_info_page2_phase_meter_and_page3_shift(tmp_path):
     """Boot phase_meter + bpm_lock (lock left OFF): INFO -> Page 2 shows live Phase Meter,
     Page 3 shows the shifted original Page 2 items (Album, BPM, Comment)."""
@@ -222,8 +223,8 @@ def test_live_info_page2_phase_meter_and_page3_shift(tmp_path):
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     import importlib.util
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed")
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed (needs CDJ_EMULATOR)")
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
 
     stick = tmp_path / "phasemeter.img"

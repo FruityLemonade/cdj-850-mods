@@ -16,6 +16,7 @@ import sys
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 
 import c850loader as L  # noqa: E402
@@ -24,7 +25,7 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 import sigpatch  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 BASE = 0x0C000000
 HIRES = modelfw.mod_patch("hires", "cdj850")
 NAMES = list(HIRES.MODS)
@@ -32,7 +33,7 @@ PS = patch_main.PATCH_SETS["cdj850"]
 SOURCE = ROOT / "mods" / "hires" / "cdj850" / "payload" / "hires.c"
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 # pool word -> (stock function, payload symbol, the one mov.l that reads it)
 POOLS = {

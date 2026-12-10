@@ -17,14 +17,15 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import patch_main  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
 GRID_MOVI20 = 0x0C0737D6      # FUN_0c073788: movi20 #0x708 -> #9990
 RANGE_MOVI20 = 0x0C0D1C80     # FUN_0c0d1c42: movi20 #0x7CF -> #9990
@@ -91,7 +92,7 @@ def _words(data, at):
 
 def test_static_patch_sites_and_hook_jump():
     if not MAIN.is_file():
-        pytest.skip("extract/cdj850/main_unpacked.bin is not present")
+        pytest.skip("extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
     stock = _main_bytes()
     out = _patched(["bpm999grid", "bpm999range"])
     g = GRID_MOVI20 - BASE
@@ -275,7 +276,7 @@ def test_probe_routine_on_the_interpreter():
     assert frame == 75
 
 
-BAKEN = ROOT / "tools" / "baken" / "baken"
+BAKEN = EMU / "tools" / "baken" / "baken"
 GRID_TRACKS = [("GRID128", 128), ("GRID200", 200), ("GRID400", 400), ("GRID600", 600)]
 
 _GRID_BUILDER = """
@@ -316,9 +317,9 @@ def _grid_stick(tmp_path):
     import importlib.util
     import shutil
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick")
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick (needs CDJ_EMULATOR)")
     image = tmp_path / "grid.img"
-    subprocess.run([sys.executable, "-c", _GRID_BUILDER, str(ROOT / "scripts" / "media"),
+    subprocess.run([sys.executable, "-c", _GRID_BUILDER, str(EMU / "scripts" / "media"),
                     str(tmp_path / "stick"), str(image), str(BAKEN)],
                    check=True, capture_output=True, text=True, timeout=300)
     return image
@@ -328,7 +329,7 @@ def _run_grid(tmp_path, flash_bytes, stick, script, tag):
     """Boot `flash_bytes` with `stick`. For each grid track the panel shows, pause and read the
     base tempo, the whole BPM and the TX staging word; after a `fader=` press take one more
     snapshot. Returns {title or 'after_fader': {addr name: value}}."""
-    import test_cdj850_usb as tu
+    import emu as tu
     flash = tmp_path / ("flash_%s.bin" % tag)
     flash.write_bytes(flash_bytes)
     capture = tmp_path / ("%s.scif1" % tag)
@@ -399,7 +400,7 @@ GRID_SCRIPT = ("6000:usb:200,7600:rot+2,9000:enter:200,11500:enter:200,17000:nex
 
 def _with_flash(names):
     if not FLASH.is_file():
-        pytest.skip("extract/cdj850/flash_cdj850.bin is not present")
+        pytest.skip("extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     return patch_main.patch_flash(FLASH.read_bytes(), names, "cdj850")
@@ -435,11 +436,11 @@ def test_live_grid_600_wide_plus100_shows_999(tmp_path):
     assert max(w for w in res["tx_words"] if w != 0xFFFF) == 999
 
 
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_probe_build_shows_199_and_frames_75_to_99(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
-    import test_cdj850_usb as tu
+    import emu as tu
     flash = tmp_path / "flash_probe.bin"
     flash.write_bytes(patch_main.patch_flash(FLASH.read_bytes(), ["bpm999", "bpm_probe"], "cdj850"))
     usb = tmp_path / "usb.img"

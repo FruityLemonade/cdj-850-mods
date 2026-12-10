@@ -17,6 +17,7 @@ import sys
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -26,7 +27,7 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 import sigpatch  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 BASE = 0x0C000000
 FLAC = modelfw.mod_patch("flac", "cdj850")
 NAMES = list(FLAC.MODS)
@@ -34,7 +35,7 @@ PS = patch_main.PATCH_SETS["cdj850"]
 PAYLOAD_DIR = ROOT / "mods" / "flac" / "cdj850" / "payload"
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 # pool word -> (stock function, payload symbol, the mov.l that read it)
 POOLS = {
@@ -218,16 +219,16 @@ def test_no_fpu_code_in_the_flac_payload(tmp_path):
         assert flags & 0x1F == 1, (m, hex(flags))       # EF_SH1
 
 
-@pytest.mark.skipif(not (ROOT / "C850MAIN.UPD").is_file(), reason="C850MAIN.UPD is not present")
+@pytest.mark.skipif(not (EMU / "C850MAIN.UPD").is_file(), reason="C850MAIN.UPD is not present (needs CDJ_EMULATOR)")
 @needs_toolchain
 def test_patch_update_and_validate_flac(tmp_path):
     out = tmp_path / "C850MAIN.UPD"
     r = subprocess.run([sys.executable, str(ROOT / "mods" / "patch_update.py"), "--model", "cdj850",
-                        str(ROOT / "C850MAIN.UPD"), str(out), "flac"], capture_output=True, text=True)
+                        str(EMU / "C850MAIN.UPD"), str(out), "flac"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "label 0.13" in r.stdout and "8 written words call into the payload" in r.stdout
     v = subprocess.run([sys.executable, str(ROOT / "mods" / "validate.py"), "--model", "cdj850", "--stock",
-                        str(ROOT / "C850MAIN.UPD"), str(out)], capture_output=True)
+                        str(EMU / "C850MAIN.UPD"), str(out)], capture_output=True)
     assert v.returncode == 0 and b"all checks passed" in v.stdout, v.stdout[-2000:]
 
 

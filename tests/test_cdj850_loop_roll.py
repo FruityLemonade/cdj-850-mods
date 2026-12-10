@@ -19,14 +19,15 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
 MODS = ["loop_roll", "loop_roll_keys", "loop_roll_tick", "loop_roll_flash", "loop_roll_jog",
         "loop_roll_utility_scroll", "loop_roll_utility_select", "loop_roll_usb_settings"]
@@ -40,7 +41,7 @@ SYMS = ("rolls", "isr_calls", "jumps", "misses", "aborts", "exits", "toggles", "
         "slip_start_tick", "slip_jump_tick", "slip_release_pos")
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 @needs_main
@@ -126,7 +127,7 @@ def test_payload_has_no_fpu_code_and_small_isr_frame():
 # ---- live ----
 
 def drive(stick, flash, syms):
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     script = "6000:usb:200,7600:rot+2,9000:enter:200,10600:rot+3,12000:enter:200"
     res = {}
@@ -228,7 +229,7 @@ def check_roll(r, frames_per_s=75.0):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_loop_roll(tmp_path):
     import test_cdj850_loop_resize as lr
     stick = lr.build_stick(tmp_path)
@@ -764,7 +765,7 @@ def test_slip_rev_hold_release_quantize_and_cancel(lr_mode, div, quantize):
 # ---- live slip mode (reverse, scratch, pause) ----
 
 def drive_slip(stick, flash, syms):
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     script = "6000:usb:200,7600:rot+2,9000:enter:200,10600:rot+3,12000:enter:200"
     res = {}
@@ -903,7 +904,7 @@ def check_slip_gesture(r, kind, frames_per_s=75.0):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_slip_mode(tmp_path):
     import test_cdj850_loop_resize as lr
     stick = lr.build_stick(tmp_path)

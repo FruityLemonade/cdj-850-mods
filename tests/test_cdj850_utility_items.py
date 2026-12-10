@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -27,7 +28,7 @@ import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 from test_cdj850_hot_cues import _logger, _stub  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 BASE = 0x0C000000
 SCROLL_POOL, SELECT_POOL = 0x0C0E797C, 0x0C0E7F10
 SETTINGS = 0x0C9DA23C
@@ -42,7 +43,7 @@ WAVE = ["waveform", "waveform_rotary", "waveform_utility_scroll", "waveform_util
         "waveform_center_marker", "waveform_tx_waveform", "waveform_usb_settings"]
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- static ----
@@ -245,12 +246,12 @@ def test_all_experimental_utility_items_and_gating():
 
 # ---- live ----
 
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_quantize_value_in_utility(tmp_path):
     """QEMU with quant_loops + waveform: hold MENU, turn past VERSION No. to QUANTIZE 1 BEAT; a press
     steps it to 1/2 BEAT."""
@@ -259,8 +260,8 @@ def test_live_quantize_value_in_utility(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None:
-        pytest.skip("tools/baken/baken and pyfatfs are needed")
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+        pytest.skip("tools/baken/baken and pyfatfs are needed (needs CDJ_EMULATOR)")
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
 
     stick = tmp_path / "quant.img"

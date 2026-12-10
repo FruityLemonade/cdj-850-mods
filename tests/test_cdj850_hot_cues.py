@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -35,9 +36,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 MODS = ["hot_cues", "hot_cues_tick", "hot_cues_select", "hot_cues_select2", "hot_cues_leds", "hot_cues_anlz"]
 # the HOT CUE ON/OFF flash: a hook on the shared display_stage_bpm span (tests/test_cdj850_quant_loops.py
@@ -69,7 +70,7 @@ BEAT_SELECT, RELOOP, PLAY = 0x0040, 0x0400, 0x2000
 B1, B2, B4, B8 = 0x10, 0x20, 0x40, 0x80
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 def _pool_readers(stock, pool):
@@ -875,9 +876,9 @@ GRID_CTX = 0x0C9D24FC
 def build_stick(path):
     import importlib.util
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the hot-cue stick")
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the hot-cue stick (needs CDJ_EMULATOR)")
     image = path / "hotcues.img"
-    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(ROOT / "scripts" / "media"), str(path / "stick"),
+    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(EMU / "scripts" / "media"), str(path / "stick"),
                     str(image), str(BAKEN)], check=True, capture_output=True, text=True, timeout=300)
     return image
 
@@ -919,7 +920,7 @@ def stick_hot_cues(image):
 
 
 def drive(stick, flash, syms, work):
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     S = lambda n: payloadbuild.lookup(syms, "hot_cues_" + n)
     res = {}
@@ -1095,7 +1096,7 @@ def _moved_from(fr, start, late=10):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_hot_cues_with_every_branch_mod(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
@@ -1193,17 +1194,17 @@ if rc:
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_out_of_ring_hot_cues_play_from_the_precache(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     import importlib.util
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the hot-cue stick")
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the hot-cue stick (needs CDJ_EMULATOR)")
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     stick = tmp_path / "precache.img"
-    subprocess.run([sys.executable, "-c", _LONG_STICK_BUILDER, str(ROOT / "scripts" / "media"),
+    subprocess.run([sys.executable, "-c", _LONG_STICK_BUILDER, str(EMU / "scripts" / "media"),
                     str(tmp_path / "stick"), str(stick), str(BAKEN)], check=True, capture_output=True, text=True,
                    timeout=300)
     flash = tmp_path / "flash.bin"
@@ -1295,11 +1296,11 @@ def test_live_out_of_ring_hot_cues_play_from_the_precache(tmp_path):
 # The same stick content on exFAT (mods/exfat): the deck's hot-cue saves (in-place rewrite from the
 # PCOB tag on, chsize, the header and USBMNG.DAT updates) go through the exfat payload.
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_hot_cues_on_an_exfat_stick(tmp_path, monkeypatch):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
-    sys.path[:0] = [str(ROOT / "scripts" / "media"), str(ROOT / "scripts" / "debug")]
+    sys.path[:0] = [str(EMU / "scripts" / "media"), str(EMU / "scripts" / "debug")]
     import cdj850_trace as tr
     import exfat_image
     import test_cdj850_exfat as ex

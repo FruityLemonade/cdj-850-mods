@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -30,9 +31,9 @@ import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
 
-MAIN = ROOT / "extract" / "cdj850" / "main_unpacked.bin"
-FLASH = ROOT / "extract" / "cdj850" / "flash_cdj850.bin"
-BAKEN = ROOT / "tools" / "baken" / "baken"
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 MODS = ["loop_resize", "loop_resize_tick", "loop_resize_memory", "loop_resize_req"]
 POOL, STOCK, READERS = 0x0C0D9994, 0x0C0D3B1A, [0x0C0D98AC, 0x0C0D98EA]
@@ -59,7 +60,7 @@ FRAC = 0x0CE6D154
 MAX_Q = 512
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
-needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present")
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
 
 
 # ---- Python reference of payload/loop_resize.c ----
@@ -642,9 +643,9 @@ STOCK_SEQ = ("beat_2", "beat_1", "beat_2", "beat_4", "beat_8")
 def build_stick(path):
     import importlib.util
     if not BAKEN.is_file() or importlib.util.find_spec("pyfatfs") is None or importlib.util.find_spec("numpy") is None:
-        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick")
+        pytest.skip("tools/baken/baken, pyfatfs and numpy are needed for the grid stick (needs CDJ_EMULATOR)")
     image = path / "lresize.img"
-    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(ROOT / "scripts" / "media"),
+    subprocess.run([sys.executable, "-c", _STICK_BUILDER, str(EMU / "scripts" / "media"),
                     str(path / "stick"), str(image), str(BAKEN)],
                    check=True, capture_output=True, text=True, timeout=300)
     return image
@@ -665,7 +666,7 @@ def drive(stick, flash=None, syms=None, stock=False, tracks=TITLES, log=None):
     stock=True presses the BEAT button of the same length instead of CALL in the press sequence
     and runs only that and CALL outside a loop."""
     import re
-    sys.path.insert(0, str(ROOT / "scripts" / "debug"))
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
     import cdj850_trace as tr
     res = {}
 
@@ -1028,7 +1029,7 @@ def _live(tmp_path, names, folders, tracks):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_loop_resize_all_tracks(tmp_path):
     """loop_resize alone: stock auto loops (in = the playhead, off the grid) on every track."""
     res = _live(tmp_path, MODS, ["loop_resize"], TITLES)
@@ -1045,7 +1046,7 @@ def test_live_loop_resize_all_tracks(tmp_path):
 
 
 @needs_toolchain
-@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present")
+@pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_with_every_branch_mod(tmp_path):
     """With quant_loops (block loops on the grid) and every other mod: the block loops' frames."""
     res = _live(tmp_path, ALL_MODS + MODS, ["bpm_decimals", "loop_resize", "payload_demo", "quant_loops"],

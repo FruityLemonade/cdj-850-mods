@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "mods"), str(ROOT / "scripts" / "firmware")]
+from emu import EMU  # noqa: E402
+sys.path[:0] = [str(ROOT / "mods"), str(ROOT / "vendor" / "scripts" / "firmware")]
 
 import c850loader  # noqa: E402
 import modelfw  # noqa: E402
@@ -19,7 +20,7 @@ from launcher import mods  # noqa: E402
 from players.cdj350 import GATED_BOOT_POOLS, LOADER_STARTUP, MAIN_PROFILE  # noqa: E402
 
 MODEL = "cdj350"
-MAIN = ROOT / "extract" / MODEL / "main_unpacked.bin"
+MAIN = EMU / "extract" / MODEL / "main_unpacked.bin"
 PORT = modelfw.mod_patch("flac", MODEL)
 
 
