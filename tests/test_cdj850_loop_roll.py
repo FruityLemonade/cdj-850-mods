@@ -115,7 +115,8 @@ def fpu_mnemonics(src):
 def test_payload_has_no_fpu_code_and_small_isr_frame():
     p = payloadbuild.build(["loop_roll"], "cdj850")
     for src in (ROOT / "mods" / "loop_roll" / "cdj850" / "payload" / "loop_roll.c",
-                ROOT / "mods" / "payload" / "common" / "c850_loop_out.c"):
+                ROOT / "mods" / "payload" / "common" / "c850_loop_out.c",
+                ROOT / "mods" / "payload" / "common" / "c850_ring.c"):
         assert not fpu_mnemonics(src), src.name
     # runs on the interrupt stack inside irq7_dspdreq_isr (dispatcher -> hook -> jump)
     assert p.stack["loop_roll:loop_roll_out_hook"] <= 64

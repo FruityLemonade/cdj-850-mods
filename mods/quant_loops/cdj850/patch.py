@@ -73,7 +73,7 @@ boot-critical closure (mods/bootcrit.py; tests/test_cdj850_quant_loops.py).
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui', 'c850_loop_out')
+PAYLOAD_COMMON = ('c850_ui', 'c850_loop_out', 'c850_ring')
 
 # Tail of display_stage_bpm, as in mods/bpm999/cdj850/patch.py.
 BPM_SITE = dict(

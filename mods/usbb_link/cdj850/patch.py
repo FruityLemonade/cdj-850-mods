@@ -6,7 +6,7 @@ drives. The selected export mounts as C for the stock USB browser.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui',)
+PAYLOAD_COMMON = ('c850_ui', 'c850_ring')
 
 BPM_SITE = dict(
     sig=[0xD62E, 0x6260, 0x2228, 0x8902, 0xD62A, 0x6061, 0x8154],
