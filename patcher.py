@@ -13,9 +13,10 @@ from patch_update import conf_rows
 
 MODEL = "cdj850"
 
-# Every mod here except HIRES has been tested on a CDJ-850. Standard holds the
-# ones with no known issues; Experimental adds the ones that work but still have
-# minor issues, and HIRES, which has been tested in the emulator only.
+# Two mod builds, both with the USB link. Standard holds the mods tested on a
+# CDJ-850 with no known issues; Experimental adds the ones that work but still
+# have minor issues and the ones not yet tested on a deck. The USB link has
+# been tested in the emulator only.
 ALWAYS_ON = (
     "version_display",
     "bpm999",
@@ -27,19 +28,24 @@ ALWAYS_ON = (
 SWITCHABLE = (
     "quant_loops",
     "bpm_decimals",
-    "bpm_lock",
-    "phase_meter",
     "info_order",
     "browse",
+)
+# USBdjLink (mods/usbb_link). Emulator-tested only; its settings are in UTILITY.
+LINK = (
+    "usbb_link",
 )
 KNOWN_ISSUES = (
     "hot_cues",
     "waveform",
     "loop_roll",
 )
-# Always on in Experimental; no UTILITY item.
-HIRES = (
+# Experimental only, always on, no UTILITY item. Not tested on a deck.
+UNTESTED = (
     "hires",
+    "wav_swap_half",
+    "wav_one_pass",
+    "beat_jump",
 )
 
 ALWAYS_ON_LABELS = [
@@ -53,43 +59,48 @@ ALWAYS_ON_LABELS = [
 SWITCHABLE_LABELS = [
     "Quantized loops (UTILITY: QUANTIZE, QUANTIZE SIZE + BEAT SELECT + LOOP IN)",
     "BPM decimals in INFO (UTILITY: BPM DECIMALS)",
-    "BPM lock, ±100% (UTILITY: BPM LOCK)",
-    "Phase meter on INFO page 2 (UTILITY: PHASE METER)",
     "INFO screen order (UTILITY: INFO ORDER)",
     "Browse played markers & BPM/key sort (UTILITY: BROWSE MODS)",
 ]
-HIRES_LABELS = [
-    "96/88.2 kHz WAV/AIFF playback (experimental, emulator-tested only)",
+LINK_LABELS = [
+    "USBdjLink: rear USB-B exports, Tempo Sync (BEAT SELECT + TEMPO) and Beat Sync (BEAT SELECT + INFO), emulator-tested only",
 ]
 KNOWN_ISSUES_LABELS = [
     "Hot cues on BEAT 1/2/4 (UTILITY: HOT CUES + BEAT SELECT + RELOOP)",
     "Zoomed scrolling waveform (UTILITY: WAVEFORM, WAVE PLAYHEAD)",
     "Slip mode: loop roll, reverse, scratch & pause (UTILITY: SLIP MODE + BEAT SELECT + LOOP OUT)",
 ]
+UNTESTED_LABELS = [
+    "96/88.2 kHz WAV/AIFF playback (experimental, emulator-tested only)",
+    "Faster USB WAV decode (byte-swaps only the decoded PCM)",
+    "USB WAV decode in one pass (experimental)",
+    "Beat Jump (prototype): BEAT SELECT + SEARCH ◀◀ / ▶▶ by the beat-loop size",
+]
 
 BUILDS = {
     "stable": {
         "title": "Standard build",
-        "badge": "Hardware tested",
+        "badge": "Link emulator-tested",
         "description": (
-            "Every mod that has been tested on a CDJ-850 with no known issues. "
-            "Optional mods are switched on the deck."
+            "Every mod that has been tested on a CDJ-850 with no known issues, plus USBdjLink, "
+            "which mounts a computer's rekordbox export as the deck's USB source over the rear USB-B port "
+            "and has only been tested in the emulator. Optional mods are switched on the deck."
         ),
-        "alwaysOn": ALWAYS_ON_LABELS,
+        "alwaysOn": ALWAYS_ON_LABELS + LINK_LABELS,
         "toggleable": SWITCHABLE_LABELS,
-        "mods": ALWAYS_ON + SWITCHABLE,
+        "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "experimental": {
         "title": "Experimental build",
-        "badge": "Minor issues",
+        "badge": "Untested features",
         "description": (
             "Standard plus Hot cues, the zoomed scrolling waveform and Slip mode (loop roll, reverse, scratch, pause), "
-            "which are hardware tested but still have minor known issues, and 96/88.2 kHz WAV/AIFF playback, "
-            "which has only been tested in the emulator."
+            "which are hardware tested but still have minor known issues, and features that have not been tested on a deck: "
+            "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump."
         ),
-        "alwaysOn": ALWAYS_ON_LABELS + HIRES_LABELS,
+        "alwaysOn": ALWAYS_ON_LABELS + UNTESTED_LABELS + LINK_LABELS,
         "toggleable": SWITCHABLE_LABELS + KNOWN_ISSUES_LABELS,
-        "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + HIRES,
+        "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
     },
     "stock": {
         "title": "Restore stock",
@@ -105,7 +116,7 @@ BUILDS = {
 }
 
 rows = conf_rows()
-MODS = {name: rows[name] for name in ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + HIRES}
+MODS = {name: rows[name] for name in ALWAYS_ON + SWITCHABLE + LINK + KNOWN_ISSUES + UNTESTED}
 
 
 def prebuilt_payload(folders, model):

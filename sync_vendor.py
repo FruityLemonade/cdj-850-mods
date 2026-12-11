@@ -23,7 +23,7 @@ SKIP_NAMES = {"Makefile", "__pycache__", ".DS_Store"}
 SKIP_SUFFIXES = {".md", ".pyc"}
 # Mod folders that are support code or developer tools, never offered on the site.
 NOT_OFFERED = {"loader", "payload", "players", "bpm_probe", "dsp_probe", "payload_demo",
-               "usbb_link", "usbb_ramdisk", "usbb_sector"}
+               "usbb_ramdisk", "usbb_sector"}
 
 
 def wanted(path):
