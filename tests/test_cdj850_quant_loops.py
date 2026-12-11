@@ -38,7 +38,7 @@ BAKEN = EMU / "tools" / "baken" / "baken"
 BASE = 0x0C000000
 MODS = ["quant_loops", "quant_loops_auto_send", "quant_loops_auto_send2", "quant_loops_auto_keep",
         "quant_loops_loop_in", "quant_loops_loop_out", "quant_loops_loop_out2", "quant_loops_tick",
-        "quant_loops_blocks", "quant_loops_resize", "quant_loops_resize_req"]
+        "quant_loops_blocks", "quant_loops_resize", "quant_loops_resize_req", "quant_loops_cue_in"]
 AUDIO_SEND_CMD = 0x0C0D7464
 # (pool word, stock value, instructions that read it, payload symbol)
 POOLS = [
@@ -53,6 +53,7 @@ POOLS = [
                                   0x0C0E6186, 0x0C0E61A6, 0x0C0E61EC, 0x0C0E620A, 0x0C0E623A],
      "quant_loops_auto_send"),
     (0x0C0DFA80, 0x0C0059D2, [0x0C0DF95E], "quant_loops_loop_in"),
+    (0x0C0E0D48, 0x0C0059D2, [0x0C0E0C1E], "quant_loops_cue_in"),
     (0x0C0E0090, AUDIO_SEND_CMD, [0x0C0DFE32, 0x0C0DFE5E, 0x0C0DFEB8, 0x0C0DFEC2, 0x0C0E0022,
                                   0x0C0E002C, 0x0C0E0076, 0x0C0E0080], "quant_loops_loop_out"),
     (0x0C0E02C0, AUDIO_SEND_CMD, [0x0C0E0138, 0x0C0E0142, 0x0C0E018E, 0x0C0E0198], "quant_loops_loop_out"),
@@ -327,12 +328,12 @@ def test_static_pool_words_outside_the_boot_critical_closure():
         assert not closure.hit(o, o + 4), hex(pool)
         for a in loaders:
             assert not closure.hit(a - BASE, a - BASE + 2), hex(a)
-    # nothing else changes in the code that reaches the eight words (auto_beat_loop_set, its
+    # nothing else changes in the code that reaches the words (auto_beat_loop_set, its
     # resize helper and the play-state key handler that holds LOOP IN / LOOP OUT)
     for lo, hi in ((0x0C0E5590, 0x0C0E630C), (0x0C0DEB50, 0x0C0E0F34)):
         diff = [a for a in range(lo, hi) if stock[a - BASE] != out[a - BASE]]
         assert all(any(pool <= a < pool + 4 for pool, *_ in POOLS) for a in diff), [hex(a) for a in diff]
-    assert len([a for a in range(0x0C0D0000, 0x0C0F0000) if stock[a - BASE] != out[a - BASE]]) <= 40   # ten words
+    assert len([a for a in range(0x0C0D0000, 0x0C0F0000) if stock[a - BASE] != out[a - BASE]]) <= 44   # eleven words
 
 
 @needs_main

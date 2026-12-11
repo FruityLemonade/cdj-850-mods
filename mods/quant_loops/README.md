@@ -24,6 +24,7 @@ off and the `BEAT SELECT` combo cannot turn it on.
 | BEAT 1/2/4/8 (auto beat loop) | in = the playhead, out = in + beats x 4500 / whole BPM (frames; 4 beats at 128 BPM = 140) | in = the grid beat nearest the playhead, behind or ahead of it (ahead: the deck plays on to it, then loops; phase kept either way), out = the grid time of beat in + N, so variable-tempo grids are exact |
 | BEAT SELECT (fraction 1/16..1/2) + BEAT n | out = in + n x 4500 / (BPM x 16) | L = n/16 of the current beat's interval (grid times); in = the multiple of L after that beat (up to the next beat) nearest the playhead, out = in + L. 1/2 pressed 2/5 into a beat: in = beat + 1/2, out = the next beat; 4/5 into it: in = the next beat |
 | LOOP IN | in = the playhead | in = the nearest grid beat |
+| CUE while paused (or with a VINYL hand on the jog) | cue = the paused position | cue = the point LOOP IN would take (the UTILITY quantize value) |
 | LOOP OUT | out = the playhead | out = the nearest grid beat after the loop in (the next one if the nearest is not after in) |
 | RELOOP/EXIT, CALL, MEMORY, beat resize in a loop | | stock (they use the points set above) |
 
@@ -113,6 +114,7 @@ it and the generated service gate returns to stock. See `docs/cdj850-modding.md`
 | `quant_loops_resize_req` | `0x0C0E62BC` (`FUN_0C00A4CC`) | `0x0C0E602E`, `0x0C0E61B4` | `quant_loops_resize_req`: the out request a resize writes (the send follows only when it returns 1) gets the block loop's frame |
 | `quant_loops_auto_keep` | `0x0C0E5FD0` (`FUN_0C0059D2`) | `0x0C0E5DAA` | keep the snapped in sector (stock refreshes it right after the send) |
 | `quant_loops_loop_in` | `0x0C0DFA80` (`FUN_0C0059D2`) | `0x0C0DF95E` | `quant_loops_loop_in`: in sector to the nearest beat |
+| `quant_loops_cue_in` | `0x0C0E0D48` (`FUN_0C0059D2`) | `0x0C0E0C1E` | `quant_loops_cue_in`: the CUE-in-pause path takes the cue from the same in sector word, so the same snap moves it |
 | `quant_loops_loop_out` | `0x0C0E0090` (`audio_send_cmd`) | LOOP OUT code only | `quant_loops_loop_out`: out sector of cmd 1/mode 3 |
 | `quant_loops_loop_out2` | `0x0C0E02C0` (`audio_send_cmd`) | LOOP OUT code only | same, other branch |
 | `quant_loops_keys` | `0x0C0ED038` (`FUN_0C0DD492`) | `0x0C0ECEFC` | `c850_ui_keys`, the shared key filter chain (also `hot_cues`'): BEAT SELECT + LOOP IN |

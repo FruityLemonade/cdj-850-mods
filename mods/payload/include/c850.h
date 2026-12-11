@@ -86,7 +86,8 @@ typedef void c850_hook_fn(u32 *regs, u32 *sp);
 
 static inline s32 c850_effective_pitch(void)
 {
-    return C850_BPMLOCK_ACTIVE == 1 ? (s32)C850_BPMLOCK_PITCH : (s32)C850_PITCH;
+    /* Command 9 feeds the pitch latch; use the same provider as the player. */
+    return C850_FN(C850_U32(0x0C0E4CF4u), s32, (u32, u32, u32))(9, 0, 0);
 }
 
 /* ---- INFO screen & DB records ---- */

@@ -537,7 +537,19 @@ def check_writes(target, stock_img, out_img, profile, spans, rep, table=None, ds
                  *, startup=c850loader.CDJ850_STARTUP, gated_boot_pools=()):
     """Checks that hold for every image: what changed is what was declared,
     free space was erased, a site is small. Returns the span list."""
-    changed = changed_ranges(stock_img, out_img)
+    pool_spans = []
+    diff_img = out_img
+    if spans is None and target == 'main' and gated_boot_pools:
+        # Account for each known pool word separately before merging changed
+        # byte ranges. Adjacent words still need independent gate checks.
+        diff_img = bytearray(out_img)
+        for addr in sorted(gated_boot_pools):
+            off = addr - profile.flash_base
+            original = stock_img[off:off + 4]
+            if original != out_img[off:off + 4]:
+                pool_spans.append(('?', 'site', off, off + 4))
+                diff_img[off:off + 4] = original
+    changed = changed_ranges(stock_img, diff_img)
     image = sigpatch.Image(profile, stock_img)
     cave = None
     if profile.cave:
@@ -552,13 +564,6 @@ def check_writes(target, stock_img, out_img, profile, spans, rep, table=None, ds
             changed = [r for r in changed if not any(lo <= r[0] and r[1] <= hi for lo, hi in spans_of_loader)]
     else:
         found = []
-    pool_spans = []
-    if spans is None and target == 'main':
-        for addr in sorted(gated_boot_pools):
-            off = addr - profile.flash_base
-            if stock_img[off:off + 4] != out_img[off:off + 4]:
-                pool_spans.append(('?', 'site', off, off + 4))
-        changed = [r for r in changed if not any(lo <= r[0] and r[1] <= hi for _, _, lo, hi in pool_spans)]
     flat = flat_spans(spans, changed, stock_img, table, cave, dsp) + pool_spans + [
         ('loader', kind, off, off + size) for off, size, kind in found]
     if spans is not None:
