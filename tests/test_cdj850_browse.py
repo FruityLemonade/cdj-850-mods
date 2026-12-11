@@ -86,13 +86,13 @@ def test_played_threshold_pause_track_identity_and_remount():
     sample(10000)
     sample(12000, state=5)
     sample(25000)
-    sample(35000)
+    sample(74999)
     assert rendered_title() == "SAME"
     assert mem.read(MATRIX + 4, 5) == b"\x04SAME"
-    sample(35001)
+    sample(75000)
     assert rendered_title() == "*SAME"
     assert mem.read(MATRIX + 4, 6) == b"\x05*SAME"
-    sample(36000)
+    sample(76000)
     assert mem.read(MATRIX + 4, 6) == b"\x05*SAME"
     assert mem.read(ROW + 0x14, 10).decode("utf-16-be") == "SAME\0"
     mem.put32(ROW, 2)
@@ -128,7 +128,7 @@ VALUE = 0x0DDE0F00
 CONTENT = {1: (17400, 5), 2: (10000, 9), 3: (12800, 1)}
 
 
-def sort_rig(row_ids, row_type=0x04):
+def sort_rig(row_ids, row_type=0x04, extra_stubs=None):
     payload = payloadbuild.build(["browse"], "cdj850")
     sym = lambda name: payloadbuild.lookup(payload.symbols, name)
     mem = Memory()
@@ -168,6 +168,7 @@ def sort_rig(row_ids, row_type=0x04):
         0x0C088BC4: malloc,
         0x0C088C5C: lambda cpu: None,
     }
+    stubs.update(extra_stubs or {})
 
     def call(name, *args):
         cpu = StubCpu(mem, stubs)
@@ -226,3 +227,49 @@ def test_lists_of_other_items_and_other_media_keep_their_order():
     call("browse_track_cache", 0x0CE4A3B4, 0x00010201, 0x1004, 0x0DDF0800)
     call("browse_sort_results", RESULTS)
     assert index_of(mem, 3) == [0, 1, 2] and not state["calls"]
+
+
+def test_short_menu_press_refreshes_the_open_usb_playlist():
+    calls = []
+
+    def queue_scroll(cpu):
+        calls.append(("queue", cpu.r[4], cpu.r[5]))
+        return 0
+
+    def refresh(cpu):
+        request = cpu.mem.read(cpu.r[5], 40)
+        calls.append(("refresh", cpu.r[4], request))
+        return 1
+
+    mem, sym, call, _ = sort_rig([1, 2, 3], extra_stubs={
+        0x0C039C4C: queue_scroll,
+        0x0C036070: refresh,
+        0x0C03C938: lambda cpu: calls.append(("stock", cpu.r[4], cpu.r[5])) or 0,
+    })
+    mem.add(0x0CE49F54, bytes(4))
+    mem.add(0x0CE6C900, bytes(0xA00))
+    mem.add(0x0C1E108C, b"\0")
+    mem.add(0x0C9D0AF8, b"\0\0\0\4")          # numbered playlist tracks
+    mem.add(MATRIX, b"\x25\x04" + bytes(3 * 0x105 - 2))
+    mem.write(0x0CE6D252, b"\x02")            # USB source
+    mem.write(0x0CE6D0FD, b"\x01")            # BROWSE
+    def menu(hold):
+        start = mem.u32(0x0CE49F54)
+        mem.write(0x0CE6CA0C, b"\x10\0")
+        call("browse_sort_menu")
+        mem.put32(0x0CE49F54, start + hold)
+        mem.write(0x0CE6CA0C, b"\0\0")
+        call("browse_sort_menu")
+
+    menu(1200)
+    assert not calls and mem.read(sym("selected_sort"), 1) == b"\0"
+    mem.write(MATRIX + 1, b"\x08")             # the playlist name, stock MENU
+    menu(300)
+    assert not calls and mem.read(sym("selected_sort"), 1) == b"\0"
+    mem.write(MATRIX + 1, b"\x04")             # a track inside the playlist
+    menu(300)
+    assert calls == [("queue", 12, 0)] and mem.read(sym("selected_sort"), 1) == b"\x01"
+    assert call("browse_sort_refresh", 0, 1) == 0  # ordinary encoder step
+    assert call("browse_sort_refresh", 12, 0) == 0
+    assert calls == [("queue", 12, 0), ("stock", 0, 1),
+                     ("refresh", 0x709, b"\0\1\0\3\0\4" + bytes(34))]

@@ -96,15 +96,17 @@ def test_static_hooks_outside_boot_critical_closure():
     assert not closure.hit(BPM_HOOK_SITE - BASE, BPM_HOOK_SITE - BASE + 14)
     assert not closure.hit(ROTARY_HOOK_SITE - BASE, ROTARY_HOOK_SITE - BASE + 12)
 
-    rep = validate.Report()
-    validate.check_main_image(stock, out, MAIN_PROFILE, spans, rep, gated_boot_pools=GATED_BOOT_POOLS)
-    assert rep.exit_code == 0, rep.text()
+    for declared_spans in (spans, None):
+        rep = validate.Report()
+        validate.check_main_image(stock, out, MAIN_PROFILE, declared_spans, rep,
+                                  gated_boot_pools=GATED_BOOT_POOLS)
+        assert rep.exit_code == 0, rep.text()
 
     p = payloadbuild.build(combo, "cdj850")
     for pool, name in ((0x0C0E797C, "c850_ui_utility_scroll"),
                        (0x0C0E7F10, "c850_ui_utility_select"),
                        (0x0C064DD8, "waveform_tx_waveform"),
-                       (0x0C064DDC, "waveform_center_marker"),
+                       (0x0C064DDC, "c850_ui_tx_saved_cues"),
                        (0x0C063128, "waveform_cue_column")):
         assert struct.unpack_from(">I", out, pool - BASE)[0] == _sym(p, "__gate_" + name)
     wf_hook = payloadbuild.lookup(p.symbols, "waveform_hook")
@@ -348,7 +350,7 @@ def test_interpreter_playhead_setting_and_red_marker():
     base_packet = bytearray(16)
     base_packet[:3] = bytes([0x60, 1, 0x80])  # a genuine saved cue at column 0
     mem.write(TX_BASE + 16, base_packet)
-    _call(p, mem, "waveform_center_marker")
+    _call(p, mem, "c850_ui_tx_saved_cues")
     # Zoomed view clears stock memory cues and shows only the playhead marker.
     assert _red_cols(mem.read(TX_BASE + 16, 16)) == [33]
 
