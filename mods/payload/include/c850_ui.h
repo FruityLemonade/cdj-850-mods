@@ -26,8 +26,9 @@
  * switches across restarts: +0x22 (0x0C9DA25E), the last byte of the HISTORY
  * name field; the record has no free flag bit (section 4b.6). Valid values
  * are 0x50..0x5F (a name change or factory reset clears the byte: every flag
- * then reads 0). 0x5A, what hot_cues wrote before this module, still means
- * hot-cue mode on, quantize on.
+ * then reads 0). Only UTILITY choices are saved here; the BEAT SELECT combos
+ * arm in RAM. Bit 0x08 (hot-cue mode, as in the 0x5A hot_cues once wrote) is
+ * retired and ignored.
  *
  * UTILITY items. Mods add settings after VERSION No. (stock item 6) in the
  * UTILITY list (menu level 2, 0x0C1E108C; item 0x0C1E108D). A mod registers

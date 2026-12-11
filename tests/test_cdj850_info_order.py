@@ -29,6 +29,7 @@ import bootcrit  # noqa: E402
 import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 from sh2a import Memory, Sh2a  # noqa: E402
+from test_cdj850_bpm_decimals import _pitch_cmd, _pitch_from  # noqa: E402
 
 MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
@@ -277,6 +278,7 @@ def _screen_mem(p, items, mode=10, key="Am", bpm100=12823, bpm_ok=1, pitch=0,
     mem.add(MODE, struct.pack(">I", mode))
     mem.add(TRACK, struct.pack(">h", 7))
     mem.add(PITCH, struct.pack(">h", pitch))
+    _pitch_cmd(mem, PITCH)
     mem.add(0x0CE649A0, bytes(0x20))
     mem.add(MASTER_TEMPO, bytes([mt]))
     mem.add(USB_MODE, bytes([usb]))
@@ -324,10 +326,10 @@ def test_pass_reorders_and_writes_the_title_row():
     mem = _screen_mem(p, STOCK, bpm_ok=0, key="F#m")
     _call(p, mem, "info_order_pass")
     assert _row(mem, 1) == (0x0D, "11A")
-    # BPM Lock active (+60.00%) overrides fader pitch (0.00%) for both BPM and Camelot key shift
+    # command 9 reports +60.00% (BPM Lock, tempo sync) with the fader at 0.00%: BPM and key shift follow it
     mem = _screen_mem(p, STOCK, bpm100=8000, key="Am", pitch=0, mt=0)
-    mem.write(0x0CE649AC, b"\x01")
     mem.write(0x0CE649BC, struct.pack(">h", 6000))
+    _pitch_from(mem, 0x0CE649BC)
     _call(p, mem, "info_order_pass")
     assert _row(mem, 1) == (0x0D, "128.00 4A") and _src(mem, 1) == "128.00 4A"
     mem.write(MASTER_TEMPO, b"\x01")

@@ -18,9 +18,9 @@
  *             out record 0x0C7F64B0 from 0x0C0F025A); stock passes the
  *             current play sector 0x0C7F645C.
  *
- * Quantize switch: BEAT SELECT + LOOP IN toggles it (the mod flags byte of
- * c850_ui.h, saved to flash, default on) and flashes QUANTIZE ON / QUANTIZE
- * OFF on the display. Off: every path below is stock (loop_resize also
+ * Quantize switch: BEAT SELECT + LOOP IN arms or disarms it in RAM (not
+ * saved, on at boot; UTILITY QUANTIZE OFF, the saved flags bit, wins) and
+ * flashes QUANTIZE ON / QUANTIZE OFF on the display. Off: every path below is stock (loop_resize also
  * leaves the grid then).
  *
  * Entry points (all redirected pool words, see ../patch.py):
@@ -93,7 +93,7 @@
 volatile u32 quant_loops_on = 1;
 
 volatile u32 quant_loops_toggles;    /* evidence: BEAT SELECT + LOOP IN presses that switched */
-volatile u32 quant_loops_toggle_failed;  /* presses that could not save (31-character name) */
+volatile u32 quant_loops_toggle_failed;  /* always 0 since the combo is RAM-only */
 static volatile u8 qb_armed;         /* the block loop (quant_loops_out_hook) owns the wraps */
 
 static int ql_on(void)

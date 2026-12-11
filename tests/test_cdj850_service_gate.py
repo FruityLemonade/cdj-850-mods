@@ -67,19 +67,38 @@ def test_every_registry_patch_is_gateable():
     assert set(PS.images) == {"loader"}
 
 
+def _shipped():
+    """The cdj850 patch names of the patcher's Experimental build (a superset of Standard)."""
+    sys.path.insert(0, str(ROOT))
+    import patcher
+    folders = modelfw.routine_folders("cdj850")
+    keep = set(patcher.BUILDS["experimental"]["mods"]) | {patch_main.LOADER}
+    every = set(PS.mods) | set(PS.tables) | set(PS.redirects) | set(PS.entries)
+    return {n for n in every if folders.get(n, n) in keep}
+
+
+SHIPPED = _shipped()
+MODS = {n: m for n, m in PS.mods.items() if n in SHIPPED}
+REDIRECTS = {n: r for n, r in PS.redirects.items() if n in SHIPPED}
+ENTRIES = {n: e for n, e in PS.entries.items() if n in SHIPPED}
+
+
 @pytest.fixture(scope="module")
 def all_mods():
-    """MAIN with every cdj850 patch the registry has (all mod folders), and the payload."""
+    """MAIN with every cdj850 patch of the patcher's Experimental build (a superset of the
+    Standard build), and the payload. Every mod folder at once no longer fits below the
+    hot-cue cache (the developer and unshipped mods push it over), so the gate checks cover
+    what ships."""
     stock = MAIN.read_bytes()
-    names = sorted(set(PS.mods) | set(PS.tables) | set(PS.redirects) | set(PS.entries))
+    names = sorted(SHIPPED)
     report, spans = {}, {}
     out = patch_main.patch(stock, names, "cdj850", report, spans)
     # a redirect of a word another applied redirect already points at the same symbol (the
     # shared state-4 tick c850_loop_tick, c850.h) finds it 'present': it shares that span
     for n, r in report.items():
-        if r[0] == "present" and n in PS.redirects:
-            sym, old = sigpatch.payload_symbol(PS.redirects[n]), PS.redirects[n].old
-            twins = [m for m, x in PS.redirects.items() if m != n and report.get(m, ("",))[0] == "applied"
+        if r[0] == "present" and n in REDIRECTS:
+            sym, old = sigpatch.payload_symbol(REDIRECTS[n]), REDIRECTS[n].old
+            twins = [m for m, x in REDIRECTS.items() if m != n and report.get(m, ("",))[0] == "applied"
                      and sigpatch.payload_symbol(x) == sym and x.old == old]
             assert twins and spans[twins[0]][0][0] == spans.get(n, spans[twins[0]])[0][0], (n, twins)
             spans[n] = spans[twins[0]]
@@ -117,13 +136,13 @@ def _run_until(cpu, pc, stops, limit=2000):
 @needs_main
 def test_every_redirect_points_at_its_gate_and_the_gate_picks_stock_in_service_mode(all_mods):
     stock, out, p, spans = all_mods
-    for name, r in sorted(PS.redirects.items()):
+    for name, r in sorted(REDIRECTS.items()):
         sym = sigpatch.payload_symbol(r)
         gate = payloadbuild.lookup(p.symbols, payloadbuild.gate_name(sym))
         real = payloadbuild.lookup(p.symbols, sym)
         # a word another redirect already pointed at the same routine (c850_ui_keys: hot_cues and
         # quant_loops_keys) is 'applied' shared and writes no span of its own
-        owner = name if name in spans else next(n for n, o in PS.redirects.items()
+        owner = name if name in spans else next(n for n, o in REDIRECTS.items()
                                                 if n in spans and o.anchor == r.anchor and o.old == r.old
                                                 and sigpatch.payload_symbol(o) == sym)
         (off, size, kind), = spans[owner]
@@ -143,7 +162,7 @@ def test_every_redirect_points_at_its_gate_and_the_gate_picks_stock_in_service_m
 @needs_main
 def test_every_entry_redirect_jumps_to_its_gate_and_the_gate_picks_the_moved_entry_in_service_mode(all_mods):
     stock, out, p, spans = all_mods
-    for name, e in sorted(PS.entries.items()):
+    for name, e in sorted(ENTRIES.items()):
         sym = sigpatch.payload_symbol(e)
         gate = payloadbuild.lookup(p.symbols, payloadbuild.gate_name(sym))
         real = payloadbuild.lookup(p.symbols, sym)
@@ -177,6 +196,8 @@ def test_every_entry_redirect_jumps_to_its_gate_and_the_gate_picks_the_moved_ent
 @needs_main
 def test_every_hook_trampoline_skips_its_hooks_in_service_mode(all_mods):
     stock, out, p, spans = all_mods
+    # the cave layout is the whole registry's (patch_main lays out every routine); only the
+    # hooks of the shipped mods have payload symbols to look up
     sites = sigpatch.hook_sites(PS.mods)
     assert sites
     for key, hooks in sites.items():
@@ -192,8 +213,8 @@ def test_every_hook_trampoline_skips_its_hooks_in_service_mode(all_mods):
         pool = struct.unpack(">%dI" % (size // 4), code[size - 4 * (size // 4):])
         # the hooks: cave routines or payload symbols, all in the trampoline's pool
         targets = []
-        for n in hooks:
-            sym = sigpatch.payload_symbol(PS.mods[n])
+        for n in (h for h in hooks if h in MODS):
+            sym = sigpatch.payload_symbol(MODS[n])
             targets.append(payloadbuild.lookup(p.symbols, sym) if sym else
                            sigpatch.cave_base(sigpatch.Image(PS.profile, stock)) +
                            sigpatch.layout(lambda m: patch_main.blob_path(m, "cdj850"), PS.mods,
@@ -241,7 +262,7 @@ def test_every_word_into_mod_code_is_a_gate_or_a_gated_trampoline(all_mods):
                     checked += 1
                     in_tramp = any(lo <= BASE + o < hi for lo, hi in tramp_ranges)
                     assert w in gates or in_tramp, (name, hex(BASE + o), hex(w))
-    assert checked >= len(PS.redirects) + len(PS.entries) + len(PS.mods)
+    assert checked >= len(REDIRECTS) + len(ENTRIES) + len(MODS)
 
 
 @needs_toolchain

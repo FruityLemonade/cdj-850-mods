@@ -260,6 +260,8 @@ def _roll_deck(div=1, quantize=True):
     mem = tq._mem(p, entries, base=1280, flags=0 if quantize else 0x53)
     mem.add(0x0CE6CA00, bytes(0x800))                    # K0..K2, loop active, UI lock, D154/D156, jog, speed_substate
     mem.add(0x0CE649A0, bytes(0x30))                     # BPM Lock active / pitch
+    from test_cdj850_bpm_decimals import _pitch_cmd
+    _pitch_cmd(mem, 0x0CE6CA50)                          # command 9 (c850_effective_pitch): the fader
     mem.add(0x0C7F6400, bytes(0x400))                    # feeder words (read ptr, sectors, segments, audio_state/rev)
     mem.add(0x0CE49F54, bytes(4))                        # 1 ms tick
     mem.write(0x0C7F6627, b"\x03")                       # audio_task_state = 3 (playing)

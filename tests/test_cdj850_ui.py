@@ -163,21 +163,27 @@ def _combo(p, mem, key):
 
 
 @needs_toolchain
-def test_quantize_combo_saves_and_flashes():
+def test_quantize_combo_arms_in_ram_and_flashes():
+    """BEAT SELECT + LOOP IN arms or disarms quantize in RAM only: no flags byte, no flash save
+    (only UTILITY > QUANTIZE persists, as bit 0x01 of the flags byte)."""
     p = payloadbuild.build(["quant_loops"], "cdj850")
     mem = _mem(p)
     assert _call(p, mem, "c850_ui_quantize") == 1                         # fresh deck: on
     assert _combo(p, mem, LOOP_IN) == (0, 0, 0)                           # the combo is ours
-    assert _u8(mem, FLAGS) == 0x53 and _call(p, mem, "c850_ui_quantize") == 0
-    assert mem.u32(LOG) == 2 and mem.u32(LOG + 4) == SETTINGS and mem.u32(LOG + 28) == 1   # saved
+    assert _u8(mem, FLAGS) == 0 and _call(p, mem, "c850_ui_quantize") == 0
+    assert mem.u32(LOG + 28) == 0                                          # nothing saved
     assert (_u8(mem, D154), _u8(mem, D156)) == (0, 0)                      # fraction toggle undone
     assert mem.read(SETTINGS, 3) == b"\xC3\x02\x10"                        # flag bytes untouched
     assert _flash_text(p, mem) == "QUANTIZE OFF"
     assert mem.u32(_sym(p, "quant_loops_toggles")) == 1
-    # back on: the byte goes back to 0 (no flag set), as a fresh deck has it
+    # back on, still without a save
     _combo(p, mem, LOOP_IN)
     assert _u8(mem, FLAGS) == 0 and _call(p, mem, "c850_ui_quantize") == 1
-    assert _flash_text(p, mem) == "QUANTIZE ON" and mem.u32(LOG + 28) == 2
+    assert _flash_text(p, mem) == "QUANTIZE ON" and mem.u32(LOG + 28) == 0
+    # UTILITY QUANTIZE OFF (the saved bit) wins over the armed state
+    mem.write(FLAGS, b"\x53")
+    assert _call(p, mem, "c850_ui_quantize") == 0
+    mem.write(FLAGS, b"\x00")
     # LOOP IN alone and LOOP IN before BEAT SELECT stay stock
     assert _keys(p, mem, k0=LOOP_IN) == (LOOP_IN, 0, 0)
     assert _keys(p, mem, k0=LOOP_IN | BEAT_SELECT) == (LOOP_IN | BEAT_SELECT, 0, 0)
@@ -205,25 +211,28 @@ def test_quantize_combo_saves_and_flashes():
 
 
 @needs_toolchain
-def test_long_history_name_keeps_the_state_and_says_so():
+def test_long_history_name_does_not_block_the_combo():
+    """The combo is RAM-only, so a 31-character HISTORY name (whose NUL is the flags byte) no
+    longer stops it; the byte is left alone."""
     p = payloadbuild.build(["quant_loops"], "cdj850")
     mem = _mem(p)
     mem.write(SETTINGS + 3, b"H" * 31)                    # the name's NUL is the flags byte
     assert _combo(p, mem, LOOP_IN) == (0, 0, 0)
     assert _u8(mem, FLAGS) == 0 and mem.u32(LOG + 28) == 0                # nothing written or saved
-    assert _call(p, mem, "c850_ui_quantize") == 1 and _flash_text(p, mem) == "QUANTIZE ON"
-    assert mem.u32(_sym(p, "quant_loops_toggle_failed")) == 1
+    assert _call(p, mem, "c850_ui_quantize") == 0 and _flash_text(p, mem) == "QUANTIZE OFF"
+    assert mem.u32(_sym(p, "quant_loops_toggle_failed")) == 0
 
 
 @needs_toolchain
-@pytest.mark.parametrize("byte,hot,quant", [(0, 0, 1), (0x5A, 1, 1), (0x5B, 1, 0), (0x53, 0, 0),
-                                            (0x52, 0, 1), (0x41, 0, 1), (0xFF, 0, 1)])
-def test_flags_byte(byte, hot, quant):
-    """0x5A is what hot_cues wrote before c850_ui: hot-cue mode on, quantize on. Only 0x50..0x5F
-    are flags (a name change or factory reset leaves 0)."""
+@pytest.mark.parametrize("byte,quant", [(0, 1), (0x5A, 1), (0x5B, 0), (0x53, 0),
+                                       (0x52, 1), (0x41, 1), (0xFF, 1)])
+def test_flags_byte(byte, quant):
+    """Only 0x50..0x5F are flags (a name change or factory reset leaves 0); bit 0x01 is
+    UTILITY QUANTIZE OFF. Bit 0x08 (hot-cue mode, as hot_cues wrote 0x5A before c850_ui) is
+    retired: hot-cue mode is armed in RAM and starts off at boot whatever the byte says."""
     p = payloadbuild.build(["hot_cues", "quant_loops"], "cdj850")
     mem = _mem(p, flags=byte)
-    assert _call(p, mem, "hot_cues_mode") == hot
+    assert _call(p, mem, "hot_cues_mode") == 0
     assert _call(p, mem, "c850_ui_quantize") == quant
 
 
@@ -231,15 +240,18 @@ def test_flags_byte(byte, hot, quant):
 def test_both_combos_with_both_mods():
     p = payloadbuild.build(["hot_cues", "quant_loops"], "cdj850")
     mem = _mem(p)
+    def state():
+        return _call(p, mem, "hot_cues_mode"), _call(p, mem, "c850_ui_quantize")
+
     _combo(p, mem, RELOOP)
-    assert _u8(mem, FLAGS) == 0x5A and _flash_text(p, mem) == "HOT CUE ON"
+    assert state() == (1, 1) and _flash_text(p, mem) == "HOT CUE ON"
     _combo(p, mem, LOOP_IN)
-    assert _u8(mem, FLAGS) == 0x5B and _flash_text(p, mem) == "QUANTIZE OFF"
+    assert state() == (1, 0) and _flash_text(p, mem) == "QUANTIZE OFF"
     _combo(p, mem, RELOOP)
-    assert _u8(mem, FLAGS) == 0x53 and _flash_text(p, mem) == "HOT CUE OFF"
+    assert state() == (0, 0) and _flash_text(p, mem) == "HOT CUE OFF"
     _combo(p, mem, LOOP_IN)
-    assert _u8(mem, FLAGS) == 0 and _flash_text(p, mem) == "QUANTIZE ON"
-    assert mem.u32(LOG + 28) == 4
+    assert state() == (0, 1) and _flash_text(p, mem) == "QUANTIZE ON"
+    assert _u8(mem, FLAGS) == 0 and mem.u32(LOG + 28) == 0               # RAM only: no save
     assert mem.u32(_sym(p, "c850_ui_shifts")) == 4
 
 
@@ -444,7 +456,7 @@ def test_live_quantize_and_hot_cue_switches_on_the_display(tmp_path):
     assert on["state"] == 4 and on["quant_loops_auto_count"] == s["quant_loops_auto_count"] + 1, on
     q = r["q_off"]
     assert q["rows"][0] == "QUANTIZE OFF" and q["rows"][1:] == s["rows"][1:], q
-    assert q["flags"] == 0x53 and q["quant_loops_toggles"] == 1 and q["d154"] == 0, q
+    assert q["flags"] == 0 and q["quant_loops_toggles"] == 1 and q["d154"] == 0, q
     assert q["state"] == 3 and q["active"] == 0, q                       # LOOP IN did not set a loop
     qa = r["q_off_after"]
     assert qa["rows"] == s["rows"], qa                  # (the view rewrites its title row itself)
@@ -452,14 +464,14 @@ def test_live_quantize_and_hot_cue_switches_on_the_display(tmp_path):
     assert off["state"] == 4 and off["beats"] == 4, off
     assert off["quant_loops_auto_count"] == on["quant_loops_auto_count"], off   # not snapped
     h = r["hot_on"]
-    assert h["rows"][0] == "HOT CUE ON" and h["flags"] == 0x5B and h["hot_cues_toggles"] == 1, h
+    assert h["rows"][0] == "HOT CUE ON" and h["flags"] == 0 and h["hot_cues_toggles"] == 1, h
     assert r["hot_on_after"]["rows"] == s["rows"]
     b, qb, qba = r["browse"], r["q_on_browse"], r["q_on_browse_after"]
     assert b["mode"] == 1 and qb["mode"] == 1 and qba["mode"] == 1, (b, qb, qba)
-    assert qb["rows"] == ["", "QUANTIZE ON", ""] and qb["flags"] == 0x5A, qb
+    assert qb["rows"] == ["", "QUANTIZE ON", ""] and qb["flags"] == 0, qb
     assert qba["rows"] == b["rows"], (b, qba)
     rb = r["reboot"]
-    assert rb["flags"] == 0x5A and rb["rows"][0] == "GRID128" and rb["c850_ui_flashes"] == 0, rb
+    assert rb["flags"] == 0 and rb["rows"][0] == "GRID128" and rb["c850_ui_flashes"] == 0, rb
     # what the panel got (the emulated panel CPU logs every text burst): each message, then the
     # view's rows, nothing in between
     texts = [ln.split("] (")[0].split(" [", 1)[1] for ln in (tmp_path / "qemu.log").read_text("latin1").splitlines()

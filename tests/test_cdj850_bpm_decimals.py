@@ -207,6 +207,22 @@ def ref_format(number, x100):
     return "%d.%02d" % (x100 // 100, x100 % 100)     # the DB number is not shown
 
 
+def _pitch_cmd(mem, pitch_addr=None):
+    """c850_effective_pitch() calls the firmware's command 9 through pool 0x0C0E4CF4
+    (FUN_0C0D1F14, the provider the player latches its pitch from). The stand-in
+    returns the fader pitch, sign-extended:
+        mov.l 1f,r1 / rts / mov.w @r1,r0 / nop / 1: .long PITCH"""
+    fn = 0x0C0D1F14
+    mem.add(0x0C0E4CF4, struct.pack(">I", fn))
+    mem.add(fn, struct.pack(">HHHHI", 0xD101, 0x000B, 0x6011, 0x0009,
+                            PITCH if pitch_addr is None else pitch_addr))
+
+
+def _pitch_from(mem, addr):
+    """Make the command 9 stand-in return the s16 at addr instead (e.g. the BPM Lock pitch)."""
+    mem.put32(0x0C0D1F14 + 8, addr)
+
+
 def _rows_mem(p, base, pitch, frame, row_items, entries, grid_ok=1, grid_bpm100=12796, usb=1, mode=11):
     """row_items: three (attr0, text) for the row records and their text sources."""
     mem = _grid_mem(p, entries)
@@ -223,6 +239,7 @@ def _rows_mem(p, base, pitch, frame, row_items, entries, grid_ok=1, grid_bpm100=
     mem.add(MODE, struct.pack(">I", mode))
     mem.add(BASE_TENTHS, struct.pack(">H", base))
     mem.add(PITCH, struct.pack(">h", pitch))
+    _pitch_cmd(mem)
     mem.add(PLAY_FRAME, struct.pack(">I", frame))
     mem.add(USB_MODE, bytes([usb]))
     return mem
@@ -271,9 +288,9 @@ def test_info_row_rewrite_on_the_interpreter():
     mem.write(PITCH, struct.pack(">h", 0))             # fader back: 127.96
     _call(p, mem, "bpm_decimals_rows")
     assert _row_texts(mem)[1] == (0x0D, "127.96") and mem.u32(writes) == 2
-    # BPM Lock active (+60.00%) overrides fader pitch (0.00%): 127.96 * 1.6 = 204.74
-    mem.write(0x0CE649AC, b"\x01")
+    # command 9 reports +60.00% (BPM Lock, tempo sync) with the fader at 0.00%: 127.96 * 1.6 = 204.74
     mem.write(0x0CE649BC, struct.pack(">h", 6000))
+    _pitch_from(mem, 0x0CE649BC)
     _call(p, mem, "bpm_decimals_rows")
     assert _row_texts(mem)[1] == (0x0D, "204.74") and mem.u32(writes) == 3
     mem.write(0x0CE649AC, b"\x00")
