@@ -25,7 +25,7 @@ PORT = modelfw.mod_patch("flac", MODEL)
 
 
 def test_launcher_flac_knobs_match_the_model():
-    layout = type("Layout", (), {"emu": os.fspath(ROOT)})()
+    layout = type("Layout", (), {"emu": os.fspath(ROOT), "mods_dir": os.fspath(ROOT / "mods")})()
     flac = next(row for row in mods.load(layout, MODEL) if row.key == "flac")
     assert {knob.removeprefix("CDJ_MAIN_").lower() for knob in mods.env_names(flac.env)} == PORT.MODS.keys()
 

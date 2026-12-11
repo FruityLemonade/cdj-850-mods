@@ -95,7 +95,7 @@ def test_cdj850_mod_registry_and_profile():
     assert "loader" in patch_main.PATCH_SETS["cdj850"].images
     assert "dspprobe" in patch_main.DSP_SETS["cdj850"].mods
 
-    rows = {r.key: r for r in launcher_mods.load(type("L", (), {"emu": str(ROOT)})(), "cdj850")}
+    rows = {r.key: r for r in launcher_mods.load(type("L", (), {"emu": str(ROOT), "mods_dir": str(ROOT / "mods")})(), "cdj850")}
     assert "tempo_wide" in rows
     assert "dsp_probe" in rows
 
