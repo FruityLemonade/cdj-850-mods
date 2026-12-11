@@ -1,0 +1,36 @@
+# Unit tests for the mod sources: the patch definitions, the payload sources,
+# the validator and the patcher's pieces. No firmware, SH toolchain or QEMU
+# build is available here, so the tests that need them (the live boots in the
+# emulator, anything reading the stock update or flash images) skip. Run them
+# locally with CDJ_EMULATOR=/path/to/cdj-850-emulator (see README.md).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run the tests
+        run: python -m pytest tests -ra

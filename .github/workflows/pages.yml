@@ -1,9 +1,10 @@
-# Keeps the patcher site on the newest mods. Every hour (and on every push or
-# manual run) vendor/ is replaced with the tools and mods from the main branch
-# of FruityLemonade/cdj-850-emulator. When that changes anything, the sync is
-# committed, the payloads are rebuilt with the emulator's SH toolchain, and the
-# result is published to gh-pages. Runs from other branches build but do not
-# publish (the dist/ artifact is kept for a look).
+# Publishes the patcher site. The mods are this repository's (mods/). Every
+# hour (and on every push or manual run) vendor/ is replaced with the launcher,
+# models and firmware scripts from the main branch of
+# FruityLemonade/cdj-850-emulator. When that changes anything, the sync is
+# committed. The payloads are then rebuilt with the SH toolchain built from
+# tools/sh_elf_toolchain.sh, and the result is published to gh-pages. Runs from
+# other branches build but do not publish (the dist/ artifact is kept for a look).
 name: pages
 
 on:
@@ -42,7 +43,7 @@ jobs:
         with:
           python-version: "3.12"
       - id: sync
-        name: Sync vendor/ from the emulator
+        name: Sync vendor/ from the emulator (launcher, models, firmware scripts)
         run: |
           result=$(python3 sync_vendor.py upstream | tee /dev/stderr | tail -n 1)
           upstream=$(cat vendor/UPSTREAM)
@@ -50,7 +51,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A vendor
-            git commit -q -m "Sync mods from cdj-850-emulator@${upstream:0:7}" \
+            git commit -q -m "Sync vendor from cdj-850-emulator@${upstream:0:7}" \
               -m "https://github.com/$UPSTREAM_REPO/commit/$upstream"
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
@@ -73,12 +74,6 @@ jobs:
           ref: ${{ needs.sync.outputs.sha }}
       - id: upstream
         run: echo "sha=$(cat vendor/UPSTREAM)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ env.UPSTREAM_REPO }}
-          ref: ${{ steps.upstream.outputs.sha }}
-          path: upstream
-          sparse-checkout: scripts/build
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -86,19 +81,18 @@ jobs:
       - id: toolchain
         uses: actions/cache@v4
         with:
-          path: upstream/tools/sh-elf
-          key: sh-elf-${{ runner.os }}-${{ hashFiles('upstream/scripts/build/sh_elf_toolchain.sh') }}
+          path: tools/sh-elf
+          key: sh-elf-${{ runner.os }}-${{ hashFiles('tools/sh_elf_toolchain.sh') }}
       - name: Build the SH-2A toolchain (only when the script changed)
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q build-essential zlib1g-dev
-          upstream/scripts/build/sh_elf_toolchain.sh
-          rm -rf upstream/tools/src
+          tools/sh_elf_toolchain.sh
+          rm -rf tools/src
 
       - name: Build the site
         env:
-          CDJ850_SH_ELF: ${{ github.workspace }}/upstream/tools/sh-elf/bin/sh-elf-
           PATCH_COUNTER_URL: ${{ vars.PATCH_COUNTER_URL }}
         run: python3 build.py
       - uses: actions/upload-artifact@v4
