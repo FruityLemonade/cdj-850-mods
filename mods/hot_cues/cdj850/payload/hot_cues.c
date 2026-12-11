@@ -3,8 +3,8 @@
  * hot_cues: BEAT 1/2/4 as hot cues A/B/C on USB tracks with a rekordbox ANLZ
  * (see ../patch.py, ../../README.md and docs/cdj850-modding.md section 4b.11).
  *
- *   BEAT SELECT + RELOOP  toggles hot-cue mode (the mod flags byte of
- *                         c850_ui.h, settings record +0x22, saved to flash) and
+ *   BEAT SELECT + RELOOP  arms or disarms hot-cue mode in RAM (not saved; off
+ *                         at boot, and only while UTILITY HOT CUES is ON) and
  *                         flashes HOT CUE ON / HOT CUE OFF on the display.
  *                         BEAT SELECT alone and RELOOP alone stay stock.
  *   pad (BEAT 1/2/4)      set slot: jump to it (CALL path; playing stays playing,
@@ -683,7 +683,7 @@ static void hc_copy_ring_to_slot(u32 slot, u32 start_sec, u32 n)
 static int hc_ring_find_span(u32 f, u32 want, u32 *out_slot)
 {
     u32 cur = (u32)(u16)HC_PLAY_SECTOR;
-    u32 write_s = (u32)(u16)HC_WRITE_SECTOR;
+    u32 write_s = c850_ring_write_index();
     u32 behind_s = (u32)(u16)HC_BEHIND_START;
     u32 ahead, behind, fcur, start_s, k;
 

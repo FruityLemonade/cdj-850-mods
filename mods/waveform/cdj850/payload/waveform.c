@@ -13,7 +13,7 @@
  *   - waveform_hook runs at 50 Hz in DisplayTask on the shared display_stage_bpm
  *     tail (after FUN_0C066402 and info_order, before waveform_tx_waveform). It
  *     never touches dot-matrix text rows or DB records, so it does not
- *     interfere with info_order or phase_meter.
+ *     interfere with info_order or usbb_link.
  *   - waveform_rotary_hook runs in FUN_0C0E655C (0x0C0E782E) when the rotary
  *     encoder is turned in INFO mode (nav_view_selector == 0, not in BPM Lock
  *     edit mode). At cursor 0 on Page 1:
@@ -666,7 +666,7 @@ static __attribute__((noinline)) int wf_render_zoomed(u32 zoom, s32 play_frame, 
     s32 step = wf_zoom_step(zoom);
     u32 track_len = C850_TRACK_LENGTH;
     u32 r_idx = C850_RING_READ_INDEX;
-    u32 w_idx = C850_RING_WRITE_INDEX;
+    u32 w_idx = c850_ring_write_index();
     int ring_ok = 0;
     s32 r_frame = 0;
     u32 cur_track = 0;

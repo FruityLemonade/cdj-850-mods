@@ -190,9 +190,10 @@ def test_payload_has_no_fpu_code_small_frames_and_fits_the_full_set():
         for n in (b"1", b"2", b"4", b"8", b"16", b"32"):
             assert b"LOOP MOVE " + sign + n + b"\0" in p.blob, (sign, n)
     assert b"BEAT JUMP: LOOP ON\0" in p.blob
-    # the whole CDJ-850 set links and passes payloadbuild.check (build runs it) below the hot-cue cache
-    names = list(patch_main.mods_for("cdj850"))
-    folders = patch_main.payload_folders(names, "cdj850")
+    # the patcher's Experimental build links and passes payloadbuild.check (build runs it) below the hot-cue cache
+    sys.path.insert(0, str(ROOT))
+    import patcher
+    folders = sorted(set(patcher.BUILDS["experimental"]["mods"]) & set(payloadbuild.payload_mods("cdj850")))
     assert "beat_jump" in folders and "hot_cues" in folders
     full = payloadbuild.build(folders, "cdj850")
     assert full.symbols["__payload_end"] <= HOT_CUES_CEILING
@@ -318,7 +319,9 @@ stick.have_ffmpeg = lambda: True
 stick.render_audio = render
 stick.file_name = lambda n, title: f'{title}.wav'
 pathlib.Path(out_dir).mkdir(parents=True, exist_ok=True)
-tracks = [("BJ128", 128.00, 0.35, 24), ("BJ40", 40.0, 0.5, 14)]
+# BJ128 runs 48 bars (90 s): the Loop Move step starts some 43 s in, so a 24-bar track (45 s) ended
+# less than 4 beats after the loop's out and the forward move could run past the track end
+tracks = [("BJ128", 128.00, 0.35, 48), ("BJ40", 40.0, 0.5, 14)]
 spec = {"device_name": "BJUMP", "playlist": "Beat Jump", "tracks": [
     {"title": t, "bpm": b, "first_downbeat": fd, "bars": n} for t, b, fd, n in tracks]}
 sp = pathlib.Path(out_dir) / 'spec.json'

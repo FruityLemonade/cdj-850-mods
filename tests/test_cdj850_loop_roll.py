@@ -115,7 +115,8 @@ def fpu_mnemonics(src):
 def test_payload_has_no_fpu_code_and_small_isr_frame():
     p = payloadbuild.build(["loop_roll"], "cdj850")
     for src in (ROOT / "mods" / "loop_roll" / "cdj850" / "payload" / "loop_roll.c",
-                ROOT / "mods" / "payload" / "common" / "c850_loop_out.c"):
+                ROOT / "mods" / "payload" / "common" / "c850_loop_out.c",
+                ROOT / "mods" / "payload" / "common" / "c850_ring.c"):
         assert not fpu_mnemonics(src), src.name
     # runs on the interrupt stack inside irq7_dspdreq_isr (dispatcher -> hook -> jump)
     assert p.stack["loop_roll:loop_roll_out_hook"] <= 64
@@ -259,6 +260,8 @@ def _roll_deck(div=1, quantize=True):
     mem = tq._mem(p, entries, base=1280, flags=0 if quantize else 0x53)
     mem.add(0x0CE6CA00, bytes(0x800))                    # K0..K2, loop active, UI lock, D154/D156, jog, speed_substate
     mem.add(0x0CE649A0, bytes(0x30))                     # BPM Lock active / pitch
+    from test_cdj850_bpm_decimals import _pitch_cmd
+    _pitch_cmd(mem, 0x0CE6CA50)                          # command 9 (c850_effective_pitch): the fader
     mem.add(0x0C7F6400, bytes(0x400))                    # feeder words (read ptr, sectors, segments, audio_state/rev)
     mem.add(0x0CE49F54, bytes(4))                        # 1 ms tick
     mem.write(0x0C7F6627, b"\x03")                       # audio_task_state = 3 (playing)

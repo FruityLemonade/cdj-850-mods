@@ -1,6 +1,6 @@
 # waveform (CDJ-850 MAIN 1.13): Zoomed Scrolling Half-Waveform on INFO Page 1
 
-Streams a live 50 Hz zoomed/scrolling half-waveform into the existing 100×5 VFD strip on INFO Page 1 while keeping Rows 1–2 untouched (fully compatible with `info_order` and `phase_meter`).
+Streams a live 50 Hz zoomed/scrolling half-waveform into the existing 100×5 VFD strip on INFO Page 1 while keeping Rows 1–2 untouched (fully compatible with `info_order`).
 
 ## Controls
 
@@ -11,7 +11,7 @@ On INFO Page 1 (top cursor position, Row 1 highlighted):
   2. **Mid** shows an 8.0 s window (6 CD frames per column).
   3. **Medium** shows a 16.0 s window (12 CD frames per column).
   4. **Overview**: whole-track 100-column stock overview.
-- **Scroll clockwise (CW)**: zoom back in (`overview → medium → mid → close`), then advance normally through INFO Page 1 Row 2 and Page 2+ (`info_order`, `phase_meter`, etc.).
+- **Scroll clockwise (CW)**: zoom back in (`overview → medium → mid → close`), then advance normally through INFO Page 1 Row 2 and Page 2+ (`info_order`, usbb_link, etc.).
 
 Hold **MENU/UTILITY**, turn the selector past **VERSION No.** to **WAVE PLAYHEAD**, then press the selector to cycle positions:
 
@@ -36,7 +36,7 @@ With `quant_loops` built in, `QUANTIZE` / `QUANTIZE SIZE` sit in the shared `c85
 - **Per-track adaptation**: Tracks the current track's PCM peak (guided by ANLZ `PWAV` when available, or sustained PCM activity with a conservative cap when absent) so quietly mastered tracks use the full 5-dot dynamic range without boosting quiet intros of loud tracks into looking loud.
 - **True silence (0 dots)**: `waveform_tx_waveform` (gated pool `0x0C064DD8` → `panel_tx_waveform` `0x0C0662AE`) transmits all 100 columns (`0..15`, mapped to `0..5` dots) verbatim when zoomed so silent gaps show `0` dots without truncating later columns. *(Overview falls back to stock `0x0C0662AE`.)*
 - **Fallback & aggregation**: Columns outside the PCM ring fall back to the 400-column ANLZ `PWAV` buffer (`0x0CE65862`) or 100-column overview (`0x0CE65B82`). Close zoom uses the peak sector level, mid zoom blends `2/3` max + `1/3` mean, and medium zoom blends `1/3` max + `2/3` mean. During a brief PCM dropout the display can hold the last detailed waveform for up to 250 ms while playback stays near the same position.
-- **Display hook** (`waveform_hook`): Hooks the shared `display_stage_bpm` tail (`0x0C0642AA`, outside the boot-critical closure) after `info_order` and `phase_meter`, writing 100 bytes (`0..15`) into `0x0C9D1199` and setting `0x0C9D1188 = 1` so `waveform_tx_waveform` transmits `0x70..0x77` at up to 50 Hz.
+- **Display hook** (`waveform_hook`): Hooks the shared `display_stage_bpm` tail (`0x0C0642AA`, outside the boot-critical closure) after `info_order`, writing 100 bytes (`0..15`) into `0x0C9D1199` and setting `0x0C9D1188 = 1` so `waveform_tx_waveform` transmits `0x70..0x77` at up to 50 Hz.
 - **Rotary hook** (`waveform_rotary_hook`): Hooks `0x0C0E782E` inside `FUN_0C0E655C` (INFO screen rotary branch, outside the boot-critical closure and after the BPM Lock edit check).
 
 ## Building
@@ -45,4 +45,4 @@ With `quant_loops` built in, `QUANTIZE` / `QUANTIZE SIZE` sit in the shared `c85
 .venv/bin/python mods/patch_update.py --model cdj850 C850MAIN.UPD C850MAIN_MOD.UPD waveform
 ```
 
-Combines cleanly with `info_order`, `phase_meter`, `bpm_lock`, `bpm_decimals`, `bpm999`, `hot_cues`, `quant_loops`, `loop_resize`, `tempo_wide`, and `flac`.
+Combines cleanly with `info_order`, `usbb_link`, `bpm_decimals`, `bpm999`, `hot_cues`, `quant_loops`, `loop_resize`, `tempo_wide`, and `flac`.

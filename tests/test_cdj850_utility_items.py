@@ -204,9 +204,9 @@ def test_quantize_before_the_waveform_items():
 
 @needs_toolchain
 def test_all_experimental_utility_items_and_gating():
-    folders = ["auto_standby", "bpm_decimals", "bpm_lock", "browse", "flac",
+    folders = ["auto_standby", "bpm_decimals", "browse", "flac",
                "hot_cues", "info_order", "loop_resize", "loop_roll",
-               "phase_meter", "quant_loops", "waveform"]
+               "quant_loops", "waveform"]
     p = payloadbuild.build(folders, "cdj850")
     mem = _mem(p)
     want = [
@@ -214,8 +214,6 @@ def test_all_experimental_utility_items_and_gating():
         ("QUANTIZE", "ON"),
         ("QUANTIZE SIZE", "1 BEAT"),
         ("BPM DECIMALS", "ON"),
-        ("BPM LOCK", "ON"),
-        ("PHASE METER", "ON"),
         ("INFO ORDER", "ON"),
         ("BROWSE MODS", "ON"),
         ("HOT CUES", "ON"),
@@ -235,11 +233,11 @@ def test_all_experimental_utility_items_and_gating():
     assert _rows(p, mem) == ("BPM DECIMALS", "OFF")
     assert _call(p, mem, "c850_ui_flag", 0x0040) == 1
 
-    # Toggle HOT CUES (item 15) -> OFF disables hot_cues_mode even when armed in RAM
+    # Toggle HOT CUES (item 13) -> OFF disables hot_cues_mode even when armed in RAM
     _call(p, mem, "c850_ui_set_hot_cues_armed", 1)
     assert _call(p, mem, "hot_cues_mode") == 1
-    _call(p, mem, "c850_ui_utility_select", 3, 15)
-    mem.write(CURSOR, bytes([15]))
+    _call(p, mem, "c850_ui_utility_select", 3, 13)
+    mem.write(CURSOR, bytes([13]))
     assert _rows(p, mem) == ("HOT CUES", "OFF")
     assert _call(p, mem, "hot_cues_mode") == 0
 

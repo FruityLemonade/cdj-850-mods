@@ -247,7 +247,7 @@ def test_live_exfat_with_every_mod(media, tmp_path):
     """exfat next to every other production mod (one payload, shared hook sites)."""
     import patch_update
     folders = ["tempo_wide", "bpm999", "bpm_decimals", "quant_loops", "info_order", "browse", "loop_resize",
-               "loop_roll", "hot_cues", "bpm_lock", "phase_meter", "waveform", "auto_standby", "flac",
+               "loop_roll", "hot_cues", "waveform", "auto_standby", "flac",
                "version_display", "exfat"]
     rows, reg = patch_update.conf_rows("cdj850"), patch_update.registry("cdj850")
     names = []

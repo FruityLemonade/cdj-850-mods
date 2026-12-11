@@ -25,7 +25,7 @@ trace.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui', 'c850_loop_out')
+PAYLOAD_COMMON = ('c850_ui', 'c850_loop_out', 'c850_ring')
 
 BPM_SITE = dict(
     sig=[0xD62E, 0x6260, 0x2228, 0x8902, 0xD62A, 0x6061, 0x8154],
@@ -64,7 +64,7 @@ MODS = {
         args=[],
         literal=False,
         hook=True,
-        after=('bpm_decimals', 'phase_meter'),
+        after=('bpm_decimals',),
         routine='payload:c850_ui_flash_hook',
         **BPM_SITE,
     ),

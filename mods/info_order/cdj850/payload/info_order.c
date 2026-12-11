@@ -68,7 +68,7 @@
 
 /* The wanted order; codes not named here follow in their stock order. */
 static const u8 io_order[] = { 0x04 /* title */, 0x0D /* BPM */,
-                               0x13, 0x14, 0x15 /* phase_meter Page 2 */,
+                               0x13, 0x14, 0x15 /* usbb_link phase meter Page 2 */,
                                0x07 /* artist */, IO_CODE_RATING,
                                0x0F /* key */, 0x02 /* album */, 0x23 /* comment */ };
 

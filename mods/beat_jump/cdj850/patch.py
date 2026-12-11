@@ -17,12 +17,12 @@ chain, display flash).
   1.5 s dot-matrix message (BEAT JUMP +4 / refusals).
 
 The jump runs from the shared state tick (c850_ui_tick, pool 0x0C0EC838,
-redirected by bpm_lock and hot_cues too) as a registered tick hook; this mod
+redirected by hot_cues too) as a registered tick hook; this mod
 redirects that word as well so it works alone.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui', 'c850_loop_out')
+PAYLOAD_COMMON = ('c850_ui', 'c850_loop_out', 'c850_ring')
 
 # Tail of display_stage_bpm, as in mods/bpm999/cdj850/patch.py.
 BPM_SITE = dict(
@@ -56,7 +56,7 @@ MODS = {
         args=[],
         literal=False,
         hook=True,
-        after=('bpm_decimals', 'phase_meter'),
+        after=('bpm_decimals',),
         routine='payload:c850_ui_flash_hook',
         **BPM_SITE,
     ),

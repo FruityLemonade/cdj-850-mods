@@ -29,7 +29,7 @@ MATRIX = 0x0C9D0B18
 @pytest.mark.skipif(not MAIN.is_file(), reason="CDJ-850 MAIN image missing")
 def test_browse_hooks_compose_with_the_shared_display_and_control_hooks():
     browse = list(importlib.import_module("browse.cdj850.patch").MODS)
-    names = browse + ["info_order", "bpm_lock_tick", "bpm_lock_flash", "bpm_decimals"]
+    names = browse + ["info_order", "hot_cues_tick", "hot_cues_flash", "bpm_decimals"]
     report = {}
     patch_main.patch(MAIN.read_bytes(), names, "cdj850", report)
     assert {name: state for name, (state, _) in report.items()} == {
