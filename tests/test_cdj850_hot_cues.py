@@ -1302,10 +1302,10 @@ def test_live_hot_cues_on_an_exfat_stick(tmp_path, monkeypatch):
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     sys.path[:0] = [str(EMU / "scripts" / "media"), str(EMU / "scripts" / "debug")]
     import cdj850_trace as tr
-    import exfat_image
+    exfat_image = pytest.importorskip("exfat_image", reason="needs the emulator's scripts/media/exfat_image.py (CDJ_EMULATOR)")
     import test_cdj850_exfat as ex
     import test_cdj850_exfat_core as core
-    import test_make_exfat_image as ref
+    ref = pytest.importorskip("test_make_exfat_image", reason="needs the emulator's tests/test_make_exfat_image.py (CDJ_EMULATOR)")
     build_stick(tmp_path)                                  # skips without baken, pyfatfs, numpy
     stick = tmp_path / "exfat.img"
     exfat_image.make_image(str(tmp_path / "stick" / "wav-stick" / "device"), str(stick), 64, "mbr", 32)

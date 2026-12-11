@@ -161,7 +161,7 @@ def bare_media(tmp_path_factory):
 
 
 def _exfat_image(media, out, layout="mbr", cluster_kb=32):
-    import exfat_image
+    exfat_image = pytest.importorskip("exfat_image", reason="needs the emulator's scripts/media/exfat_image.py (CDJ_EMULATOR)")
     exfat_image.make_image(str(media), str(out), 64, layout, cluster_kb,
                            fragment=["Music/Älbum/BETA long name.wav"])
     return out
@@ -268,7 +268,7 @@ def test_live_exfat_without_pioneer_folder(bare_media, tmp_path):
     stick plays, and afterwards the volume is consistent (reference reader,
     and fsck_exfat on macOS) and holds what the deck made."""
     import test_cdj850_exfat_core as core
-    import test_make_exfat_image as ref
+    ref = pytest.importorskip("test_make_exfat_image", reason="needs the emulator's tests/test_make_exfat_image.py (CDJ_EMULATOR)")
     img = _exfat_image(bare_media, tmp_path / "x.img")
     after = tmp_path / "after.img"
     samples, lines, st = _session(img, _flash(tmp_path, NAMES), LOAD_BETA, stats=_stats_symbol(["exfat"]),
@@ -291,7 +291,7 @@ def test_live_utility_settings_saved_to_an_exfat_stick(media, tmp_path):
     """A UTILITY change writes /PIONEER/MODSET.DAT (created, w+) on exFAT as on
     FAT (tests/test_cdj850_usb_settings.py), and another deck takes it from the stick."""
     import test_cdj850_usb_settings as us
-    import test_make_exfat_image as ref
+    ref = pytest.importorskip("test_make_exfat_image", reason="needs the emulator's tests/test_make_exfat_image.py (CDJ_EMULATOR)")
     import test_cdj850_exfat_core as core
     import cdj850_trace as t
     names = list(us.QUANT + us.WAVE)
@@ -335,7 +335,7 @@ def test_live_exfat_remove_and_rename_through_the_stock_wrappers(media, tmp_path
     mounted stick. Both end in 0 or -1 like the stock routines."""
     import socket
     import test_cdj850_exfat_core as core
-    import test_make_exfat_image as ref
+    ref = pytest.importorskip("test_make_exfat_image", reason="needs the emulator's tests/test_make_exfat_image.py (CDJ_EMULATOR)")
     import cdj850_trace as t
     root = tmp_path / "media"
     shutil.copytree(media, root)
