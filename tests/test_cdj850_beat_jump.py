@@ -190,9 +190,10 @@ def test_payload_has_no_fpu_code_small_frames_and_fits_the_full_set():
         for n in (b"1", b"2", b"4", b"8", b"16", b"32"):
             assert b"LOOP MOVE " + sign + n + b"\0" in p.blob, (sign, n)
     assert b"BEAT JUMP: LOOP ON\0" in p.blob
-    # the whole CDJ-850 set links and passes payloadbuild.check (build runs it) below the hot-cue cache
-    names = list(patch_main.mods_for("cdj850"))
-    folders = patch_main.payload_folders(names, "cdj850")
+    # the patcher's Experimental build links and passes payloadbuild.check (build runs it) below the hot-cue cache
+    sys.path.insert(0, str(ROOT))
+    import patcher
+    folders = sorted(set(patcher.BUILDS["experimental"]["mods"]) & set(payloadbuild.payload_mods("cdj850")))
     assert "beat_jump" in folders and "hot_cues" in folders
     full = payloadbuild.build(folders, "cdj850")
     assert full.symbols["__payload_end"] <= HOT_CUES_CEILING
