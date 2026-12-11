@@ -248,7 +248,7 @@ def main(argv):
     env["SERVICE"] = "1" if service else "0"
     # mods.apply applies every mod's own cdj.conf choice (high_fps,
     # live_clock, ...) unless the caller's own environment already set that
-    # knob. SERVICE MODE is not a mod (see above): it has no folder in mods/.
+    # knob. SERVICE MODE is not a mod (see above): it has no folder in the mods checkout.
     mods.apply(mods.load(lay, player.id), c, env)
     for k in ("QEMU_BUILD", "QEMU_EB_BUILD"):
         if c[k]:

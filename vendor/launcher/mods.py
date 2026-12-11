@@ -15,7 +15,7 @@ A mod.conf sets, in the form of models/*.conf:
                    for, or * for every model; setup and start leave it out for
                    any other
   MOD_DESCRIPTION  one line, asked as "<description>?" at setup and shown in
-                   docs/mods.md
+                   the cdj-850-mods/docs/mods.md
 
 The folder's name is the row's key, used for the setup prompt. A mod that
 patches the display firmware has a routine gui_<name> in one of its player
@@ -31,11 +31,22 @@ CDJ_SERVICE), not a behaviour change, and setup does not ask about it.
 
 import glob
 import os
+import sys
 from collections import namedtuple
 
 from . import model
+from .layout import MODS_HINT
 
 Mod = namedtuple("Mod", "key env on off default models description")
+
+
+def need(lay, what="this"):
+    """The path of the patch_main.py of the mods checkout, or exit saying that
+    `what` needs one."""
+    folder = lay.mods_dir
+    if folder is None:
+        sys.exit("%s needs the firmware mods, and no cdj-850-mods checkout was found: %s." % (what, MODS_HINT))
+    return os.path.join(folder, "patch_main.py")
 
 
 def supports(mod, model_id):
@@ -47,7 +58,10 @@ def load(lay, model_id=None):
     that model: the mods that are on by default first, so setup asks about
     those before the optional ones."""
     mods = []
-    for conf in sorted(glob.glob(os.path.join(lay.emu, "mods", "*", "mod.conf"))):
+    folder = lay.mods_dir
+    if folder is None:
+        return mods
+    for conf in sorted(glob.glob(os.path.join(folder, "*", "mod.conf"))):
         with open(conf, encoding="utf-8") as f:
             v = model.parse(f.read())
         model_env = v.get("MOD_ENV_" + model_id.upper()) if model_id else None

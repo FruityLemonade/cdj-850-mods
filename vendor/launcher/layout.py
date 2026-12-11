@@ -31,6 +31,28 @@ def _checkout_root(emu):
     return emu
 
 
+MODS_REPO = "https://github.com/FruityLemonade/cdj-850-mods"
+MODS_HINT = ("the firmware mods live in %s; clone it next to this checkout "
+             "(../cdj-850-mods) or point CDJ_MODS at a checkout" % MODS_REPO)
+
+
+def find_mods(emu):
+    """The cdj-850-mods checkout (the folder that holds mods/), or None.
+
+    $CDJ_MODS when set (a path without mods/ in it means no mods, never a
+    quiet fall back to another copy, so CDJ_MODS=/nonexistent runs stock);
+    else the mods bundled in a packaged program (<emu>/mods); else a sibling
+    ../cdj-850-mods next to the emulator checkout."""
+    env = os.environ.get("CDJ_MODS")
+    cands = [host.native(env)] if env else [emu, os.path.join(os.path.dirname(emu), "cdj-850-mods")]
+    for root in cands:
+        if os.path.isdir(os.path.join(root, "mods")):
+            return root
+        if env:
+            break
+    return None
+
+
 def _writable(d):
     try:
         os.makedirs(d, exist_ok=True)
@@ -91,6 +113,17 @@ class Layout:
             self.extract = os.path.join(self.root, "extract")
             self.jit_cache = os.path.join(host.home(), "c14gen")
             self.tools = os.path.join(self.emu, "tools")
+
+    @property
+    def mods_root(self):
+        """The cdj-850-mods checkout, or None (see find_mods)."""
+        return find_mods(self.emu)
+
+    @property
+    def mods_dir(self):
+        """Its mods/ folder, or None."""
+        root = self.mods_root
+        return os.path.join(root, "mods") if root else None
 
     @property
     def usb_image(self):

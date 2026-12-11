@@ -6,7 +6,7 @@
     c850_repack.py pack   [--version D.DD] <base.UPD> <image.bin> <out.UPD>
     c850_repack.py check  <file.UPD>
 
-What the CDJ-850 firmware does with the file (docs/cdj850-modding.md,
+What the CDJ-850 firmware does with the file (cdj-850-mods/docs/cdj850-modding.md,
 "Firmware Container (C850MAIN.UPD), Flash Layout & Bootloader", has the addresses):
 
 * The updater in MAIN (0x0C08EC44) reads C:/C850MAIN.UPD into a 0xFF-filled
@@ -24,7 +24,7 @@ What the CDJ-850 firmware does with the file (docs/cdj850-modding.md,
   0x200000 the stock layout ends at. Nothing else in MAIN writes flash
   below 0x3F8000 (the settings/log sectors), and an update to a 3.5 MB
   file ending at 0x370E5F was verified in the emulator
-  (docs/cdj850-modding.md, section 2).
+  (cdj-850-mods/docs/cdj850-modding.md, section 2).
 * The bootloader's second stage (boot.bin 0x10000, run at 0x0DDEFA20) reads
   a BE32 length at flash 0x60020, adds up the bytes 0x60020..0x60024+len and
   compares the low 16 bits with the BE16 that follows the stream. On a match

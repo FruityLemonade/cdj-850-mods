@@ -20,9 +20,9 @@ already there:
   5 DSP module      nothing to build: the CDJ-850's DSP56371 runs in-process
   6 your setup      nothing to ask: the CDJ-850 starts as one window with your
                     stick; the player is saved to cdj.conf, which ./start.sh uses
-  7 mods            the CDJ-850 firmware mods (see docs/mods.md and
-                    mods/<mod>/mod.conf), all defaults in one answer or one
-                    at a time, saved alongside your setup
+  7 mods            the CDJ-850 firmware mods, from a cdj-850-mods checkout
+                    ($CDJ_MODS or ../cdj-850-mods; skipped without one):
+                    all defaults in one answer or one at a time, saved alongside your setup
 
 options:
   --dry-run              print what would happen; run and write nothing
@@ -61,7 +61,7 @@ import time
 
 from . import baken, chain, conf, firmware, host, model, mods, pythons
 from .console import Console, dropped_path, stdin_is_tty
-from .layout import Layout
+from .layout import MODS_REPO, Layout
 
 USAGE = __doc__[__doc__.index("  ./setup.sh  "):__doc__.index("  -h, --help") + len("  -h, --help")] + "\n"
 
@@ -713,7 +713,11 @@ class Setup:
         con.step(7, "Mods")
         mod_list = mods.load(lay, self.model.id)
         if not mod_list:
-            con.dim("no mods are offered for the %s yet: skipped" % self.model.title)
+            if lay.mods_dir is None:
+                con.dim("mods skipped: they live in a separate repo, and no cdj-850-mods checkout was found")
+                con.dim("(clone %s next to this folder or set CDJ_MODS, then ./setup.sh --reconfigure)" % MODS_REPO)
+            else:
+                con.dim("no mods are offered for the %s yet: skipped" % self.model.title)
             if self.ask5:
                 self._save_conf([])
             return

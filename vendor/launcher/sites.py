@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The firmware addresses the launcher pokes while it runs a player.
 
-Each player's module (mods/players/<model>.py) names them in LAUNCHER, as
+Each player's module (players/<model>.py of the mods checkout) names them in LAUNCHER, as
 anchors: the instructions around each place. They are looked up in the MAIN
 image installed for the model, the supported update or any other (another
 version, a modded update installed with --any-firmware), and a site that is not
@@ -83,11 +83,13 @@ class Sites:
         return lines
 
 
-def _player(emu, m):
+def _player(mods_dir, m):
     """The module of the player whose anchors fit model `m`: its own, else that
     of the player whose machine it runs on (a player built on the CDJ-2000NXS2
     platform); None for a player with neither."""
-    folder = os.path.join(emu, "mods")
+    folder = mods_dir
+    if folder is None:
+        return None
     for name in (m.id, m.main_machine):
         if os.path.isfile(os.path.join(folder, "players", name + ".py")):
             if folder not in sys.path:
@@ -97,10 +99,9 @@ def _player(emu, m):
 
 
 @functools.lru_cache(maxsize=None)
-def _found(path, mtime_ns, size, emu, player_name):
-    """The launcher anchors of mods/players/<player_name>.py looked up in the
+def _found(path, mtime_ns, size, folder, player_name):
+    """The launcher anchors of players/<player_name>.py of the mods checkout looked up in the
     MAIN image at `path`; None for a site that is not found exactly once."""
-    folder = os.path.join(emu, "mods")
     if folder not in sys.path:
         sys.path.insert(0, folder)
     import sigpatch
@@ -142,9 +143,9 @@ def find(lay, m=None, main=None):
         machine_sha = firmware.stock_main_sha256(model.load(m.main_machine))
         board_image = machine_sha == (firmware.installed_sha256(path) if os.path.isfile(path)
                                       else firmware.stock_main_sha256(m))
-    player = _player(lay.emu, m)
+    player = _player(lay.mods_dir, m)
     if player is None or not getattr(player, "LAUNCHER", None) or not os.path.isfile(path):
         return Sites({}, pinned, board_image, gui_pinned)
     st = os.stat(path)
     name = player.__name__.split(".")[-1]
-    return Sites(dict(_found(path, st.st_mtime_ns, st.st_size, lay.emu, name)), pinned, board_image, gui_pinned)
+    return Sites(dict(_found(path, st.st_mtime_ns, st.st_size, lay.mods_dir, name)), pinned, board_image, gui_pinned)

@@ -149,6 +149,9 @@ def deck_display(display, n):
 
 
 def _selected_mods(lay, m, env):
+    if lay.mods_dir is None and any(k.startswith("CDJ_MAIN_") and v == "1" for k, v in env.items()):
+        mods.need(lay, "the mod switched on in the environment (%s)" % ", ".join(
+            sorted(k for k, v in env.items() if k.startswith("CDJ_MAIN_") and v == "1")))
     return [knob[len("CDJ_MAIN_"):].lower() for row in mods.load(lay, m.id)
             for knob in mods.env_names(row.env)
             if knob.startswith("CDJ_MAIN_") and env.get(knob) == "1"]
@@ -161,7 +164,7 @@ def patched_kernel(lay, m, env, kernel, tag):
     if not names:
         return kernel
     patched = os.path.join(lay.tmp, "cdj-%s-main.bin" % tag)
-    subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", "patch_main.py"),
+    subprocess.run(host.python_argv() + [mods.need(lay, "the selected mods"),
                                          "--model", m.id, kernel, patched] + names, check=True)
     return patched
 
@@ -179,13 +182,13 @@ def patched_flash(lay, m, env, flash, tag):
             shutil.copyfile(flash, dest)
             say("[%s] made %s -- settings at 0x3F8000 now persist" % (tag, dest))
         if names:
-            subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", "patch_main.py"),
+            subprocess.run(host.python_argv() + [mods.need(lay, "the selected mods"),
                                                  "--model", m.id, "--flash", dest, dest] + names, check=True)
         return dest, "off"
     if not names:
         return flash, "on"
     dest = os.path.join(lay.tmp, "cdj-%s-flash.bin" % tag)
-    subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", "patch_main.py"),
+    subprocess.run(host.python_argv() + [mods.need(lay, "the selected mods"),
                                          "--model", m.id, "--flash", flash, dest] + names, check=True)
     return dest, "on"
 
