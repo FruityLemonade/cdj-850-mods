@@ -181,7 +181,7 @@ MODS = {
         args=[],
         literal=False,
         hook=True,
-        after=('bpm_decimals', 'phase_meter'),
+        after=('bpm_decimals',),
         routine='payload:c850_ui_flash_hook',
         **BPM_SITE,
     ),

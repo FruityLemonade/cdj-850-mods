@@ -94,7 +94,7 @@ typedef void c850_ui_tick_fn(void);
 /* Additional flags persisted in PIONEER/MODSET.DAT (and RAM when no stick is mounted).
  * Default 0 = mod enabled; bits 14..15 store the Auto Standby timeout index (0..3). */
 #define C850_UI_FLAG_BPM_DECIMALS_OFF 0x0040u
-#define C850_UI_FLAG_BPM_LOCK_OFF     0x0080u
+/* 0x0080: was BPM LOCK OFF (mod removed); keep clear of new flags so saved MODSET.DAT files stay valid */
 #define C850_UI_FLAG_PHASE_METER_OFF  0x0100u
 #define C850_UI_FLAG_INFO_ORDER_OFF   0x0200u
 #define C850_UI_FLAG_BROWSE_OFF       0x0400u

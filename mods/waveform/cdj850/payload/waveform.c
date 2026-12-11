@@ -13,7 +13,7 @@
  *   - waveform_hook runs at 50 Hz in DisplayTask on the shared display_stage_bpm
  *     tail (after FUN_0C066402 and info_order, before waveform_tx_waveform). It
  *     never touches dot-matrix text rows or DB records, so it does not
- *     interfere with info_order or phase_meter.
+ *     interfere with info_order or usbb_link.
  *   - waveform_rotary_hook runs in FUN_0C0E655C (0x0C0E782E) when the rotary
  *     encoder is turned in INFO mode (nav_view_selector == 0, not in BPM Lock
  *     edit mode). At cursor 0 on Page 1:

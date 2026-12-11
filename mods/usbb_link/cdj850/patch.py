@@ -73,8 +73,8 @@ MODS = {
     'usbb_phase_display': Mod(
         what='USBdjLink: use the bottom matrix row for the local beat grid on INFO Page 2',
         target='main', fw_versions=('1.13',),
-        after=('bpm999', 'bpm_decimals', 'bpm_lock_display', 'info_order', 'waveform',
-               'bpm_lock_flash', 'hot_cues_flash', 'quant_loops_flash', 'usbb_tempo_flash'),
+        after=('bpm999', 'bpm_decimals', 'info_order', 'waveform',
+               'hot_cues_flash', 'quant_loops_flash', 'usbb_tempo_flash'),
         routine='payload:usbb_phase_display',
         **BPM_SITE,
     ),
@@ -106,7 +106,7 @@ MODS = {
     'usbb_tempo_display': Mod(
         what='USBdjLink: show the applied sync BPM and pitch in the numeric display',
         target='main', fw_versions=('1.13',),
-        after=('bpm999', 'bpm_lock_display'),
+        after=('bpm999',),
         routine='payload:usbb_tempo_display',
         **BPM_SITE,
     ),

@@ -17,7 +17,7 @@ chain, display flash).
   1.5 s dot-matrix message (BEAT JUMP +4 / refusals).
 
 The jump runs from the shared state tick (c850_ui_tick, pool 0x0C0EC838,
-redirected by bpm_lock and hot_cues too) as a registered tick hook; this mod
+redirected by hot_cues too) as a registered tick hook; this mod
 redirects that word as well so it works alone.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
@@ -56,7 +56,7 @@ MODS = {
         args=[],
         literal=False,
         hook=True,
-        after=('bpm_decimals', 'phase_meter'),
+        after=('bpm_decimals',),
         routine='payload:c850_ui_flash_hook',
         **BPM_SITE,
     ),

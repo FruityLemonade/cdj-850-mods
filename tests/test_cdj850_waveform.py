@@ -3,7 +3,7 @@
 
 * static: hooks at display_stage_bpm tail (0x0C0642AA) and INFO rotary branch
   (0x0C0E782E), both outside the boot-critical closure, zero FPU instructions,
-  small stack frames, composes cleanly with info_order and phase_meter;
+  small stack frames, composes cleanly with info_order;
 * interpreter (tests/sh2a.py): logarithmic amplitude mapping, left-edge playhead
   and per-zoom contrast with PWAV fallback, rotary CCW zoom out (0 -> 1 -> 2,
   clamped) and CW zoom back in (2 -> 1 -> 0, consuming CW click until back
@@ -86,11 +86,10 @@ def test_static_hooks_outside_boot_critical_closure():
     from players.cdj850 import GATED_BOOT_POOLS, MAIN_PROFILE
     stock = MAIN.read_bytes()
     report, spans = {}, {}
-    combo = MODS + ["info_order", "info_order_rating", "phase_meter"]
+    combo = MODS + ["info_order", "info_order_rating"]
     out = patch_main.patch(stock, patch_main.with_loader(combo, "cdj850"), "cdj850", report, spans)
     assert all(report[name][0] == "applied" for name in MODS), report
     assert report["info_order"][0] == "applied", report
-    assert report["phase_meter"][0] == "applied", report
 
     closure = bootcrit.closure(stock, BASE, byteorder=">")
     assert not closure.hit(BPM_HOOK_SITE - BASE, BPM_HOOK_SITE - BASE + 14)

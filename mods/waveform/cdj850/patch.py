@@ -3,8 +3,8 @@
 
 Streams a 100-column zoomed/scrolling waveform into the existing 100x5 VFD strip
 (0x0C9D1199 / 0x0C9D1188, transmitted by panel_tx_waveform at 0x0C0662AE) at up
-to 50 Hz while keeping rows 1-2 untouched (fully compatible with info_order and
-phase_meter). Scrolling counterclockwise on INFO Page 1 (cursor 0) zooms out:
+to 50 Hz while keeping rows 1-2 untouched (fully compatible with info_order).
+ Scrolling counterclockwise on INFO Page 1 (cursor 0) zooms out:
 close (4 s) -> mid (8 s) -> medium (16 s) -> whole-track overview; scrolling
 clockwise zooms back in before advancing to INFO Page 2. Code is C in
 payload/waveform.c.
@@ -37,7 +37,7 @@ MODS = {
         args=[],
         literal=False,
         hook=True,
-        after=('bpm999', 'bpm_decimals', 'bpm_lock_display', 'info_order', 'phase_meter'),
+        after=('bpm999', 'bpm_decimals', 'info_order'),
         routine='payload:waveform_hook',
         **BPM_SITE,
     ),

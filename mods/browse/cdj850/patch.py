@@ -76,7 +76,7 @@ MODS = {
         what='Show the selected track sort order',
         target='main', fw_versions=('1.13',), args=[], literal=False,
         hook=True, routine='payload:c850_ui_flash_hook',
-        after=('browse_played', 'bpm_lock_display', 'bpm_decimals', 'phase_meter'),
+        after=('browse_played', 'bpm_decimals'),
         **BPM_SITE,
     ),
 }
