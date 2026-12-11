@@ -319,7 +319,9 @@ stick.have_ffmpeg = lambda: True
 stick.render_audio = render
 stick.file_name = lambda n, title: f'{title}.wav'
 pathlib.Path(out_dir).mkdir(parents=True, exist_ok=True)
-tracks = [("BJ128", 128.00, 0.35, 24), ("BJ40", 40.0, 0.5, 14)]
+# BJ128 runs 48 bars (90 s): the Loop Move step starts some 43 s in, so a 24-bar track (45 s) ended
+# less than 4 beats after the loop's out and the forward move could run past the track end
+tracks = [("BJ128", 128.00, 0.35, 48), ("BJ40", 40.0, 0.5, 14)]
 spec = {"device_name": "BJUMP", "playlist": "Beat Jump", "tracks": [
     {"title": t, "bpm": b, "first_downbeat": fd, "bars": n} for t, b, fd, n in tracks]}
 sp = pathlib.Path(out_dir) / 'spec.json'

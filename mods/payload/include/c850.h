@@ -190,6 +190,15 @@ static inline s32 c850_effective_pitch(void)
 #define C850_PCM_WRITE_SLOT     C850_U16(0x0CE6DB94) /* slot pcm_ring_write fills next */
 #define C850_PCM_WRITE_POS      C850_U32(0x0CE6DB90) /* frames of it already filled (0..587) */
 #define C850_PCM_SECTOR_BYTES   0x930u               /* 2352 B = 588 stereo 16-bit frames */
+
+/* The ring write index, 0..2399. The word reads 2400 once the decoder has filled
+ * slot 2399 and no new job has wrapped it yet (a full ring while a loop plays,
+ * observed in the emulator): the next write goes to slot 0. */
+static inline u32 c850_ring_write_index(void)
+{
+    u32 w = C850_RING_WRITE_INDEX;
+    return w == C850_PCM_RING_SLOTS ? 0u : w;
+}
 #define C850_PCM_READ_PTR       C850_U32(0x0C7F6470) /* next block the IRQ7 feeder plays */
 #define C850_PCM_BLOCK_BYTES    0x150u               /* one DSPDREQ: 84 stereo samples, 1.9 ms */
 #define C850_BLOCKS_PER_FRAME   7u                   /* 0x930 = 7 x 0x150 */

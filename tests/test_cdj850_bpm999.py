@@ -394,8 +394,10 @@ def _run_grid(tmp_path, flash_bytes, stick, script, tag):
     return results
 
 
+# TEMPO twice: ±10% -> ±16% -> WIDE (tempo_wide steps through ±16% since 2026-11-21); stock and
+# bpm999 alone (no tempo_wide) wrap to ±6% on USB instead; only the WIDE test reads after_fader.
 GRID_SCRIPT = ("6000:usb:200,7600:rot+2,9000:enter:200,11500:enter:200,17000:next:200,"
-               "22500:next:200,28000:next:200,33500:tempo:200,36000:fader=0")
+               "22500:next:200,28000:next:200,33500:tempo:200,35000:tempo:200,37500:fader=0")
 
 
 def _with_flash(names):

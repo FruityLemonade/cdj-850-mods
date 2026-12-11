@@ -666,7 +666,7 @@ static __attribute__((noinline)) int wf_render_zoomed(u32 zoom, s32 play_frame, 
     s32 step = wf_zoom_step(zoom);
     u32 track_len = C850_TRACK_LENGTH;
     u32 r_idx = C850_RING_READ_INDEX;
-    u32 w_idx = C850_RING_WRITE_INDEX;
+    u32 w_idx = c850_ring_write_index();
     int ring_ok = 0;
     s32 r_frame = 0;
     u32 cur_track = 0;

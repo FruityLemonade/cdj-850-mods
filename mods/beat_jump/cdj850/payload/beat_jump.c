@@ -354,7 +354,7 @@ static u32 bj_loop_out(void)
  * before the write index. */
 static int __attribute__((noinline)) bj_ring_fits(u32 s0, u32 in, u32 out, s32 d, u32 *s1, u32 *so)
 {
-    u32 b = BJ_BEHIND_START, w = C850_RING_WRITE_INDEX;
+    u32 b = BJ_BEHIND_START, w = c850_ring_write_index();
 
     if (b >= C850_PCM_RING_SLOTS || w >= C850_PCM_RING_SLOTS)
         return 0;

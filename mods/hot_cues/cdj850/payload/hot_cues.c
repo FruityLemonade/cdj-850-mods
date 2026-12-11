@@ -683,7 +683,7 @@ static void hc_copy_ring_to_slot(u32 slot, u32 start_sec, u32 n)
 static int hc_ring_find_span(u32 f, u32 want, u32 *out_slot)
 {
     u32 cur = (u32)(u16)HC_PLAY_SECTOR;
-    u32 write_s = (u32)(u16)HC_WRITE_SECTOR;
+    u32 write_s = c850_ring_write_index();
     u32 behind_s = (u32)(u16)HC_BEHIND_START;
     u32 ahead, behind, fcur, start_s, k;
 
