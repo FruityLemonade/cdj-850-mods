@@ -1,6 +1,6 @@
 # CDJ-850 slip mode for scratch, backspin, reverse and pause
 
-Status: **implemented in `mods/loop_roll` (prototype, emulator-tested; never run on hardware).**
+Status: **implemented in `mods/loop_roll` ; tested on a CDJ-850, still in the Experimental build).**
 Builds on `mods/loop_roll` (the shadow playhead and the in-ring landing, `docs/cdj850-modding.md`
 section 12b). Facts tagged **[known]** are in the modding doc or the payload headers; **[emu]** /
 **[static]** are the resolved trace results.

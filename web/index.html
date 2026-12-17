@@ -14,7 +14,10 @@
   <div class="shell">
     <header class="masthead">
       <span class="brand"><span class="mark" aria-hidden="true"></span> CDJ-850 Mods</span>
-      <a href="https://github.com/FruityLemonade/cdj-850-mods">Source on GitHub</a>
+      <nav class="links">
+        <a href="#usbdjlink">USBdjLink</a>
+        <a href="https://github.com/FruityLemonade/cdj-850-mods">Source on GitHub</a>
+      </nav>
     </header>
 
     <main>
@@ -98,13 +101,36 @@
           <p class="version-help" id="version-help">Use one digit, a dot and two digits. The USB updater skips a matching version such as <code>1.14</code> over <code>1.14</code>. Use <code>0.13</code> for a modded build you can reinstall, then restore stock with the original <code>1.13</code> update.</p>
           <div class="warning">
             <strong>Firmware installation risk</strong>
-            <p>Every mod except the USB link and the features Experimental marks as untested has been tested on a CDJ-850. Both builds include the USB link (USBdjLink), which has only been tested in the emulator. Standard holds the mods with no known issues; Experimental adds Hot cues, the zoomed waveform and Slip mode (loop roll, reverse, scratch, pause), which still have minor issues, and 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump, which have not been tested on a deck. Custom firmware can still cause playback problems or leave the deck unable to boot, so keep the original update for recovery.</p>
+            <p>Every mod in both builds, including the USB link (USBdjLink), has been tested on a CDJ-850. Standard holds the mods with no known issues; Experimental adds Hot cues, the zoomed waveform, Slip mode (loop roll, reverse, scratch, pause), 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump, which still have kinks to iron out. Custom firmware can still cause playback problems or leave the deck unable to boot, so keep the original update for recovery.</p>
           </div>
           <button class="button primary" type="button" id="build" disabled>Repack firmware</button>
           <a class="button primary" id="download" download="C850MAIN.UPD" hidden>Download C850MAIN.UPD</a>
           <p class="status" id="status" role="status">Choose an original firmware file.</p>
         </section>
       </div>
+
+      <section class="panel link-panel" id="usbdjlink" aria-labelledby="link-heading">
+        <div class="panel-heading">
+          <span class="step" aria-hidden="true">USB</span>
+          <h2 id="link-heading">USBdjLink: play your library from a computer</h2>
+        </div>
+        <p class="section-note">Both builds include the USB link. With the free <a href="https://github.com/FruityLemonade/USBdjLink">USBdjLink bridge</a> running on a Mac, Linux or Windows computer, the deck's rear USB-B port browses rekordbox exports on the computer as if a stick were in the top port. Tested on real CDJ-850s.</p>
+        <div class="link-columns">
+          <div>
+            <span class="label">How to use it</span>
+            <ol>
+              <li>Install this firmware and build the bridge (<a href="https://github.com/FruityLemonade/USBdjLink#quick-start">quick start</a>).</li>
+              <li>Run <code>cdj850-bridge link-usb</code> and plug a rekordbox USB stick into the computer, or name an export folder.</li>
+              <li>Connect the deck's rear USB-B port to the computer and press <strong>USB + PC</strong> together.</li>
+              <li>Pick a drive with the rotary selector. The normal rekordbox browser opens.</li>
+            </ol>
+          </div>
+          <div>
+            <span class="label">How it works</span>
+            <p>On <strong>USB + PC</strong> the mod switches the deck's single USB controller to the rear port while it stays a player. The deck mounts the drive you pick as its normal USB drive, and every sector it reads is answered by the bridge from the stick, folder or image. With several decks on one bridge, memory cues, the Tag List and History are shared, INFO page 2 shows the other deck's beat phase, and <strong>BEAT SELECT + TEMPO</strong> / <strong>BEAT SELECT + INFO</strong> sync tempo or beats. <a href="https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md">More detail</a>.</p>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer>

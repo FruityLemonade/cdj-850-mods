@@ -13,10 +13,9 @@ from patch_update import conf_rows
 
 MODEL = "cdj850"
 
-# Two mod builds, both with the USB link. Standard holds the mods tested on a
-# CDJ-850 with no known issues; Experimental adds the ones that work but still
-# have minor issues and the ones not yet tested on a deck. The USB link has
-# been tested in the emulator only.
+# Two mod builds, both with the USB link. Every mod has been tested on a real
+# CDJ-850. Standard holds the ones with no known issues; Experimental adds the
+# ones that still have kinks to iron out.
 ALWAYS_ON = (
     "version_display",
     "bpm999",
@@ -31,7 +30,7 @@ SWITCHABLE = (
     "info_order",
     "browse",
 )
-# USBdjLink (mods/usbb_link). Emulator-tested only; its settings are in UTILITY.
+# USBdjLink (mods/usbb_link). Its settings are in UTILITY.
 LINK = (
     "usbb_link",
 )
@@ -40,7 +39,7 @@ KNOWN_ISSUES = (
     "waveform",
     "loop_roll",
 )
-# Experimental only, always on, no UTILITY item. Not tested on a deck.
+# Experimental only, always on, no UTILITY item. Still being refined.
 UNTESTED = (
     "hires",
     "wav_swap_half",
@@ -63,7 +62,7 @@ SWITCHABLE_LABELS = [
     "Browse played markers & BPM/key sort (UTILITY: BROWSE MODS)",
 ]
 LINK_LABELS = [
-    "USBdjLink: rear USB-B exports, Tempo Sync (BEAT SELECT + TEMPO) and Beat Sync (BEAT SELECT + INFO), emulator-tested only",
+    "USBdjLink: rear USB-B exports, Tempo Sync (BEAT SELECT + TEMPO) and Beat Sync (BEAT SELECT + INFO)",
 ]
 KNOWN_ISSUES_LABELS = [
     "Hot cues on BEAT 1/2/4 (UTILITY: HOT CUES + BEAT SELECT + RELOOP)",
@@ -71,20 +70,20 @@ KNOWN_ISSUES_LABELS = [
     "Slip mode: loop roll, reverse, scratch & pause (UTILITY: SLIP MODE + BEAT SELECT + LOOP OUT)",
 ]
 UNTESTED_LABELS = [
-    "96/88.2 kHz WAV/AIFF playback (experimental, emulator-tested only)",
+    "96/88.2 kHz WAV/AIFF playback",
     "Faster USB WAV decode (byte-swaps only the decoded PCM)",
-    "USB WAV decode in one pass (experimental)",
+    "USB WAV decode in one pass",
     "Beat Jump (prototype): BEAT SELECT + SEARCH ◀◀ / ▶▶ by the beat-loop size",
 ]
 
 BUILDS = {
     "stable": {
         "title": "Standard build",
-        "badge": "Link emulator-tested",
+        "badge": "Hardware tested",
         "description": (
-            "Every mod that has been tested on a CDJ-850 with no known issues, plus USBdjLink, "
-            "which mounts a computer's rekordbox export as the deck's USB source over the rear USB-B port "
-            "and has only been tested in the emulator. Optional mods are switched on the deck."
+            "Every mod with no known issues, all tested on a CDJ-850, plus USBdjLink, "
+            "which mounts a computer's rekordbox export as the deck's USB source over the rear USB-B port. "
+            "Optional mods are switched on the deck."
         ),
         "alwaysOn": ALWAYS_ON_LABELS + LINK_LABELS,
         "toggleable": SWITCHABLE_LABELS,
@@ -92,11 +91,11 @@ BUILDS = {
     },
     "experimental": {
         "title": "Experimental build",
-        "badge": "Untested features",
+        "badge": "Some kinks left",
         "description": (
-            "Standard plus Hot cues, the zoomed scrolling waveform and Slip mode (loop roll, reverse, scratch, pause), "
-            "which are hardware tested but still have minor known issues, and features that have not been tested on a deck: "
-            "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump."
+            "Standard plus Hot cues, the zoomed scrolling waveform, Slip mode (loop roll, reverse, scratch, pause), "
+            "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump. "
+            "All tested on a CDJ-850, but they still have kinks to iron out."
         ),
         "alwaysOn": ALWAYS_ON_LABELS + UNTESTED_LABELS + LINK_LABELS,
         "toggleable": SWITCHABLE_LABELS + KNOWN_ISSUES_LABELS,
