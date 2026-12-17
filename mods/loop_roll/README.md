@@ -1,6 +1,6 @@
 # loop_roll (CDJ-850 MAIN 1.13): slip mode — loop roll, reverse, scratch/backspin, and pause
 
-Default off. **Prototype**: emulator-tested only, never run on a deck.
+Default off. Tested on a CDJ-850; in the Experimental build while its remaining kinks are ironed out.
 
 | On the deck | Slip mode armed | Slip mode disarmed (default after power-on) |
 |---|---|---|

@@ -12,7 +12,7 @@ CDJ-850 during USB playback in the [emulator](https://github.com/FruityLemonade/
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod offered by this patcher except the USB link and the features listed under Untested has been tested on a CDJ-850; Hot cues, the zoomed waveform and Loop roll still have minor known issues and are only in the Experimental build. The USB link is in both builds and has been tested in the emulator only. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod offered by this patcher, including the USB link, has been tested on a CDJ-850. The Experimental build adds features that still have kinks to iron out. Keep the original update for recovery.
 
 ## How to use it
 
@@ -28,8 +28,8 @@ Your firmware file never leaves your computer. All the patching happens in the b
 
 | Build | What you get |
 |---|---|
-| **Standard** | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink, emulator-tested only). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform and Slip mode, which are hardware tested but still have minor known issues, and features not yet tested on a deck: 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump. |
+| **Standard** | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
+| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump. All are tested on a CDJ-850 but still have kinks to iron out. |
 | **Restore stock** | The unmodified Pioneer v1.13 firmware with a new version number, to roll back over a modded build. |
 
 ### Switching mods on the deck
@@ -50,7 +50,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **USB WIDE tempo** | Gives you ±100% tempo for USB tracks. | Press **TEMPO** to step through ±6%, ±10%, ±16% and **WIDE**, the same cycle as on a CD. |
 | **Loop resize** | Halves or doubles a playing loop, following the beat grid when the track has one. Doubling (`CALL ▶`) and first-half halving continue smoothly without jumping back to Loop-In; halving past the new out wraps immediately to Loop-In. | While a loop plays, press **CUE/LOOP CALL ◀** to halve it or **CALL ▶** to double it. Outside a loop the buttons work as normal. |
 | **Auto standby** | Lets you choose a standby timeout of 20, 40, 60 or 120 minutes instead of 4 hours. Also works on USB with a stick mounted (stock firmware never goes to standby there): idle time counts while browsing, paused or cued, and any key, rotary or tempo fader move restarts it. Playing or looping a track keeps the deck awake. | Turn on **AUTO STANDBY** in **UTILITY**, then set **STANDBY TIME** (default 20 MIN). |
-| **USB link ([USBdjLink](https://github.com/FruityLemonade/USBdjLink))** | Emulator-tested only. Lets the rear USB-B port export a computer's rekordbox library as the deck's USB source, with Tempo Sync and Beat Sync between two decks and an INFO page 2 phase meter. Needs the USBdjLink bridge on the computer; see [below](#play-from-a-computer-usbdjlink). | Tempo Sync is **BEAT SELECT + TEMPO**, Beat Sync is **BEAT SELECT + INFO**. The phase meter has a **PHASE METER** item in **UTILITY**. |
+| **USB link ([USBdjLink](https://github.com/FruityLemonade/USBdjLink))** | Lets the rear USB-B port export a computer's rekordbox library as the deck's USB source, with Tempo Sync and Beat Sync between two decks and an INFO page 2 phase meter. Needs the USBdjLink bridge on the computer; see [below](#play-from-a-computer-usbdjlink). | Tempo Sync is **BEAT SELECT + TEMPO**, Beat Sync is **BEAT SELECT + INFO**. The phase meter has a **PHASE METER** item in **UTILITY**. |
 
 ### Switchable (Standard and Experimental)
 
@@ -61,7 +61,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **INFO screen order** | **INFO ORDER** | Shows the playing BPM, Camelot key and rekordbox rating under the USB track title, for example `128.23 12A *****` (one asterisk per star). With **MASTER TEMPO** off, the key follows the pitch to the nearest semitone. | Press **INFO** on a USB track. The first page shows the title, the combined row and the waveform. Turn the jog for Artist, Rating and Key, then Album and Comment. |
 | **Browse history &amp; sort** | **BROWSE MODS** | Marks rekordbox USB tracks played for more than 20 seconds with `*` in **BROWSE** (up to 1,024 tracks per stick, cleared when the stick is stopped or removed, or the deck is switched off), and sorts the **TRACK** list by BPM or key. | Tap **MENU** in **BROWSE** to cycle **BPM**, **Key** and **Default**, then open the **TRACK** category. |
 
-### Minor known issues (Experimental only)
+### Experimental only: switchable, kinks left to iron out
 
 | Mod | UTILITY item | What it does | How to use it on the deck |
 |---|---|---|---|
@@ -69,13 +69,13 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Zoomed scrolling waveform** | **WAVEFORM**, **WAVE PLAYHEAD** | Replaces the **INFO** page 1 waveform strip with a live zoomed scrolling waveform. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: close (4 s), medium (16 s), whole track. Turn clockwise to zoom back in. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. |
 | **Slip mode** | **SLIP MODE** | Keeps a shadow playhead running at the tempo-fader speed during held beat-button loop rolls, **REV** reverse, **VINYL** scratch/backspin, and pause, then jumps back to where the track would have been (or the next quantize point with quantize on). The jog **VINYL** indicator blinks while slip mode is active. Holding **REV** for 1.5 s triggers momentary slip-reverse until released even when slip mode isn't armed; normal **REV** presses stay stock unless armed. | Enable in **UTILITY > SLIP MODE**. Press **BEAT SELECT + LOOP OUT** to arm/disarm slip mode in RAM (`SLIP ON`/`SLIP OFF`). Hold **BEAT 1**, **2**, **4** or **8** to roll, hold **REV** >= 1.5 s for momentary slip-reverse, or use **REV**, jog touch (**VINYL**), or **PLAY/PAUSE** while armed. |
 
-### Not yet tested on a deck (Experimental only, always on)
+### Experimental only: always on, kinks left to iron out
 
 | Mod | What it does | How to use it on the deck |
 |---|---|---|
-| **96 and 88.2 kHz WAV/AIFF playback** | Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. Tested in the emulator only, not yet on a deck. | Load the track as you would any other track. |
-| **Faster USB WAV decode** | Byte-swaps only the PCM the USB WAV decoder produced, and decodes each block in one pass. Decoded audio is unchanged. Emulator-tested only. | Nothing to do. |
-| **Beat Jump (prototype)** | **BEAT SELECT + SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). Emulator-tested only. | Hold **BEAT SELECT** and press **SEARCH**. |
+| **96 and 88.2 kHz WAV/AIFF playback** | Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. | Load the track as you would any other track. |
+| **Faster USB WAV decode** | Byte-swaps only the PCM the USB WAV decoder produced, and decodes each block in one pass. Decoded audio is unchanged. | Nothing to do. |
+| **Beat Jump (prototype)** | **BEAT SELECT + SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **SEARCH**. |
 
 ## Play from a computer: USBdjLink
 
@@ -88,7 +88,7 @@ Both builds include the firmware half of [USBdjLink](https://github.com/FruityLe
 
 **How it works.** On **USB+PC** the mod switches the deck's single USB controller to the rear port while keeping the deck a player, and adds a vendor interface the bridge talks to. The deck mounts the selected drive as its normal USB drive, and every sector its stock file system reads is sent to the bridge as a block request and answered from the computer. With several decks on one bridge, memory cues, the Tag List and History are shared, INFO page 2 shows the other deck's beat phase, and **BEAT SELECT + TEMPO** or **BEAT SELECT + INFO** syncs tempo or beats. The full explanation is in [How USBdjLink works](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md); the firmware side is described in [docs/usbb-link-firmware.md](docs/usbb-link-firmware.md).
 
-USBdjLink is experimental and has been tested mostly in the emulator. Keep a normal USB stick at hand.
+USBdjLink has been tested on real CDJ-850s.
 
 ## exFAT USB support
 
