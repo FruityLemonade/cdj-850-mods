@@ -4,10 +4,13 @@
 
 <p align="center">
   <a href="docs/img/decks/cdj850-face.png"><img src="docs/img/decks/cdj850-face.png" alt="CDJ-850 virtual deck with the display and illuminated controls" width="300"></a>
-  <a href="docs/img/decks/cdj850.png"><img src="docs/img/decks/cdj850.png" alt="CDJ-850 display during track playback" width="440"></a>
+</p>
+<p align="center">
+  <a href="docs/img/decks/cdj850-phase.png"><img src="docs/img/decks/cdj850-phase.png" alt="INFO Page 2 phase meter reading YOU / PEER: the deck's own beat grid on the bottom row and a linked peer's beats on the red strip above the progress bar" width="420"></a>
+  <a href="docs/img/decks/cdj850-waveform.png"><img src="docs/img/decks/cdj850-waveform.png" alt="INFO Page 1 with the zoomed scrolling waveform at close zoom: a snare roll, a one-beat gap and the drop coming in, with beat markers on the red strip" width="420"></a>
 </p>
 
-CDJ-850 during USB playback in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator).
+CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed scrolling waveform (Experimental build).
 
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser.
 
