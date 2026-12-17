@@ -1,20 +1,31 @@
-# Firmware mods
+# USB link firmware (USBdjLink)
 
-Payload mods for CDJ-850 MAIN 1.13, built with the emulator checkout's `mods/patch_main.py` and `mods/payloadbuild.py`.
+These mods are the firmware side of [USBdjLink](https://github.com/FruityLemonade/USBdjLink), which lets a CDJ-850 browse and play rekordbox exports on a computer through its rear USB-B port. The computer side, `cdj850-bridge`, is in the USBdjLink repository, along with [how it works](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md) and the [wire protocol](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/cdj850-block-layer.md).
+
+All three are payload mods for CDJ-850 MAIN 1.13. Only `usbb_link` ships in the [patcher](https://fruitylemonade.github.io/cdj-850-mods/) builds; the other two were proof-of-concept steps and are kept for the emulator checks.
 
 | Mod | Routines to select | What it does |
 | --- | --- | --- |
 | `usbb_sector` | `usbb_sector` | Serves one 512-byte sector over EP0 in PC mode (milestone 1). |
 | `usbb_ramdisk` | `usbb_ramdisk` | Mounts a FAT image linked into the payload as drive `C`. The image is `cdj850/payload/include/usbb_ramdisk.img`, built by `tools/make_ram_image.py`. |
-| `usbb_link` | All entries in [`mods/usbb_link/mod.conf`](mods/usbb_link/mod.conf) | Opens a computer-drive selector on USB+PC and mounts the selected export as `C`. Decks on the same export share memory cues and loops; a writable source also gets those edits in the track's ANLZ. With the Browse mod, they also share played markers. INFO Page 2 compares beat grids and shows the sync role. BEAT SELECT + TEMPO toggles Tempo Sync. BEAT SELECT + INFO enables Beat Sync, which supports quantized Play and master handoff. |
+| `usbb_link` | All entries in [`mods/usbb_link/mod.conf`](../mods/usbb_link/mod.conf) | Opens a computer-drive selector on USB+PC and mounts the selected export as `C`. Decks on the same export share memory cues and loops; a writable source also gets those edits in the track's ANLZ. With the Browse mod, they also share played markers. INFO Page 2 compares beat grids and shows the sync role. BEAT SELECT + TEMPO toggles Tempo Sync. BEAT SELECT + INFO enables Beat Sync, which supports quantized Play and master handoff. |
 
-The emulator's tools only find mods directly under its `mods` folder, so link each one there. Run this once per checkout:
+## Build an emulator flash
+
+Run from this checkout, with `CDJ_EMULATOR` pointing at a [cdj-850-emulator](https://github.com/FruityLemonade/cdj-850-emulator) checkout that has the stock flash in `extract/`:
 
 ```sh
-export CDJ850_EMU_DIR=~/Documents/cdj-nxs2
-for m in usbb_sector usbb_ramdisk usbb_link; do
-  ln -sfn "$PWD/firmware/mods/$m" "$CDJ850_EMU_DIR/mods/$m"
-done
+python3 mods/patch_main.py --model cdj850 --flash "$CDJ_EMULATOR/extract/cdj850/flash_cdj850.bin" \
+  /tmp/usbdjlink-link-flash.bin usbb_link usbb_link_irq usbb_link_source usbb_link_keys \
+  usbb_link_display usbb_phase_display usbb_phase_tx \
+  usbb_tempo_keys usbb_tempo_pitch usbb_tempo_display usbb_tempo_flash \
+  usbb_save_cue usbb_delete_cue usbb_store_memory_cue \
+  usbb_remove_memory_cue usbb_remove_legacy_cue usbb_record_history usbb_prepare_toggle
+python3 mods/payloadbuild.py /tmp/usbb_link_payload.bin usbb_link
 ```
 
-The links in `~/Documents/cdj-nxs2/mods` are relative (`../../USBdjLink/firmware/mods/<mod>`), so they break if either folder moves.
+The flash and the payload map (`/tmp/usbb_link_payload.map`) are what the USBdjLink check scripts take; see [Running USBdjLink against the emulator](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/emulator-and-tests.md).
+
+## Build records
+
+[usbb-link-builds](usbb-link-builds) holds the build notes for each experimental USB link update, `cdj850-1.27` to `cdj850-1.49`.
