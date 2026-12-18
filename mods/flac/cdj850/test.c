@@ -43,8 +43,8 @@ int main(int argc, char **argv)
             n = flac_read_sector(data);
             if (n < 0)
                 return 5;
-            if (n && fwrite(data, 1, all ? n * 4 : sizeof(data), stdout)
-                     != (size_t)(all ? n * 4 : sizeof(data)))
+            if (n && fwrite(data, 1, all ? (size_t)n * 4 : sizeof(data), stdout)
+                     != (all ? (size_t)n * 4 : sizeof(data)))
                 return 6;
         } while (all && n);
     }
