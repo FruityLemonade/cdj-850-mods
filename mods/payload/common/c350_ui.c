@@ -226,12 +226,25 @@ static void ui_text(volatile u8 *row, const char *t)
 /* Pool 0x0C0666A4 (read at 0x0C0665E8 in utility_display, level 2): draws
  * the list row. On a mod item, the same steps as utility_draw_list with the
  * item's row; otherwise stock. */
+int c350_version_draw(volatile u8 *row1, volatile u8 *row2) __attribute__((weak, noinline));
+int c350_version_draw(volatile u8 *row1, volatile u8 *row2)
+{
+    (void)row1;
+    (void)row2;
+    return 0;
+}
+
 void c350_ui_utility_draw(void)
 {
     const c350_ui_utility_item *it = ui_util_item(UI_UTIL_CURSOR);
     char row[C350_UI_ROW_CHARS + 1];
 
     if (it == 0) {
+        if (UI_UTIL_CURSOR == 4u && c350_version_draw(UI_TEXT_ROW1, UI_TEXT_ROW2)) {
+            UI_TEXT_MODE = 3;
+            UI_TEXT_COPY(3, 2);
+            return;
+        }
         UI_UTIL_DRAW_LIST();
         return;
     }
@@ -241,4 +254,90 @@ void c350_ui_utility_draw(void)
     ui_text(UI_TEXT_ROW2, row);
     c350_ui_utility_draws++;
     UI_TEXT_COPY(3, 2);
+}
+
+/* ---- Shared key filter chain (pool 0x0C0C84A8) & 1.5 s FL row-2 flash ---- */
+#define UI_KEYS_CHECK       C350_FN(0x0C0DC9B4, int, (void))
+#define UI_FLASH_MS         1500u
+
+static const char *ui_flash_msg;
+static u32 ui_flash_until;
+static u32 ui_flash_last;
+
+void c350_ui_flash(const char *msg)
+{
+    ui_flash_msg = msg;
+    ui_flash_until = C350_TICK_MS + UI_FLASH_MS;
+    ui_flash_last = 0;
+}
+
+static void ui_text_pad(volatile u8 *row, const char *t)
+{
+    u32 k = 0;
+
+    while (t[k] != '\0' && k < C350_UI_ROW_CHARS) {
+        row[k] = (u8)t[k];
+        k++;
+    }
+    while (k < C350_UI_ROW_CHARS)
+        row[k++] = ' ';
+    row[k] = 0;
+}
+
+static int ui_row_eq_pad(const volatile u8 *row, const char *msg)
+{
+    u32 k = 0;
+
+    while (msg[k] != '\0' && k < C350_UI_ROW_CHARS) {
+        if (row[k] != (u8)msg[k])
+            return 0;
+        k++;
+    }
+    while (k < C350_UI_ROW_CHARS) {
+        if (row[k++] != ' ')
+            return 0;
+    }
+    return row[k] == 0;
+}
+
+static void ui_flash_tick(void)
+{
+    u32 now;
+
+    if (ui_flash_msg == 0)
+        return;
+    now = C350_TICK_MS;
+    if ((s32)(now - ui_flash_until) >= 0) {
+        ui_flash_msg = 0;
+        ui_flash_last = 0;
+        UI_UTIL_REDRAW(1);
+        return;
+    }
+    if (UI_TEXT_ROW1[0] == 'U' && UI_TEXT_ROW1[1] == 'S' &&
+        UI_TEXT_ROW1[2] == 'B' && UI_TEXT_ROW1[3] == 'L')
+        return;
+    if (ui_flash_last == 0 || !ui_row_eq_pad(UI_TEXT_ROW2, ui_flash_msg)) {
+        ui_flash_last = now ? now : 1u;
+        UI_TEXT_MODE = 3;
+        ui_text_pad(UI_TEXT_ROW2, ui_flash_msg);
+        UI_TEXT_COPY(3, 2);
+    }
+}
+
+int c350_usbb_link_keys_ui(void) __attribute__((weak, noinline));
+int c350_usbb_link_keys_ui(void) { return 0; }
+
+void c350_loop_resize_keys(void) __attribute__((weak, noinline));
+void c350_loop_resize_keys(void) {}
+
+int c350_beat_jump_keys(void) __attribute__((weak, noinline));
+int c350_beat_jump_keys(void) { return 0; }
+
+int c350_ui_keys(void)
+{
+    (void)c350_usbb_link_keys_ui();
+    if (!c350_beat_jump_keys())
+        c350_loop_resize_keys();
+    ui_flash_tick();
+    return UI_KEYS_CHECK();
 }

@@ -1125,6 +1125,19 @@ void quant_loops_loop_in(void)
     quant_loops_in_count++;
 }
 
+/* Pool 0x0C0D3F2C (next_sector) in the state-5 CUE-in-pause path (0x0C0D3B34):
+ * snaps CUE while paused to the same quantize point LOOP IN would use. */
+volatile u32 quant_loops_cue_count;
+
+void quant_loops_cue_in(void)
+{
+    u32 before = quant_loops_in_count;
+
+    quant_loops_loop_in();
+    if (quant_loops_in_count != before)
+        quant_loops_cue_count++;
+}
+
 /* Pools 0x0C0D1688, 0x0C0D1984 and 0x0C0D1BB8 (audio_send_cmd) in the LOOP
  * OUT paths. */
 void quant_loops_loop_out(int cmd, int flag, u32 a3, int mode, int sector, int a6, int a7, int src)

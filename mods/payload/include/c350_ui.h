@@ -77,4 +77,8 @@ void c350_ui_utility_draw(void);                         /* pool 0x0C0666A4 */
 /* For tests: the row text an item draws (NUL-terminated, at most 13 chars). */
 void c350_ui_utility_row(const c350_ui_utility_item *it, char *out);
 
+/* ---- Shared key filter chain (pool 0x0C0C84A8 -> 0x0C0DC9B4) & FL flash ---- */
+int c350_ui_keys(void);
+void c350_ui_flash(const char *msg);
+
 #endif /* C350_UI_H */

@@ -66,7 +66,7 @@ def test_registry_and_mod_conf():
         assert m.edits == (sigpatch.Edit(struct.pack(">I", UNCACHED), struct.pack(">I", CACHED)),)
     conf = (ROOT / "mods" / "cached_decode_buf" / "mod.conf").read_text()
     assert "MOD_ENV=CDJ_MAIN_CACHED_DECODE_BUF+CDJ_MAIN_CACHED_DECODE_BUF_RATE\n" in conf
-    assert "MOD_DEFAULT=off" in conf and "MOD_MODELS=cdj850\n" in conf
+    assert "MOD_DEFAULT=off" in conf and "MOD_MODELS=cdj850,cdj350\n" in conf
     assert patch_main.with_loader(NAMES, "cdj850") == NAMES          # no payload, no loader
     assert patch_main.payload_folders(NAMES, "cdj850") == []
 

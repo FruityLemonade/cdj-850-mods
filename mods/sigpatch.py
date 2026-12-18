@@ -902,7 +902,8 @@ def patch_entries(profile, data, entries, names, payload, tag, report, spans):
         except NotApplied as ex:
             skip(str(ex))
             continue
-        moved = [op for k, op in enumerate(ops) if k not in pcrel and (
+        ext = {k + 1 for k, op in enumerate(ops[:-1]) if (op & 0xF00F) == 0x3001}
+        moved = [op for k, op in enumerate(ops) if k not in pcrel and k not in ext and (
                  op & 0xF000 in (0x9000, 0xA000, 0xB000, 0xD000)                     # pc-relative, bra, bsr
                  or op & 0xF900 == 0x8900 or op & 0xFF00 == 0xC700                    # bt/bf, mova
                  or op & 0xF0DF == 0x0003 or op & 0xF0FF in (0x400B, 0x402B, 0x404B)    # braf/bsrf, jsr, jmp, jsr/n
