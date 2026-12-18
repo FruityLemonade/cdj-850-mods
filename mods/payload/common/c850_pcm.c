@@ -11,6 +11,10 @@
  * word to c850_pcm_write (the second redirect finds it 'present') and names
  * 'c850_pcm' in PAYLOAD_COMMON. The dispatcher:
  *
+ *   pcm_zero_copy_source (mods/pcm_zero_copy) first points a source inside the
+ *                                         staging buffer pcm_rate_copy was told
+ *                                         to fill, but did not, at the decoded
+ *                                         block it would have copied
  *   hot_cues_pcm_write   (mods/hot_cues)  diverts a background cue decode to
  *                                         its SDRAM cache, else the stock write
  *   waveform_ring_changed (mods/waveform) then drops the cached levels of the
@@ -31,6 +35,13 @@ void hot_cues_pcm_write(u32 src, u32 n_longwords) __attribute__((weak, noinline)
 void hot_cues_pcm_write(u32 src, u32 n_longwords)
 {
     PCM_STOCK_WRITE(src, n_longwords);
+}
+
+u32 pcm_zero_copy_source(u32 src, u32 n_longwords) __attribute__((weak, noinline));
+u32 pcm_zero_copy_source(u32 src, u32 n_longwords)
+{
+    (void)n_longwords;
+    return src;
 }
 
 void waveform_ring_changed(u32 slot, u32 count) __attribute__((weak, noinline));
@@ -57,6 +68,7 @@ void c850_pcm_write(u32 src, u32 n_longwords)
     u32 frames = C850_PCM_WRITE_POS + n_longwords;
     u32 count = 0;
 
+    src = pcm_zero_copy_source(src, n_longwords);
     hot_cues_pcm_write(src, n_longwords);
     while (frames != 0u && count <= C850_PCM_RING_LAST_SLOT) {
         count++;

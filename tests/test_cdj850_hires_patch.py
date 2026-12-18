@@ -39,7 +39,7 @@ needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_
 POOLS = {
     0x0C08D404: (0x0C08E460, "hires_track_check_rate", 0x0C08D32C),
     0x0C0BF814: (0x0C0F95C0, "hires_pcm_rate_init", 0x0C0BF746),
-    0x0C0BFA4C: (0x0C0F95E6, "hires_pcm_rate_copy", 0x0C0BF894),
+    0x0C0BFA4C: (0x0C0F95E6, "c850_rate_copy", 0x0C0BF894),     # shared (common/c850_rate.c)
 }
 # DataPatch -> (address of the rewritten halfword, stock cmp/eq, patched cmp/ge)
 TAGS = {

@@ -12,8 +12,10 @@ Three PoolRedirects into the payload (payload/hires.c):
   sets the 48 kHz block pair (160 -> 147) after the stock init; for 88200 it
   runs the stock init as 44100, so pcm_rate_copy copies samples unchanged.
 * hires_rate_copy: pool word 0x0C0BFA4C, read by usb_decode_fill at
-  0x0C0BF894 to call pcm_rate_copy (0x0C0F95E6). For both rates the payload
-  first halves each block with a halfband FIR (96 -> 48 kHz, 88.2 -> 44.1 kHz).
+  0x0C0BF894 to call pcm_rate_copy (0x0C0F95E6). It points at the shared
+  c850_rate_copy (payload/common/c850_rate.c, also pcm_zero_copy's), which
+  calls hires_pcm_rate_copy: for both rates it first halves each block with a
+  halfband FIR (96 -> 48 kHz, 88.2 -> 44.1 kHz).
 
 Two DataPatches for the browser's tag readers, which have their own
 44.1/48 kHz whitelist and otherwise give up before the title (file name or
@@ -31,6 +33,8 @@ Each pool word has that one reader in MAIN 1.13. The two rate redirects
 belong to the hires mod (MOD_ENV) and do nothing on their own for other rates.
 """
 from sigpatch import Anchor, DataPatch, Edit, PoolRedirect
+
+PAYLOAD_COMMON = ('c850_rate',)
 
 
 def _redirect(what, sig, index, old, routine):
@@ -54,7 +58,7 @@ MODS = {
     # mov.l @(0x0C0BFA4C),r10; jsr @r10; mov #2,r6. Index 4 is the mov.l at 0x0C0BF894.
     'hires_rate_copy': _redirect('96/88.2 kHz WAV/AIFF: halfband decimation by 2 before the stock copy',
                                  [0xD46E, 0x55F4, 0x34AC, 0x57F1, 0xDA6D, 0x4A0B, 0xE602], 4,
-                                 0x0C0F95E6, 'hires_pcm_rate_copy'),
+                                 0x0C0F95E6, 'c850_rate_copy'),
     # wav_tag_read: cmp/eq r13,r0 (44100); bt/s ok; mov r0,r14; movi20 #48000,r13;
     # cmp/eq r13,r14 -> cmp/ge r13,r14; bt ok; bra fail.
     'hires_wav_tags': DataPatch(
