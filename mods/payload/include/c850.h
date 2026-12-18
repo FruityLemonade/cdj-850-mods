@@ -333,6 +333,11 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
  * pcm_rate_copy is a plain copy of the samples. */
 #define c850_pcm_rate_init             C850_FN(0x0C0F95C0, void, (u32 rate))
 #define c850_pcm_rate_copy             C850_FN(0x0C0F95E6, u32, (const s16 *src, void *dst, u32 channels, u32 samples, u32 *frames_out))
+/* common/c850_rate.c: the shared pool 0x0C0BFA4C target (c850_rate_copy) and
+ * what follows the rate mods in it (the copy, or pcm_zero_copy's pass-through) */
+u32 c850_rate_copy_tail(const s16 *src, void *dst, u32 channels, u32 samples, u32 *frames_out);
+/* payload/common/c850_ring_req.c: the stock cue prefill request after the cache restore. */
+void c850_ring_request_tail(int kind, int p2, u32 max, u32 pos, u32 count, u32 start, int p7);
 #define C850_PCM_SAMPLE_RATE           C850_U32(0x0CE6DBAC)
 #define C850_PCM_RATIO_IN              C850_U16(0x0CE6DBA8) /* input frames per block */
 #define C850_PCM_RATIO_OUT             C850_U16(0x0CE6DBAA) /* output frames per block */

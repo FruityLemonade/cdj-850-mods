@@ -154,7 +154,7 @@ def test_prefill_pool_is_a_gated_boot_pool():
     assert closure.hit(o, o + 4)                       # why it needs the gate
     assert PREFILL_POOL in GATED_BOOT_POOLS
     p = payloadbuild.build(["hot_cues"], "cdj850")
-    assert struct.unpack_from(">I", out, o)[0] == _sym(p, "__gate_hot_cues_ring_request")
+    assert struct.unpack_from(">I", out, o)[0] == _sym(p, "__gate_c850_ring_request")
     rep = validate.Report()
     validate.check_main_image(stock, out, MAIN_PROFILE, spans, rep, gated_boot_pools=GATED_BOOT_POOLS)
     assert rep.exit_code == 0, rep.text()

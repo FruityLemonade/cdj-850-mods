@@ -73,6 +73,8 @@ volatile u32 waveform_updates;
 volatile u32 waveform_rotary_events;
 volatile u32 waveform_pcm_hits;
 volatile u32 waveform_pwav_hits;
+volatile u32 waveform_render_skips;  /* ticks that reused the last render */
+volatile u8 waveform_no_memo;        /* tests: 1 = the reference: every tick renders, every slot asks stock */
 
 static volatile u8 wf_force_redraw = 1;
 static u8 wf_was_zoomed;
@@ -660,39 +662,100 @@ static u8 wf_apply_adapt(u32 level, int from_pcm)
     return wf_rel_to_byte[rel];
 }
 
-/* Render the next 100 columns and report whether they include any live PCM. */
-static __attribute__((noinline)) int wf_render_zoomed(u32 zoom, s32 play_frame, s32 playhead_col)
+/* What the last full render read, so that a tick with the same inputs (paused,
+ * cued, or the frame not stepped yet) can reuse wf_buf instead of rendering it
+ * again. The ring part of the key is wf_ring_gen (bumped by every ring write and
+ * by wf_adapt_reset) plus the read/write indices and the read slot's frame and
+ * track; the analysis buffers have no such counter, so their content is hashed,
+ * and only when the render read them. */
+typedef struct {
+    u32 zoom;
+    s32 play_frame;
+    s32 playhead_col;
+    u32 track_len;
+    u32 r_idx;
+    u32 w_idx;
+    s32 r_frame;
+    u32 cur_track;
+    u32 ring_gen;
+    u32 anlz_hash;
+} wf_render_key;
+
+static wf_render_key wf_memo_key;
+static u8 wf_memo_valid;
+static u8 wf_memo_used_pcm;
+static u8 wf_memo_used_anlz;
+static u8 wf_memo_ref;          /* wf_adapt_ref wf_buf was adapted with */
+static u32 wf_memo_active;      /* what one render adds to wf_pcm_active, ... */
+static u32 wf_memo_pcm_hits;    /* ... to waveform_pcm_hits ... */
+static u32 wf_memo_pwav_hits;   /* ... and to waveform_pwav_hits */
+
+/* Hash of the 400-bin PWAV and the 100-byte overview, the analysis the render
+ * falls back to for columns with no PCM. */
+static u32 wf_anlz_hash(void)
 {
-    s32 step = wf_zoom_step(zoom);
-    u32 track_len = C850_TRACK_LENGTH;
-    u32 r_idx = C850_RING_READ_INDEX;
-    u32 w_idx = c850_ring_write_index();
-    int ring_ok = 0;
-    s32 r_frame = 0;
-    u32 cur_track = 0;
+    const volatile u8 *pwav = (const volatile u8 *)C850_WAVEFORM_PWAV;
+    const volatile u8 *ov = (const volatile u8 *)C850_WAVEFORM_OVERVIEW;
+    u32 h = 0x811C9DC5u;
+    int i;
+
+    for (i = 0; i < 400; i++)
+        h = ((h << 5) | (h >> 27)) ^ (u32)pwav[i * 2] ^ ((u32)i << 8);
+    for (i = 0; i < WF_COLS; i++)
+        h = ((h << 5) | (h >> 27)) ^ (u32)ov[i] ^ ((u32)i << 16);
+    return h;
+}
+
+static int wf_key_equal(const wf_render_key *a, const wf_render_key *b)
+{
+    return a->zoom == b->zoom && a->play_frame == b->play_frame &&
+           a->playhead_col == b->playhead_col && a->track_len == b->track_len &&
+           a->r_idx == b->r_idx && a->w_idx == b->w_idx &&
+           a->r_frame == b->r_frame && a->cur_track == b->cur_track &&
+           a->ring_gen == b->ring_gen && a->anlz_hash == b->anlz_hash;
+}
+
+static void wf_adapt_columns(void)
+{
+    int col;
+
+    for (col = 0; col < WF_COLS; col++) {
+        u8 raw = wf_col_lvl[col];
+        wf_buf[col] = wf_apply_adapt((u32)(raw & 0x1Fu), (raw & 0x80u) != 0u);
+    }
+    wf_memo_ref = wf_adapt_ref;
+}
+
+/* Render 100 columns of levels into wf_col_lvl from the inputs in k. */
+static __attribute__((noinline)) int wf_render_columns(const wf_render_key *k, int ring_ok, int has_pwav,
+                                                       int fast)
+{
+    s32 step = wf_zoom_step(k->zoom);
+    u32 track_len = k->track_len;
+    u32 r_idx = k->r_idx;
+    s32 r_frame = k->r_frame;
+    u32 cur_track = k->cur_track;
+    u32 key_track = WF_SLOT_VALID_BIT | ((cur_track & 0x7FFu) << 20);
     s32 ahead = 0;
     s32 behind = 0;
-    int has_pwav = wf_pwav_available();
     int used_pcm = 0;
     int col;
 
-    if (r_idx < C850_PCM_RING_SLOTS && w_idx < C850_PCM_RING_SLOTS) {
-        r_frame = (s32)c850_ring_sector_to_frame((int)r_idx);
-        cur_track = c850_sector_to_track((int)r_idx);
-        ahead = (s32)((w_idx + C850_PCM_RING_SLOTS - r_idx) % C850_PCM_RING_SLOTS);
+    wf_memo_used_anlz = 0u;
+    if (ring_ok) {
+        ahead = (s32)((k->w_idx + C850_PCM_RING_SLOTS - r_idx) % C850_PCM_RING_SLOTS);
         behind = (s32)C850_PCM_RING_SLOTS - ahead - 1;
-        ring_ok = 1;
     }
 
     for (col = 0; col < WF_COLS; col++) {
-        s32 f0 = play_frame + (col - playhead_col) * step;
+        s32 f0 = k->play_frame + (col - k->playhead_col) * step;
         u32 max_lvl = 0u;
         u32 sum_lvl = 0u;
         u32 pcm_count = 0u;
-        int k;
+        int k2;
 
-        for (k = 0; ring_ok && k < step; k++) {
-            s32 f = f0 + k;
+        for (k2 = 0; ring_ok && k2 < step; k2++) {
+            s32 f = f0 + k2;
             s32 delta = f - r_frame;
             s32 s;
             u8 lvl;
@@ -707,12 +770,22 @@ static __attribute__((noinline)) int wf_render_zoomed(u32 zoom, s32 play_frame, 
                 s += (s32)C850_PCM_RING_SLOTS;
             else if (s >= (s32)C850_PCM_RING_SLOTS)
                 s -= (s32)C850_PCM_RING_SLOTS;
-            if (c850_ring_sector_to_frame(s) != (u32)f ||
-                c850_sector_to_track(s) != cur_track) {
-                continue;
+            /* USB: a slot whose key is (cur_track, f) was scanned when stock's
+             * labels put it there, and neither its labels nor its audio have
+             * changed since: on USB both are written only by the decoder's
+             * FUN_0C0C02D4 (labels in FUN_0C0C0346, then pcm_ring_write), and
+             * every such write clears the key (waveform_ring_changed). So the
+             * two stock lookups, which read the slot's 16-byte label record
+             * (0x0C750C3C), are skipped. Other sources fill the ring otherwise
+             * and always ask stock. */
+            if (fast && wf_slot_key[s] == (key_track | ((u32)f & 0xFFFFFu))) {
+                lvl = wf_slot_level[s];
+            } else {
+                if (c850_ring_sector_to_frame(s) != (u32)f ||
+                    c850_sector_to_track(s) != cur_track)
+                    continue;
+                lvl = wf_pcm_level_cached((u32)s, cur_track, (u32)f);
             }
-
-            lvl = wf_pcm_level_cached((u32)s, cur_track, (u32)f);
             pcm_count++;
             sum_lvl += lvl;
             if (lvl > max_lvl)
@@ -730,9 +803,9 @@ static __attribute__((noinline)) int wf_render_zoomed(u32 zoom, s32 play_frame, 
             waveform_pcm_hits += pcm_count;
             if (max_lvl == 0u) {
                 level = 0u;
-            } else if (zoom == WF_ZOOM_CLOSE) {
+            } else if (k->zoom == WF_ZOOM_CLOSE) {
                 level = max_lvl;
-            } else if (zoom == WF_ZOOM_MID) {
+            } else if (k->zoom == WF_ZOOM_MID) {
                 level = (max_lvl * 2u + sum_lvl / pcm_count) / 3u;
                 if (level == 0u)
                     level = 1u;
@@ -746,9 +819,11 @@ static __attribute__((noinline)) int wf_render_zoomed(u32 zoom, s32 play_frame, 
             /* A coarse whole-track bin can drown out valid PCM at a refill
              * boundary. Use analysis only for columns with no PCM at all. */
             max_lvl = 0u;
-            for (k = 0; k < step; k++) {
-                s32 f = f0 + k;
+            for (k2 = 0; k2 < step; k2++) {
+                s32 f = f0 + k2;
                 if (f >= 0) {
+                    if (track_len > 0u && (u32)f < track_len)
+                        wf_memo_used_anlz = 1u;
                     u8 lvl = wf_anlz_frame_level((u32)f, track_len, has_pwav);
                     if (lvl > max_lvl)
                         max_lvl = lvl;
@@ -757,15 +832,79 @@ static __attribute__((noinline)) int wf_render_zoomed(u32 zoom, s32 play_frame, 
             wf_col_lvl[col] = (u8)max_lvl;
         }
     }
+    return used_pcm;
+}
 
-    if (used_pcm)
-        wf_adapt_update(play_frame, track_len, has_pwav);
+/* Render the next 100 columns into wf_buf and report whether they include any
+ * live PCM. With the same inputs as the last render, the columns are kept and
+ * only what a render does besides them is repeated: the activity counters it
+ * adds to, and the adaptation, whose reference can still move while paused
+ * (wf_buf is then re-adapted). The result is the same as rendering again. */
+static int wf_render_zoomed(u32 zoom, s32 play_frame, s32 playhead_col)
+{
+    wf_render_key k;
+    int ring_ok = 0;
+    int has_pwav;
+    int used_pcm, hashed;
+    u32 active0, pcm0, pwav0;
+    /* USB only (source 2), see wf_render_columns; waveform_no_memo: the reference */
+    int fast = !waveform_no_memo && C850_SOURCE_INDEX == 2u;
 
-    for (col = 0; col < WF_COLS; col++) {
-        u8 raw = wf_col_lvl[col];
-        wf_buf[col] = wf_apply_adapt((u32)(raw & 0x1Fu), (raw & 0x80u) != 0u);
+    k.ring_gen = wf_ring_gen;
+    k.zoom = zoom;
+    k.play_frame = play_frame;
+    k.playhead_col = playhead_col;
+    k.track_len = C850_TRACK_LENGTH;
+    k.r_idx = C850_RING_READ_INDEX;
+    k.w_idx = c850_ring_write_index();
+    k.r_frame = 0;
+    k.cur_track = 0u;
+    k.anlz_hash = 0u;
+    if (k.r_idx < C850_PCM_RING_SLOTS && k.w_idx < C850_PCM_RING_SLOTS) {
+        k.r_frame = (s32)c850_ring_sector_to_frame((int)k.r_idx);
+        k.cur_track = c850_sector_to_track((int)k.r_idx);
+        ring_ok = 1;
+    }
+    has_pwav = wf_pwav_available();
+
+    /* hashed before rendering: a change that lands during the render must
+     * not be taken for what the render read */
+    hashed = wf_memo_used_anlz;      /* the last render read them: this one likely will */
+    if (hashed)
+        k.anlz_hash = wf_anlz_hash();
+    if (fast && wf_memo_valid) {
+        if (wf_key_equal(&k, &wf_memo_key)) {
+            waveform_render_skips++;
+            wf_pcm_active += wf_memo_active;
+            waveform_pcm_hits += wf_memo_pcm_hits;
+            waveform_pwav_hits += wf_memo_pwav_hits;
+            if (wf_memo_used_pcm)
+                wf_adapt_update(play_frame, k.track_len, has_pwav);
+            if (wf_adapt_ref != wf_memo_ref)
+                wf_adapt_columns();
+            return wf_memo_used_pcm;
+        }
     }
 
+    active0 = wf_pcm_active;
+    pcm0 = waveform_pcm_hits;
+    pwav0 = waveform_pwav_hits;
+    used_pcm = wf_render_columns(&k, ring_ok, has_pwav, fast);
+    wf_memo_active = wf_pcm_active - active0;
+    wf_memo_pcm_hits = waveform_pcm_hits - pcm0;
+    wf_memo_pwav_hits = waveform_pwav_hits - pwav0;
+
+    if (used_pcm)
+        wf_adapt_update(play_frame, k.track_len, has_pwav);
+    wf_adapt_columns();
+
+    if (!wf_memo_used_anlz)
+        k.anlz_hash = 0u;
+    wf_memo_key = k;
+    wf_memo_used_pcm = (u8)used_pcm;
+    /* analysis read but not hashed beforehand: the next tick renders in full
+     * (and hashes first) */
+    wf_memo_valid = (u8)(fast && (hashed || !wf_memo_used_anlz));
     return used_pcm;
 }
 

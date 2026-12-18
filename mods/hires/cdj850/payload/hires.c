@@ -11,10 +11,11 @@
  *     88200: stock init as 44100 (pcm_rate_copy then copies samples as they
  *     are) and a fresh filter. Stock's own 88200 block pair (640 frames in) is
  *     never used.
- * hires_pcm_rate_copy     pool word 0x0C0BFA4C (usb_decode_fill): decimates
- *     the block by 2 in place with a halfband FIR, then hands the frames to
- *     the stock copy: at 48 kHz its cubic resampler makes 44.1 kHz as for a
- *     48 kHz file; at 44.1 kHz it copies them.
+ * hires_pcm_rate_copy     pool word 0x0C0BFA4C (usb_decode_fill), through the
+ *     shared c850_rate_copy (common/c850_rate.c): decimates the block by 2 in
+ *     place with a halfband FIR, then hands the frames on (c850_rate_copy_tail)
+ *     to the stock copy: at 48 kHz its cubic resampler makes 44.1 kHz as for a
+ *     48 kHz file; at 44.1 kHz it copies them (or pcm_zero_copy leaves them).
  *
  * Filters, Kaiser windowed, Q15, 2 * ncoef - 1 frames of delay, not compensated:
  *   96 kHz:   63 taps, beta 7.75. Ripple 0.002 dB to 20 kHz, 77 dB from
@@ -249,5 +250,5 @@ u32 hires_pcm_rate_copy(s16 *src, void *dst, u32 channels, u32 samples, u32 *fra
         hires_diagnostics.frames_out += half;
         samples = half * 2;
     }
-    return c850_pcm_rate_copy(src, dst, channels, samples, frames_out);
+    return c850_rate_copy_tail(src, dst, channels, samples, frames_out);
 }

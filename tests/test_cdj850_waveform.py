@@ -734,6 +734,201 @@ def test_interpreter_refilled_ring_slot_is_rescanned_not_stale():
     _call(p, mem, "waveform_hook", 0, 0)
     assert mem.read(WF_SAMPLES, 4)[0] >= 13
 
+# ---- interpreter: the render reuse and the slot fast path change no pixel ----
+
+RING_SLOTS = 2400                                      # the waveform's table; stock has 2401
+TRK_TABLE, FRM_TABLE, CALLS = 0x0D100000, 0x0D110000, 0x0D120000
+
+
+def _ring_stubs(mem):
+    """sector_to_track and ring_sector_to_frame as lookups in tables the test can change,
+    each counting its calls (CALLS: track, CALLS + 4: frame)."""
+    for addr, table, counter in ((0x0C00586C, TRK_TABLE, CALLS), (0x0C00851E, FRM_TABLE, CALLS + 4)):
+        at = addr & ~3                                  # .text starts 4-aligned: pad with a nop
+        mem.add(at, _asm(at, ("nop\n" if addr != at else "") + """
+            mov.l   cnt,r1
+            mov.l   @r1,r2
+            add     #1,r2
+            mov.l   r2,@r1
+            mov.l   tab,r1
+            shll2   r4
+            add     r4,r1
+            rts
+            mov.l   @r1,r0
+            .balign 4
+        cnt: .long %#x
+        tab: .long %#x
+        """ % (counter, table)))
+    mem.add(TRK_TABLE, bytes(4 * (RING_SLOTS + 1)))
+    mem.add(FRM_TABLE, bytes(4 * (RING_SLOTS + 1)))
+    mem.add(CALLS, bytes(8))
+
+
+def _label(mem, slot, frame, track):
+    mem.put32(FRM_TABLE + 4 * slot, frame & 0xFFFFFFFF)
+    mem.put32(TRK_TABLE + 4 * slot, track)
+
+
+def _fill(mem, slot, amp):
+    """One ring sector of a square wave of amplitude amp (0 = silence)."""
+    pcm = struct.pack(">hh", amp, -amp) * (PCM_SECTOR_BYTES // 4)
+    mem.write(PCM_RING + slot * PCM_SECTOR_BYTES, pcm)
+
+
+def _amp(frame):
+    """Mostly silence, a few loud sectors and some quiet ones: few active hits per render, so
+    the adaptation's thresholds are crossed while paused, not in the first render."""
+    if frame % 37 == 0:
+        return 0x3000
+    if frame % 11 == 0:
+        return 0x0300
+    return 0
+
+
+def _call_long(p, mem, name, *args):
+    cpu = Sh2a(mem)
+    cpu.r[15] = 0x0DE00000
+    for i, a in enumerate(args):
+        cpu.r[4 + i] = a & 0xFFFFFFFF
+    cpu.run(_sym(p, name), Sh2a.RET, limit=20000000)
+    return cpu.steps
+
+
+def _waveform_scenario(no_memo, source=2):
+    """Drive waveform_hook through playing, paused and changing states; return every tick's
+    (samples, changed flag) and the payload's counters."""
+    p = payloadbuild.build(MODS, "cdj850")
+    mem = _mem(p)
+    mem.add(0x0C1E1090, bytes(0x40))                   # service-mode gate bytes (0 = mods on)
+    mem.add(PCM_RING, bytes((RING_SLOTS + 1) * PCM_SECTOR_BYTES))
+    _ring_stubs(mem)
+    mem.write(_sym(p, "waveform_no_memo"), bytes([no_memo]))
+    mem.write(SOURCE_INDEX, bytes([source]))
+    mem.write(PLAYER_STATE_BASE + source, b"\x03")       # playing
+    mem.write(INFO_TRACK, struct.pack(">h", 7))
+    mem.put32(TRACK_LEN, 20000)
+    mem.put32(DISPLAY_MODE, 10)
+    pwav = bytearray(800)
+    for i in range(400):
+        pwav[2 * i] = 27 if 40 <= i < 60 else (i * 7) % 24   # loud bins around the play frame
+    mem.write(WF_PWAV, bytes(pwav))
+    mem.write(WF_OVERVIEW, bytes((i * 5) % 16 for i in range(100)))
+
+    # the ring: read slot 2390 holds frame 2400, the next 60 slots (wrapping past 2399) are
+    # written; the slots behind hold the frames before
+    r_idx, frame0 = 2390, 2400
+    for k in range(-300, 60):
+        s = (r_idx + k) % RING_SLOTS
+        _label(mem, s, frame0 + k, 7)
+        _fill(mem, s, _amp(frame0 + k))
+    state = {"r": r_idx, "w": (r_idx + 60) % RING_SLOTS, "frame": frame0}
+    ticks = []
+    steps = [0]
+
+    def tick(clobber=False):
+        mem.write(RING_READ, struct.pack(">H", state["r"]))
+        mem.write(RING_WRITE, struct.pack(">H", state["w"]))
+        mem.put32(PLAY_FRAME, state["frame"])
+        mem.put32(WF_CHANGED, 0)
+        if clobber:
+            mem.write(WF_SAMPLES, bytes(100))           # the stock stager's own image
+        steps[0] += _call_long(p, mem, "waveform_hook", 0, 0)
+        ticks.append((mem.read(WF_SAMPLES, 100), mem.u32(WF_CHANGED)))
+
+    def write_slots(first, frames, amp_of, track=7):
+        for i, f in enumerate(frames):
+            s = (first + i) % RING_SLOTS
+            _label(mem, s, f, track)
+            _fill(mem, s, amp_of(f))
+        _call(p, mem, "waveform_ring_changed", first, len(frames))
+
+    for _ in range(4):                                  # playing: frame and read slot move on
+        tick()
+        state["frame"] += 1
+        state["r"] = (state["r"] + 1) % RING_SLOTS
+    for i in range(30):                                 # paused: the adaptation still moves
+        tick(clobber=(i % 7 == 3))
+    # refill while paused: 20 more slots ahead, loud
+    write_slots(state["w"], [state["frame"] + 56 + i for i in range(20)], lambda f: 0x5000)
+    state["w"] = (state["w"] + 20) % RING_SLOTS
+    for _ in range(5):
+        tick()
+    # a slot in view rewritten in place with other audio of the same frame
+    s = (state["r"] + 3) % RING_SLOTS
+    write_slots(s, [state["frame"] + 3], lambda f: 0x6000)
+    for _ in range(3):
+        tick()
+    # a slot relabelled without being rewritten (no ring_changed): never on USB, where labels are
+    # written with the audio (FUN_0C0C0346 then pcm_ring_write), so only other sources see it
+    if source != 2:
+        _label(mem, (state["r"] + 5) % RING_SLOTS, 999999, 7)
+        for _ in range(3):
+            tick()
+    # the analysis changes while paused (PWAV dropped: the no-PWAV adaptation takes over)
+    mem.write(WF_PWAV, bytes(800))
+    for _ in range(60):
+        tick()
+    mem.write(WF_OVERVIEW, bytes((i * 3) % 16 for i in range(100)))
+    for _ in range(3):
+        tick()
+    # zoom out twice, paused and playing
+    for zoom in (1, 2):
+        mem.put32(_sym(p, "waveform_zoom"), zoom)
+        for i in range(6):
+            tick()
+            if i >= 3:
+                state["frame"] += 1
+    # a distant seek: the ring restarts at slot 120 with the same alignment as before
+    state["r"], state["frame"] = 120, 9000
+    write_slots(120, [9000 + i for i in range(40)], lambda f: 0x2000 if f % 3 else 0)
+    state["w"] = 160
+    for _ in range(5):
+        tick()
+    # a track change
+    mem.write(INFO_TRACK, struct.pack(">h", 8))
+    write_slots(120, [9000 + i for i in range(40)], lambda f: 0x4000, track=8)
+    for _ in range(5):
+        tick()
+    counters = {name: mem.u32(_sym(p, name)) for name in
+                ("waveform_updates", "waveform_pcm_hits", "waveform_pwav_hits", "waveform_render_skips")}
+    counters["sector_to_track"] = mem.u32(CALLS)
+    counters["ring_sector_to_frame"] = mem.u32(CALLS + 4)
+    counters["instructions"] = steps[0]
+    return ticks, counters
+
+
+@needs_toolchain
+def test_interpreter_render_reuse_and_slot_fast_path_match_the_reference():
+    """Every tick of the optimised display path (render reused while its inputs stand still,
+    sector_to_track skipped for a slot whose cache key matches) shows exactly what the
+    reference path (waveform_no_memo: every tick renders, every slot asks stock) shows."""
+    ref, ref_n = _waveform_scenario(1)
+    opt, opt_n = _waveform_scenario(0)
+    assert len(ref) == len(opt)
+    for i, (a, b) in enumerate(zip(ref, opt)):
+        assert a == b, "tick %d: %s != %s" % (i, a, b)
+    assert len({t[0] for t in ref}) > 8                 # the scenario does change the picture
+    for name in ("waveform_updates", "waveform_pcm_hits", "waveform_pwav_hits"):
+        assert opt_n[name] == ref_n[name], name
+    assert ref_n["waveform_render_skips"] == 0
+    assert opt_n["waveform_render_skips"] >= 90
+    assert opt_n["sector_to_track"] * 10 < ref_n["sector_to_track"], (opt_n, ref_n)
+    assert opt_n["ring_sector_to_frame"] * 10 < ref_n["ring_sector_to_frame"], (opt_n, ref_n)
+    assert opt_n["instructions"] * 2 < ref_n["instructions"], (opt_n, ref_n)
+
+
+@needs_toolchain
+def test_interpreter_other_sources_keep_the_reference_path():
+    """Off USB the ring is filled otherwise (CD), so neither shortcut is taken: a slot relabelled
+    without a write drops out at once, as before."""
+    ref, ref_n = _waveform_scenario(1, source=1)
+    opt, opt_n = _waveform_scenario(0, source=1)
+    assert ref == opt
+    assert {k: v for k, v in opt_n.items() if k != "instructions"} == \
+        {k: v for k, v in ref_n.items() if k != "instructions"}
+    assert opt_n["waveform_render_skips"] == 0
+
+
 # ---- live ----
 
 def _udp(deck, msg):

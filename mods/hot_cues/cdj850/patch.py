@@ -38,7 +38,7 @@ outside the boot-critical closure (mods/bootcrit.py; tests/test_cdj850_hot_cues.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui', 'c850_pcm')
+PAYLOAD_COMMON = ('c850_ui', 'c850_pcm', 'c850_ring_req')
 
 # Tail of display_stage_bpm, as in mods/bpm999/cdj850/patch.py.
 BPM_SITE = dict(
@@ -93,7 +93,7 @@ MODS = {
     'hot_cues_prefill': _redirect(
         'hot cues: a short ring prefill after a hot-cue CALL (gated, audio task)',
         [0x6560, 0xD760, 0xD262, 0x420B, 0x66D3, 0x7F0C], 2,
-        0x0C008C8A, 'hot_cues_ring_request'),
+        0x0C008C8A, 'c850_ring_request'),          # payload/common/c850_ring_req.c, shared with fast_prefill
     # 0x0C0F732E: mov.l @(0x0C0F739C),r7; mov.l r1,@r15; mov.l @(0x0C0F73A8),r2; mov.l @(0x0C0F73AC),r1;
     # jsr @r2; mov.b @r1,r5 -- USB playback read-ahead request in player_tick_usb_playback.
     'hot_cues_play_req': _redirect(

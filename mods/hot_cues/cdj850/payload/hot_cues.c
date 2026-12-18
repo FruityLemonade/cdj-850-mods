@@ -881,7 +881,7 @@ void hot_cues_ring_request(int kind, int p2, u32 max, u32 pos, u32 count, u32 st
         }
     }
     hot_cues_prefill_last = count;
-    HC_RING_REQUEST(kind, p2, max, pos, count, start, p7);
+    c850_ring_request_tail(kind, p2, max, pos, count, start, p7);   /* fast_prefill, then stock */
 }
 
 /* Pool 0x0C0F73A8 inside player_tick_usb_playback (case 0x10): skip sending a
