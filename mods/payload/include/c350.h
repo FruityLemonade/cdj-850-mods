@@ -93,9 +93,26 @@ typedef signed int s32;
 #define C350_AUDIO_LOOP_PLAYING C350_U8(0x0C7E4F24)   /* set by the out-record builder 0x0C00A7E0 */
 #define C350_TICK_MS            C350_U32(0x0CD2DCC0)  /* +1 per 1 ms tick */
 
+/* ---- Keys (K0..K2 and previous copy at K0 + 8) ---- */
+#define C350_KEY_K0             C350_U16(0x0CD48508)
+#define C350_KEY_K1             C350_U16(0x0CD4850A)
+#define C350_KEY_K2             C350_U16(0x0CD4850C)
+#define C350_KEY_PREV_K0        C350_U16(0x0CD48510)
+#define C350_KEY_PREV_K1        C350_U16(0x0CD48512)
+#define C350_KEY_PREV_K2        C350_U16(0x0CD48514)
+#define C350_K0_SEARCH_FWD      (1u << 4)
+#define C350_K0_SEARCH_REV      (1u << 5)
+#define C350_K0_LOOP_DIV_PLUS   (1u << 8)
+#define C350_K0_LOOP_DIV_MINUS  (1u << 9)
+#define C350_K2_BPM_LOCK        (1u << 2)
+
 /* ---- Loops ---- */
 #define C350_LOOP_IN_SECTOR     C350_U16(0x0C7E4D5C)  /* in record +0x10: its ring sector */
 #define C350_LOOP_OUT_RECORD    C350_U32(0x0C7E4D60)  /* applied out frame the feeder tests (+0x10 sector) */
+#define C350_LOOP_OUT_A         0x0C7E4D60u
+#define C350_LOOP_OUT_B         0x0C7E4D74u
+#define C350_LOOP_OUT_SECTOR_A  C350_U16(0x0C7E4D70)
+#define C350_LOOP_OUT_SECTOR_B  C350_U16(0x0C7E4D84)
 #define C350_LOOP_ACTIVE        C350_U8(0x0CD48BD1)
 #define C350_LOOP_OUT_CMD       C350_U32(0x0CD48CCC)
 #define C350_LOOP_D1C0          C350_U32(0x0CD48574)
@@ -119,6 +136,14 @@ typedef signed int s32;
 #define c350_sector_track       C350_FN(0x0C006950, u32, (int sector))
 #define c350_next_sector        C350_FN(0x0C006A92, void, (void))
 #define c350_state4_keys        C350_FN(0x0C0D28AC, void, (void))
+#define c350_frame_msf          C350_FN(0x0C006D36, void, (u32 frame, u16 *track, u16 *msf, int z))
+#define c350_clear_divide_state C350_FN(0x0C0163D4, void, (void))
+#define c350_irq_save           C350_FN(0x0C0BAF62, u32, (void))
+#define c350_irq_restore        C350_FN(0x0C0BAF6C, void, (u32 sr))
 #define c350_beat_grid_frame(i) ((C350_GRID_TIME_MS(i) * 75u + 500u) / 1000u)
+
+/* ---- Shared payload helpers (c350_ring.c) ---- */
+u32 c350_read_pos(void);
+int c350_ring_jump(u32 pos);
 
 #endif /* C350_H */

@@ -30,4 +30,15 @@ LOADER_STARTUP = Startup(
 # words (flac) and utility_display's word for utility_draw_list (0x0C0666A4,
 # read at 0x0C0665E8 only at UTILITY level 2; quant_loops' shared c350_ui
 # list). The validator requires the stock branches of their service-mode gates.
-GATED_BOOT_POOLS = frozenset((0x0C055BA4, 0x0C055634, 0x0C055644, 0x0C0B32D0, 0x0C0666A4))
+GATED_BOOT_POOLS = frozenset((
+    0x0C055BA4, 0x0C055634, 0x0C055644, 0x0C0B32D0, 0x0C0666A4,
+    # exfat mount & type-3 FAT dispatcher words (service-mode updates run stock FAT)
+    0x0C01D520, 0x0C01D528,
+    0x0C0F8B58, 0x0C0F8B5C, 0x0C0F8B68, 0x0C0F8B6C, 0x0C0F8B78,
+    0x0C0F8DE0, 0x0C0F8DEC, 0x0C0F8DF4, 0x0C0F8DFC, 0x0C0F8E00,
+    0x0C0F8E08, 0x0C0F8E10, 0x0C0F902C, 0x0C0F9034, 0x0C0F9058,
+    0x0C0F905C, 0x0C0F9068, 0x0C0F92A8, 0x0C0F92B8, 0x0C0F92C0,
+    0x0C0F92CC, 0x0C0F92D4, 0x0C0F92DC, 0x0C0F94D0, 0x0C0F94F4,
+    # usbb_link USB-B IRQ and FL text copy words (service-mode updates run stock)
+    0x0C0F6304, 0x0C06901C,
+))

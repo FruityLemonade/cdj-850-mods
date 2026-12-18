@@ -80,6 +80,11 @@ MODS = {
         'quant loops: LOOP IN on the nearest grid beat (state 4)',
         [0xD21D, 0x424B, 0xD13D, 0x414B, 0xDD3D, 0xD73D, 0x470B, 0x64D1], 2,
         NEXT_SECTOR, 'quant_loops_loop_in'),
+    # 0x0C0D3DA4: mov.l @(0x0C0D3F2C),r13; jsr @r13; mov.b r7,@r1 (state 5 CUE in pause)
+    'quant_loops_cue_in': _redirect(
+        'quant loops: CUE in pause snaps to the nearest quantize point',
+        [0xE701, 0xD161, 0xDD61, 0x4D0B, 0x2170, 0xD261, 0xDE61, 0x4E0B], 2,
+        NEXT_SECTOR, 'quant_loops_cue_in'),
     # 0x0C0D1628: mov #1,r4; mov #2,r5; mov.l @(0x0C0D1688),r3; jsr @r3 (LOOP OUT path 1)
     'quant_loops_loop_out': _redirect(
         'quant loops: LOOP OUT on the nearest grid beat after the loop in',
