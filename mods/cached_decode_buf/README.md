@@ -51,3 +51,13 @@ Each `cache_run.py` run covers boot and 37 s of playback (53 s of guest time) fo
 | WAV 48 kHz | 14,801,924 → 153,712 | +5.7 % | +4.1 % | +8.9 % |
 
 Most of the change is in `wav_decode_block`: for WAV 44.1 kHz, 7,060,480 uncached accesses become 74,398 read misses and 40,016 write-backs. In `memcpy_entry` and `memcpy_block32`, 1.8 M uncached reads become cached ones.
+
+## Hardware test build (1.18)
+
+`tools/cached_decode_buf_build.py` adds this mod to an Experimental update made by the web patcher, for the 24-bit 88.2/96 kHz underrun tests in issue #24. It changes only the two pool words above, then repacks and checks the update:
+
+```sh
+python3 tools/cached_decode_buf_build.py Experimental/C850MAIN.UPD test118/C850MAIN.UPD
+```
+
+It refuses an input without the `hires` rate gate and the `wav_one_pass` entry redirect. The output gets version 1.18 by default (`--version D.DD`). Run on a fresh Experimental build, it gives the same MAIN image as the patcher with `cached_decode_buf` added to that build.
