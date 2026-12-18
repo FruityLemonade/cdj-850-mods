@@ -188,7 +188,24 @@ class Grid:
             j += 1
         if bpm and q <= 512 and (j > last or j >= self.n):
             return q * 7875000, bpm
-        return (self.grid_ms(i, p0 + q) - self.grid_ms(i, p0)) * 21, 1
+        ms = self.grid_ms(i, p0 + q) - self.grid_ms(i, p0)
+        t = self.tempo_len(i, p0, q, ms) if q <= 512 else None
+        if t is not None:
+            return t, 64
+        return ms * 21, 1
+
+    def tempo_len(self, i, p0, q, ms):
+        """quant_loops' ql_tempo_len: the length summed over the beats' own tempos in 1/(40 x 64)
+        blocks, when it agrees with the ms times within 1 ms; else None."""
+        p, end, total = p0, p0 + q, 0
+        while p < end:
+            j, k = i + p // 16, min(16 - (p & 15), end - p)
+            if j >= self.n or not self.e[j][1]:
+                return None
+            bpm, a = self.e[j][1], k * 7875000
+            total += (a // bpm) * 64 + ((a % bpm) * 64 + bpm // 2) // bpm
+            p += k
+        return total if abs(total - ms * 21 * 64) <= 21 * 64 else None
 
     def point_loop(self, i, s, q):
         """(in_blk, a0, num, den) of the loop q/16 beats long from grid point (i, s)."""

@@ -169,7 +169,7 @@ def test_average_over_1000_passes_is_exact(label, i, q):
     if label == "120->133.33" and i == 40:
         assert b[2:] == (q * 7875000, 13333)                  # constant 133.33 over the loop
     if i == 30:
-        assert b[3] == 1                                      # a tempo change inside: ms * 21
+        assert b[3] == 64                                     # a tempo change inside: the tempo sum
     lens = []
     d.put_pos(b[0])
     for _ in range(1000):
@@ -186,8 +186,65 @@ def test_average_over_1000_passes_is_exact(label, i, q):
     if label.startswith("128"):
         assert exact == 64 * 7875000 / (40 * 12800) == 984.375 * q / 64
     bpm = entries[i][1] / 100
-    if b[3] != 1:
+    if b[3] not in (1, 64):
         assert abs(exact - q / 16 * 60 / bpm * 525) < 1e-6
+
+
+def dynamic_grid(n=200):
+    """A grid as rekordbox's Dynamic analysis writes it: the tempo moves every beat (127.90 to
+    128.10), the beat times are whole ms."""
+    out, t = [], 350.0
+    for k in range(n):
+        bpm = 12790 + (k * 7) % 21
+        out.append((k % 4 + 1, bpm, round(t)))
+        t += 6000000.0 / bpm
+    return out
+
+
+def tempo_blocks(entries, i, p0, q):
+    """The exact length of q/16 beats from step p0 of beat i, each beat at its own tempo, blocks."""
+    t, p = 0.0, p0
+    while p < p0 + q:
+        k = min(16 - (p & 15), p0 + q - p)
+        t += k / 16 * 6000000 / entries[i + p // 16][1]
+        p += k
+    return t * 21 / 40
+
+
+@needs_toolchain
+@pytest.mark.parametrize("i,p0,q", [(30, 0, 16), (31, 8, 8), (40, 0, 64), (50, 4, 4)])
+def test_tempo_change_every_beat_does_not_drift(i, p0, q):
+    """Every beat at another tempo (Dynamic analysis): the length is the tempos' sum, not the
+    difference of two whole-ms beat times, which is up to 1 ms off every pass and drifted (a 1-beat
+    loop: up to 0.2 %, tens of ms a minute against the other deck). 1000 wraps stay within half a
+    block (plus the sum's rounding) of the exact tempo time from the in."""
+    entries = dynamic_grid()
+    d = Deck(entries)
+    b = d.arm(i, p0, q)
+    assert b[3] == 64
+    # the payload's own length: quant_loops_block_len(i, p0, q, &num, &den), den on the stack
+    out = 0x0DDF0000
+    d.mem.add(out, bytes(8))
+    cpu = d.Sh2a(d.mem)
+    cpu.r[15] = 0x0DDFFF00
+    cpu.r[4:8] = [i, p0, q, out]
+    d.mem.put32(0x0DDFFF00, out + 4)
+    cpu.run(payloadbuild.lookup(d.p.symbols, "quant_loops_block_len"), d.Sh2a.RET)
+    assert (d.mem.u32(out), d.mem.u32(out + 4)) == b[2:]
+    assert d.sym("tempo_sums") >= 1
+    exact = tempo_blocks(entries, i, p0, q)
+    assert abs(L(b) - exact) < 1e-3
+    lens = []
+    d.put_pos(b[0])
+    for _ in range(1000):
+        out = d.sym("blk_next")
+        lens.append(out - b[0])
+        d.put_pos(out - 1)
+        d.block()
+        assert d.pos() == b[0]
+    first = (b[0] * 40 + b[1] - 20) / 40
+    assert abs(b[0] + sum(lens) - (first + 1000 * exact)) <= 0.5 + 1000 / (40 * 64)
+    assert d.stock_wraps == 0
 
 
 @needs_toolchain

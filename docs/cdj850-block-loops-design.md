@@ -19,7 +19,9 @@ modding doc, the payload or a test; **[open]** needs the emulator or a deck.
   follow the last one is how an entry is detected.
 - **Length as a rational.** `num / den` in 1/40 blocks: `q * 7875000 / BPMx100` when the tempo is
   constant over the loop (exact long-run average, not the integer-ms grid entries), else
-  `(grid_ms(i, b+q) - grid_ms(i, b)) * 21 / 1`. The accumulator starts at the in's rounding
+  the sum over the loop's beats of each beat's own BPMx100 (`den` = 64, used when it agrees with
+  the ms grid within 1 ms), else `(grid_ms(i, b+q) - grid_ms(i, b)) * 21 / 1`. (The ms form alone
+  was up to 1 ms off on every pass of a Dynamic-analysis grid, and drifted.) The accumulator starts at the in's rounding
   remainder, so the wraps track the exact grid times from the in within half a block.
 - **The hook owns the wrap entirely** while armed: it returns 0 for every block before `out_blk`
   (not -1), so stock records that are not floor/ceil (a memory loop stored by an older build)
