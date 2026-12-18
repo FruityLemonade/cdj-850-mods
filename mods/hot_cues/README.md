@@ -77,7 +77,8 @@ Default off. Adds a hot-cue mode to the beat-loop buttons, backed by the rekordb
 - **Prefill.** After a CALL the audio task asks the reader for 400 sectors from ring slot 120
   (`FUN_0C008C8A(4, .., 400, 120, ..)` at `0x0C0F534E`, through pool `0x0C0F54D8`, read only
   there) and the state-6 handler takes PLAY once they are in. `hot_cues_prefill` redirects that
-  pool word to `hot_cues_ring_request`, which gives a smaller count when a hot-cue CALL armed it
+  pool word to the shared `c850_ring_request` (`payload/common/c850_ring_req.c`, also used by
+  `fast_prefill`, which shortens every such prefill) and on to `hot_cues_ring_request`, which gives a smaller count when a hot-cue CALL armed it
   (2 s window); the reader's end slot, done flag and timeout follow from the count, the stock
   read of the 120 sectors before the cue and the ready report follow as after 400, and stock
   streaming refills ahead after the cue is ready. **The count must stay above about 150:** the
@@ -120,7 +121,7 @@ Thirteen pool-word redirects and the shared display hook, no cave bytes; payload
 | `hot_cues_select2` | `0x0C0D3CC8` (`cue_select_from_list`) | `0x0C0D3B94` (the USB branch the emulator takes) | same |
 | `hot_cues_leds` | `0x0C0ED244` (`twai_flg`) | `0x0C0ED1B0`, the playertask loop's wait | `hot_cues_wait`: LED inputs faked while playertask waits |
 | `hot_cues_anlz` | `0x0C0C195C` (`FUN_0C0C5960`) | `0x0C0C17CE`, in the hot-cue setter | `hot_cues_anlz_write`: delete, PCOB count |
-| `hot_cues_prefill` | `0x0C0F54D8` (`FUN_0C008C8A`) | `0x0C0F534C`, the audio task's cue prefill (boot-critical closure, gated) | `hot_cues_ring_request`: restore a cached cue, else a short prefill after a hot-cue CALL |
+| `hot_cues_prefill` | `0x0C0F54D8` (`FUN_0C008C8A`) | `0x0C0F534C`, the audio task's cue prefill (boot-critical closure, gated) | `c850_ring_request` → `hot_cues_ring_request`: restore a cached cue, else a short prefill after a hot-cue CALL |
 | `hot_cues_play_req` | `0x0C0F73A8` (`FUN_0C008C8A`) | `0x0C0F7312`, `0x0C0F7332`, read-ahead in `player_tick_usb_playback` | `hot_cues_play_ring_request`: no second read while the restore's continuation reads |
 | `hot_cues_play_tick` | `0x0C014E8C` (`FUN_0C0F65F0`) | `0x0C014D2E`, AudioTask, audio state 3 (boot-critical closure, gated) | `hot_cues_play_tick`: schedule / cancel a background pre-cache while playing |
 | `hot_cues_usb_tick` | `0x0C014E90` (`player_tick_usb_playback`) | `0x0C014D40`, AudioTask, audio states 4/5 (boot-critical closure, gated) | `hot_cues_usb_tick`: the same while paused or cued |
