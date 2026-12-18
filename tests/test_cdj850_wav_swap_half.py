@@ -70,7 +70,7 @@ def test_registry_and_mod_conf():
     assert m.edits == (sigpatch.Edit(struct.pack(">HH", SHLL_R7, 0x4784), struct.pack(">HH", NOP, 0x4784)),)
     conf = (ROOT / "mods" / "wav_swap_half" / "mod.conf").read_text()
     assert "MOD_ENV=CDJ_MAIN_WAV_SWAP_HALF\n" in conf and "MOD_DEFAULT=off" in conf
-    assert "MOD_MODELS=cdj850\n" in conf
+    assert "MOD_MODELS=cdj850,cdj350\n" in conf
     assert patch_main.with_loader(NAMES, "cdj850") == NAMES          # no payload, no loader
     assert patch_main.payload_folders(NAMES, "cdj850") == []
 
