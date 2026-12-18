@@ -494,10 +494,14 @@ def test_a_broken_entry_set_is_skipped(host, media, tmp_path):
 
 def test_a_fat_stick_is_not_taken(host, tmp_path, media):
     pytest.importorskip("pyfatfs")
-    from helpers import run_script
+    from emu import EMU
+    maker = EMU / "scripts" / "media" / "make_usb_image.py"    # the emulator's stick maker
+    if not maker.is_file():
+        pytest.skip("scripts/media/make_usb_image.py is not present (needs CDJ_EMULATOR)")
     img = tmp_path / "f.img"
-    r = run_script("scripts/media/make_usb_image.py", tmp_path / "small", img, 16) \
-        if (tmp_path / "small").mkdir() is None else None
+    (tmp_path / "small").mkdir()
+    r = subprocess.run([sys.executable, str(maker), str(tmp_path / "small"), str(img), "16"],
+                       capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr
     r = subprocess.run([host, str(img), "ls", ""], capture_output=True)
     assert r.returncode == 1 and r.stdout == b"mount -2\n"
