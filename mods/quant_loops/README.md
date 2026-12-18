@@ -138,8 +138,13 @@ for "not mine".
 
 - **The loop.** In: the grid point in ms to blocks, `in_blk = (ms x 21 + 20) / 40`, with its
   rounding remainder `a0`. Length: kept exactly as `num / den` in 1/40 blocks: `q x 7875000 /
-  BPMx100` for q/16 beats at a constant tempo over the loop, else the grid duration
-  `(grid_ms(i, b + q) - grid_ms(i, b)) x 21 / 1`. Each pass: `len = (num + acc) / (40 den)`,
+  BPMx100` for q/16 beats at a constant tempo over the loop. When the tempo changes inside the
+  loop (rekordbox's Dynamic analysis changes it nearly every beat) the length is the sum over the
+  beats it covers, each at its own BPMx100, in 1/(40 x 64) blocks (`den` = 64), provided it agrees
+  with the grid's ms times within 1 ms; else the grid duration `(grid_ms(i, b + q) - grid_ms(i,
+  b)) x 21 / 1`. Earlier builds always took the ms duration there: the grid times are whole ms,
+  so that length was up to 1 ms off on every pass and the loop drifted against the other deck
+  (a 4-beat loop at about 128 BPM: up to 36 ms after two minutes). Each pass: `len = (num + acc) / (40 den)`,
   `acc = (num + acc) % (40 den)` (Bresenham; `acc` starts at `a0 x den`), `out_blk = in_blk + len`.
   So every pass is floor or ceil of the exact length and the wraps stay within half a block of the
   exact grid times from the in, however long the loop plays.

@@ -325,10 +325,51 @@ static __attribute__((noinline)) u32 ql_step_of(int i, u32 in)
     return QL_OFF_GRID;
 }
 
+/* A tempo change inside the loop: the loop length summed over the beats it
+ * covers, each at its own BPMx100 (a beat's tempo runs to the next beat), in
+ * 1/(40 QL_TEMPO_SUB) blocks: k sixteenths at bpm are k * 7875000 / bpm 1/40
+ * blocks. The grid's ms times are whole ms, so their difference is up to 1 ms
+ * off the tempos' length, and that error repeats every pass (a 1-beat loop at
+ * 128 BPM: up to 1 ms in 469, the loop runs 0.2 % slow or fast and drifts off
+ * the other deck). The sum is used only when it agrees with the ms times
+ * (within 1 ms); otherwise the ms difference is. 0 = the beats are not all in
+ * the window (or a tempo is 0). Products: k * 7875000 < 2^27 for k <= 16,
+ * (a % bpm) * QL_TEMPO_SUB < 2^22; the sum stays below 2^26 for q <= 512 at
+ * 60 BPM or more. */
+#define QL_TEMPO_SUB        64u
+
+static __attribute__((noinline)) int ql_tempo_len(int i, u32 p0, u32 q, u32 ms, u32 *num)
+{
+    u32 n = quant_loops_window_n(), p = p0, end = p0 + q, sum = 0, want, d;
+
+    while (p < end) {
+        u32 j = (u32)i + p / 16u, k = 16u - (p & 15u), bpm, a;
+
+        if (k > end - p)
+            k = end - p;
+        if (j >= n)
+            return 0;
+        bpm = C350_GRID_BPM100(j);
+        if (bpm == 0)
+            return 0;
+        a = k * 7875000u;
+        sum += (a / bpm) * QL_TEMPO_SUB + ((a % bpm) * QL_TEMPO_SUB + bpm / 2u) / bpm;
+        p += k;
+    }
+    want = ms * 21u * QL_TEMPO_SUB;
+    d = sum > want ? sum - want : want - sum;
+    if (d > 21u * QL_TEMPO_SUB)
+        return 0;
+    *num = sum;
+    return 1;
+}
+
+volatile u32 quant_loops_tempo_sums;     /* evidence: lengths taken from the tempo sum */
+
 /* Length of q/16 beats from step p0 of beat i, in 1/40 blocks: *num / *den. */
 void quant_loops_block_len(int i, u32 p0, u32 q, u32 *num, u32 *den)
 {
-    u32 n = quant_loops_window_n(), bpm = C350_GRID_BPM100(i), last = (u32)i + (p0 + q + 15u) / 16u, j;
+    u32 n = quant_loops_window_n(), bpm = C350_GRID_BPM100(i), last = (u32)i + (p0 + q + 15u) / 16u, j, ms;
 
     for (j = (u32)i + 1u; j <= last && j < n; j++)
         if (C350_GRID_BPM100(j) != bpm)
@@ -336,10 +377,16 @@ void quant_loops_block_len(int i, u32 p0, u32 q, u32 *num, u32 *den)
     if (bpm != 0 && q <= QL_Q_CONST_MAX && (j > last || j >= n)) {
         *num = q * 7875000u;
         *den = bpm;
-    } else {
-        *num = (quant_loops_grid_ms(i, p0 + q) - quant_loops_grid_ms(i, p0)) * 21u;
-        *den = 1u;
+        return;
     }
+    ms = quant_loops_grid_ms(i, p0 + q) - quant_loops_grid_ms(i, p0);
+    if (q <= QL_Q_CONST_MAX && ql_tempo_len(i, p0, q, ms, num)) {
+        *den = QL_TEMPO_SUB;
+        quant_loops_tempo_sums++;
+        return;
+    }
+    *num = ms * 21u;
+    *den = 1u;
 }
 
 /* Blocks of the first pass (from the in) of a loop: in + exact length, rounded. */
