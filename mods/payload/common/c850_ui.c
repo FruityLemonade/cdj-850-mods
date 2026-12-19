@@ -328,6 +328,7 @@ int c850_ui_set_flag(u32 flag, int on)
 /* RAM-only during-performance arming state (never persisted to flash/USB). */
 static u8 ui_quantize_armed = 1u;
 static u8 ui_hot_cues_armed;
+static u8 ui_jog_fx_armed;
 
 int c850_ui_quantize(void)
 {
@@ -357,6 +358,20 @@ int c850_ui_hot_cues_armed(void)
 void c850_ui_set_hot_cues_armed(int on)
 {
     ui_hot_cues_armed = on ? 1u : 0u;
+    if (on)
+        ui_jog_fx_armed = 0u;         /* both modes want the BEAT keys */
+}
+
+int c850_ui_jog_fx_armed(void)
+{
+    return ui_jog_fx_armed != 0u;
+}
+
+void c850_ui_set_jog_fx_armed(int on)
+{
+    ui_jog_fx_armed = on ? 1u : 0u;
+    if (on)
+        ui_hot_cues_armed = 0u;
 }
 
 u32 c850_ui_standby_index(void)

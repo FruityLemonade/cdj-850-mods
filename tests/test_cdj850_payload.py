@@ -137,13 +137,14 @@ def test_cave_reservation_and_room_left():
     # version_display adds its 128-byte cave routine and one 16-byte slot on display_stage_bpm.
     # autostandby_flash adds one 16-byte slot on display_stage_bpm.
     # beat_jump_flash adds one 16-byte slot on display_stage_bpm.
+    # jog_fx_flash adds one 16-byte slot on display_stage_bpm.
     # bpm_lock and phase_meter are gone: their three display/flash slots (48 bytes) with them.
-    assert total == 912
-    assert sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), mods)[1] == 800
+    assert total == 928
+    assert sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), mods)[1] == 816
     if MAIN.is_file():
         img = sigpatch.Image(ps.profile, MAIN.read_bytes())
         start, end = sigpatch.find_cave(img)
-        assert end - ((start + 3) & ~3) - total == 204
+        assert end - ((start + 3) & ~3) - total == 188
 
 
 @needs_toolchain

@@ -20,7 +20,8 @@
  * mods' shift: c850_ui_shift() says whether `key` (K0 bit) was pressed with
  * BEAT SELECT held, takes both keys and undoes the fraction-mode toggle the
  * BEAT SELECT press made (stock toggles 0x0CE6D154/D156 on the press, in
- * player_keys_latch_prev). Used: RELOOP (hot_cues), LOOP IN (quant_loops), LOOP OUT (loop_roll).
+ * player_keys_latch_prev). Used: RELOOP (hot_cues), LOOP IN (quant_loops), LOOP OUT (loop_roll),
+ * VINYL (jog_fx, c850_ui_shift_k1).
  *
  * Mod flags. One byte of the settings record keeps the mods' on-deck
  * switches across restarts: +0x22 (0x0C9DA25E), the last byte of the HISTORY
@@ -119,6 +120,8 @@ void c850_ui_set_quantize_armed(int on);
 int c850_ui_hot_cues_active(void);              /* 1 = UTILITY HOT CUES ON and armed */
 int c850_ui_hot_cues_armed(void);               /* RAM-only BEAT SELECT + RELOOP state */
 void c850_ui_set_hot_cues_armed(int on);
+int c850_ui_jog_fx_armed(void);                 /* RAM-only BEAT SELECT + VINYL state (jog_fx) */
+void c850_ui_set_jog_fx_armed(int on);          /* arming one of hot-cue / FX mode disarms the other */
 u32 c850_ui_standby_index(void);                /* 0..3 for 20/40/60/120 min */
 u32 c850_ui_quant_div(void);                    /* quantize value: 1, 2 or 4 points per beat */
 
