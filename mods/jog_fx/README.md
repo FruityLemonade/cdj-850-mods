@@ -42,13 +42,8 @@ the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, w
 
 **TRANS** (VINYL jog mode) cuts the sound in and out. As on the CDJ-400 it plays only while the
 top is held or scratched, or on HOLD, and it sets no depth:
-- While the top is held it runs the CDJ-400's own free clock: 48 ms open and 48 ms muted, 37 ms
-  each while the jog turns at 200 % or more.
-- On HOLD with the top free it keeps time with the track instead: each quarter beat plays for its
-  first half and is muted for its second, so every beat starts open. The beat comes from the
-  rekordbox beat grid at the play position (USB, when the grid is the deck's tempo grid), else the
-  track's BPM counted from where TRANS started (USB), else the free clock (CD, or no BPM). The
-  CDJ-400 keeps its free clock here; this is the mod's one change to it.
+- It runs the CDJ-400's own free clock: 48 ms open and 48 ms muted, 37 ms each while the held
+  jog turns at 200 % or more (HOLD keeps 48 ms). It doesn't follow the track's BPM.
 
 The gate is set each time MAIN sends the DSP its runtime command, about every 9 ms in the emulator,
 so each edge can be up to that late.
@@ -140,13 +135,12 @@ transparent).
   gated send pool.
 - **Interpreter:** `jog_fx_frame` (CDJ mode: the touch engaging, depth, sign, clamp, the decay
   rate, HOLD, masking, no jump on release; VINYL mode: BUBBLE and WAH at their fixed depths only
-  while held or on HOLD, no masking; TRANS without a depth) and `jog_fx_trans_grid` (constant and variable grids, and
-  where the grid can't say); for ROLL the DSP rate law against the harness measurements, the DSP
+  while held or on HOLD, no masking; TRANS without a depth); for ROLL the DSP rate law against the harness measurements, the DSP
   depth cap at four pitches, the loop length for BPM and depth, and `jog_fx_out_hook` on the
   `block_loops` feeder simulation (wrap length, a shorter length at the next wrap, landing on the
   counted shadow, and on the clock's shadow at three speeds once the DSP rate was on).
 - **Live:** in VINYL jog mode BUBBLE `0x09E0` only while held, with the stock brake, and off on
-  release; WAH `0x0A95` held and `0x0A80` on HOLD; TRANS gating on the free clock only while held,
+  release; WAH `0x0A95` held and `0x0A80` on HOLD; TRANS gating on the free clock while held and on HOLD, and not otherwise,
   and the send rate. The jog-mode change turns TRANS into ROLL. ROLL in CDJ jog mode with Master Tempo on: the touch starts the stock loop
   (state 4), the hook wraps 61 blocks (130 BPM) with word 0 `0x0300`; at depth 16 word 0 is
   `0x0310` and the DSP takes in 1.19× the input; at depth 150 the DSP is at its cap and the loop
@@ -158,6 +152,5 @@ transparent).
 ## Not yet
 ROLL's forward DSP rate past 1.25× in the full emulator (its DSP feed keeps up to about that only;
 the deck's SSI feeds about 1.8×, and the bench plays `0x40`), ROLL with `quant_loops` built (the patches compose, not run
-live), TRANS on a real beat grid in the full emulator (the interpreter covers the grid gate; a
-grid stick needs `baken`), the BEAT LEDs (shared with `hot_cues`), the jog scale on hardware, and the sound on
+live), the BEAT LEDs (shared with `hot_cues`), the jog scale on hardware, and the sound on
 a real deck.
