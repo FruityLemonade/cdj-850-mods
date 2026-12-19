@@ -1,0 +1,799 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * control_sync: direct CDJ-850 deck-to-deck sync over the CONTROL mini-jack
+ * (JA2002, 3.5 mm mono TS cable + shared RCA/mixer ground return).
+ *
+ * Hooks tick_1ms pool 0x0C0B9300 (player_tick_1ms 0x0C0D6844). While UTILITY
+ * CONTROL SYNC is ON, csync_tick_1ms runs the 1 ms TX/RX pulse state machine
+ * on PF13 (CONTO) / PF15 (CONTI1), zeroes the seven stock CONTROL-jack RAM
+ * bytes (0x0C1E1084, 0x0C1E1085, 0x0CE6D0F8, 0x0CE6D0F9, 0x0CE6D122,
+ * 0x0CE6D123, 0x0CE6C9D0), and always tail-calls stock 0x0C0D6844 so all
+ * unrelated 1 ms timers keep running.
+ */
+#include "c850_ui.h"
+#include "c850_sync.h"
+#include "control_sync.h"
+
+#define CSYNC_EV_CAP        8u
+#define CSYNC_EV_MASK       (CSYNC_EV_CAP - 1u)
+#define DSP_SPEED_ONE       0x080000u
+#define DSP_SPEED_MASK      0x3FFFFFu
+#define DSP_SPEED_SCALE     4096u      /* DSP_SPEED_ONE >> 7 */
+
+enum {
+    RX_IDLE            = 0,
+    RX_ACTIVE          = 1,
+    RX_BLANK_WAIT_HIGH = 2,
+    RX_FAULT_LOW       = 3,
+};
+
+struct csync_event {
+    u32 t_ms;
+    u8 kind;
+    u8 pad[3];
+};
+
+/* Public / test-inspectable state (all csync_* prefixed). */
+volatile u32 csync_role;
+volatile u32 csync_tx_beats;
+volatile u32 csync_rx_beats;
+volatile u32 csync_rx_downbeats;
+volatile u32 csync_rx_stops;
+volatile u32 csync_rx_claims;
+volatile u32 csync_rx_collisions;
+volatile u32 csync_rx_faults;
+volatile u32 csync_tx_deadlines;
+volatile u32 csync_peer_period_ms;
+volatile u32 csync_peer_bpm_x25;
+volatile u32 csync_idle_high_ms;
+volatile u32 csync_revision;
+
+/* ISR <-> playertask shared state. */
+static volatile u8 csync_isr_enabled;
+static volatile u8 csync_tx_due_valid;
+static volatile u8 csync_tx_due_ms_len;
+static volatile u32 csync_tx_due_ms;
+static volatile u32 csync_tx_last_fire_ms;
+static volatile u32 csync_tx_cmd_ms;
+static volatile u8 csync_tx_driving;
+static volatile u32 csync_rx_head;
+static volatile u32 csync_rx_tail;
+static volatile struct csync_event csync_rx_ring[CSYNC_EV_CAP];
+
+/* ISR-private state. */
+static u8 isr_was_enabled;
+static u8 rx_state;
+static u8 rx_low_cnt;
+static u8 rx_high_cnt;
+static u8 rx_from_tx;
+static u32 rx_fall_ms;
+static u32 tx_rel_ms;
+static u32 tx_rem_ms;
+
+/* playertask-private state. */
+static u8 pt_was_util_on;
+static u8 pt_stop_flush;
+static u8 pt_claim_pending;
+static u8 pt_beat_count;
+static u8 pt_last_beat_in_bar;
+static u32 pt_last_beat_ms;
+static u32 pt_pending_dt;
+static u32 pt_holdoff_until;
+static u32 pt_last_synth_ms;
+
+static void csync_pf13_set(int on)
+{
+    u32 sr = c850_irq_save();
+    u16 v = C850_PFDRL_SHADOW;
+
+    if (on)
+        v = (u16)(v | C850_PF_CONTO_BIT);
+    else
+        v = (u16)(v & (u16)~C850_PF_CONTO_BIT);
+    C850_PFDRL_SHADOW = v;
+    C850_PFDRL = v;
+    c850_irq_restore(sr);
+}
+
+static void csync_clear_stock_control(void)
+{
+    C850_CONT1_DEBOUNCE_CNT = 0u;
+    C850_CONT2_DEBOUNCE_CNT = 0u;
+    C850_CONT1_DEBOUNCE_ARMED = 0u;
+    C850_CONT2_DEBOUNCE_ARMED = 0u;
+    C850_CONT1_PLAY_REQ = 0u;
+    C850_CONT2_CUE_REQ = 0u;
+    C850_RELAY_PLAY_TX_MS = 0u;
+}
+
+static void csync_isr_reset(void)
+{
+    csync_tx_driving = 0u;
+    tx_rem_ms = 0u;
+    rx_state = RX_IDLE;
+    rx_low_cnt = 0u;
+    rx_high_cnt = 0u;
+    rx_from_tx = 0u;
+    rx_fall_ms = 0u;
+    tx_rel_ms = 0u;
+    csync_idle_high_ms = 0u;
+}
+
+static void csync_push_event(u8 kind, u32 t_ms)
+{
+    u32 head = csync_rx_head;
+    u32 next = (head + 1u) & CSYNC_EV_MASK;
+
+    if (next == csync_rx_tail)
+        return;
+    csync_rx_ring[head].t_ms = t_ms;
+    csync_rx_ring[head].kind = kind;
+    csync_rx_head = next;
+}
+
+static void csync_classify_pulse(u32 width, u32 t_fall, int from_tx)
+{
+    if (width > CSYNC_RX_CLAIM_MAX) {
+        csync_rx_faults++;
+        csync_push_event(CSYNC_EV_FAULT, t_fall);
+        return;
+    }
+    if (width >= CSYNC_RX_CLAIM_MIN) {
+        csync_tx_due_valid = 0u;
+        csync_rx_claims++;
+        csync_push_event(CSYNC_EV_CLAIM, t_fall);
+        return;
+    }
+    if (from_tx) {
+        if (width > CSYNC_RX_BEAT_MAX) {
+            csync_tx_due_valid = 0u;
+            csync_rx_collisions++;
+            csync_push_event(CSYNC_EV_COLLISION, t_fall);
+        }
+        return;
+    }
+    if (width >= CSYNC_RX_STOP_MIN && width <= CSYNC_RX_STOP_MAX) {
+        csync_rx_stops++;
+        csync_push_event(CSYNC_EV_STOP, t_fall);
+    } else if (width >= CSYNC_RX_DOWNBEAT_MIN && width <= CSYNC_RX_DOWNBEAT_MAX) {
+        csync_rx_downbeats++;
+        csync_push_event(CSYNC_EV_DOWNBEAT, t_fall);
+    } else if (width >= CSYNC_RX_BEAT_MIN && width <= CSYNC_RX_BEAT_MAX) {
+        csync_rx_beats++;
+        csync_push_event(CSYNC_EV_BEAT, t_fall);
+    }
+}
+
+static void csync_isr_step(u32 now)
+{
+    u32 raw_low = (C850_PFPRL & C850_PF_CONTI1_BIT) == 0u;
+    u32 cmd = csync_tx_cmd_ms;
+
+    if (cmd != 0u) {
+        csync_tx_cmd_ms = 0u;
+        if (csync_tx_driving) {
+            if (tx_rem_ms + 1u < cmd)
+                tx_rem_ms = cmd - 1u;
+        } else {
+            csync_tx_driving = 1u;
+            tx_rem_ms = cmd - 1u;
+        }
+        rx_state = RX_IDLE;
+        rx_low_cnt = 0u;
+        rx_high_cnt = 0u;
+        rx_from_tx = 0u;
+        csync_idle_high_ms = 0u;
+        csync_pf13_set(1);
+        return;
+    }
+
+    if (csync_tx_driving) {
+        csync_idle_high_ms = 0u;
+        if (tx_rem_ms > 0u) {
+            tx_rem_ms--;
+            return;
+        }
+        csync_tx_driving = 0u;
+        csync_pf13_set(0);
+        rx_state = RX_BLANK_WAIT_HIGH;
+        tx_rel_ms = now;
+        rx_high_cnt = 0u;
+        rx_low_cnt = 0u;
+        rx_from_tx = 0u;
+        return;
+    }
+
+    if (rx_state == RX_BLANK_WAIT_HIGH) {
+        csync_idle_high_ms = 0u;
+        if (!raw_low) {
+            if (++rx_high_cnt >= 2u) {
+                rx_state = RX_IDLE;
+                rx_high_cnt = 0u;
+                rx_low_cnt = 0u;
+            }
+            return;
+        }
+        rx_high_cnt = 0u;
+        if (now - tx_rel_ms >= CSYNC_BLANK_EXT_MS) {
+            rx_state = RX_ACTIVE;
+            rx_fall_ms = tx_rel_ms;
+            rx_from_tx = 1u;
+        }
+        return;
+    }
+
+    if (rx_state == RX_FAULT_LOW) {
+        csync_idle_high_ms = 0u;
+        if (!raw_low) {
+            if (++rx_high_cnt >= 2u) {
+                rx_state = RX_IDLE;
+                rx_high_cnt = 0u;
+                rx_low_cnt = 0u;
+            }
+        } else {
+            rx_high_cnt = 0u;
+        }
+        return;
+    }
+
+    if (rx_state == RX_ACTIVE) {
+        csync_idle_high_ms = 0u;
+        if (!raw_low) {
+            if (++rx_high_cnt >= 2u) {
+                u32 t_rise = now - 1u;
+                u32 width = t_rise - rx_fall_ms;
+                u32 t_fall = rx_fall_ms;
+                int from_tx = rx_from_tx;
+
+                rx_state = RX_IDLE;
+                rx_high_cnt = 0u;
+                rx_low_cnt = 0u;
+                rx_from_tx = 0u;
+                csync_classify_pulse(width, t_fall, from_tx);
+            }
+        } else {
+            rx_high_cnt = 0u;
+            if (now - rx_fall_ms > CSYNC_RX_CLAIM_MAX) {
+                rx_state = RX_FAULT_LOW;
+                rx_high_cnt = 0u;
+                rx_low_cnt = 0u;
+                rx_from_tx = 0u;
+                csync_rx_faults++;
+                csync_push_event(CSYNC_EV_FAULT, rx_fall_ms);
+            }
+        }
+        return;
+    }
+
+    /* RX_IDLE */
+    if (raw_low) {
+        csync_idle_high_ms = 0u;
+        rx_high_cnt = 0u;
+        if (++rx_low_cnt >= 2u) {
+            rx_state = RX_ACTIVE;
+            rx_fall_ms = now - 1u;
+            rx_low_cnt = 0u;
+            rx_high_cnt = 0u;
+            rx_from_tx = 0u;
+        }
+        return;
+    }
+
+    rx_low_cnt = 0u;
+    if (csync_idle_high_ms < 60000u)
+        csync_idle_high_ms++;
+
+    if (csync_tx_due_valid) {
+        s32 late = (s32)(now - csync_tx_due_ms);
+        if (late >= 0) {
+            if (late > 80) {
+                csync_tx_due_valid = 0u;
+            } else {
+                u32 len = csync_tx_due_ms_len;
+                csync_tx_due_valid = 0u;
+                csync_tx_last_fire_ms = now;
+                csync_tx_driving = 1u;
+                tx_rem_ms = len > 0u ? len - 1u : 0u;
+                csync_tx_beats++;
+                csync_idle_high_ms = 0u;
+                csync_pf13_set(1);
+            }
+        }
+    }
+}
+
+/* Pool 0x0C0B9300 (tick_1ms -> player_tick_1ms 0x0C0D6844). */
+void csync_tick_1ms(void)
+{
+    if (csync_isr_enabled) {
+        isr_was_enabled = 1u;
+        csync_isr_step(C850_TICK_MS);
+        csync_clear_stock_control();
+    } else if (isr_was_enabled) {
+        isr_was_enabled = 0u;
+        csync_pf13_set(0);
+        csync_clear_stock_control();
+        csync_isr_reset();
+    }
+    c850_player_tick_1ms();
+}
+
+static void csync_tx_cmd(u32 ms, int clear_due)
+{
+    u32 sr = c850_irq_save();
+
+    if (clear_due)
+        csync_tx_due_valid = 0u;
+    csync_tx_cmd_ms = ms;
+    c850_irq_restore(sr);
+}
+
+static void csync_clear_tx_due(void)
+{
+    u32 sr = c850_irq_save();
+
+    csync_tx_due_valid = 0u;
+    c850_irq_restore(sr);
+}
+
+static void csync_clear_follower(void)
+{
+    u32 sr = c850_irq_save();
+
+    csync_peer_period_ms = 0u;
+    csync_peer_bpm_x25 = 0u;
+    c850_irq_restore(sr);
+    pt_beat_count = 0u;
+    pt_last_beat_in_bar = 0u;
+    pt_pending_dt = 0u;
+}
+
+static void csync_reset_all(void)
+{
+    csync_clear_tx_due();
+    csync_clear_follower();
+    csync_role = CSYNC_ROLE_LISTENING;
+    csync_tx_beats = 0u;
+    pt_last_synth_ms = 0u;
+}
+
+static u32 csync_mix32(u32 x)
+{
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static u32 csync_jitter_ms(u32 now)
+{
+    return 250u + (csync_mix32(now ^ C850_PLAY_FRAME ^ C850_PCM_READ_PTR) & 0xFFu);
+}
+
+static u32 csync_abs_diff(u32 a, u32 b)
+{
+    return a > b ? a - b : b - a;
+}
+
+static u32 csync_bpm_x25_from_period(u32 period_ms)
+{
+    u32 bpm = (1500000u + period_ms / 2u) / period_ms;
+
+    return bpm > TEMPO_REF_BPM_MASK ? TEMPO_REF_BPM_MASK : bpm;
+}
+
+static u32 csync_stale_timeout(u32 period_ms)
+{
+    u32 twice = period_ms * 2u;
+
+    return twice > CSYNC_STALE_MIN_MS ? twice : CSYNC_STALE_MIN_MS;
+}
+
+static int csync_transport_playing(u8 state)
+{
+    return (state == C850_STATE_PLAYING || state == C850_STATE_LOOPING) &&
+           C850_AUDIO_STATE == 3u;
+}
+
+static int csync_playing_gridded(void)
+{
+    return C850_SOURCE_INDEX == 2u && C850_IS_USB_MODE == 1u &&
+           csync_transport_playing(C850_PLAYER_STATE) &&
+           usbb_grid_bpm100() != 0u;
+}
+
+static void csync_enter_master(u32 now)
+{
+    u32 sr;
+
+    csync_clear_follower();
+    sr = c850_irq_save();
+    csync_role = CSYNC_ROLE_MASTER;
+    csync_tx_beats = 0u;
+    csync_revision ^= 1u;
+    csync_tx_last_fire_ms = now - 1000u;
+    c850_irq_restore(sr);
+    pt_last_synth_ms = now;
+}
+
+static void csync_enter_listening(u32 now, int emit_stop)
+{
+    if (emit_stop)
+        csync_tx_cmd(CSYNC_TX_STOP_MS, 1);
+    else
+        csync_clear_tx_due();
+    csync_clear_follower();
+    csync_role = CSYNC_ROLE_LISTENING;
+    csync_tx_beats = 0u;
+    csync_revision ^= 1u;
+    pt_last_beat_ms = now;
+}
+
+static void csync_set_deadline(u32 now, u32 due_ms, u8 len_ms)
+{
+    u32 sr = c850_irq_save();
+
+    if (csync_tx_due_valid && csync_tx_due_ms_len == len_ms &&
+        csync_abs_diff(due_ms, csync_tx_due_ms) <= 2u) {
+        c850_irq_restore(sr);
+        return;
+    }
+    if ((s32)(due_ms - now) < 20 && (u32)(now - csync_tx_last_fire_ms) < 80u) {
+        c850_irq_restore(sr);
+        return;
+    }
+    csync_tx_due_ms = due_ms;
+    csync_tx_due_ms_len = len_ms;
+    csync_tx_due_valid = 1u;
+    csync_tx_deadlines++;
+    c850_irq_restore(sr);
+}
+
+static void csync_update_tx_deadline(u32 now)
+{
+    u32 sr, ptr, pos, speed, speed_s, cur_ms;
+    u32 next_ms = 0u, dur_ms = 0u, delta_ms, real_ms;
+    int is_downbeat = 0, have_next, loop_on;
+
+    if (C850_AUDIO_REVERSE != 0u || C850_SPEED_SUBSTATE != 0u) {
+        csync_clear_tx_due();
+        return;
+    }
+    sr = c850_irq_save();
+    ptr = C850_PCM_READ_PTR;
+    if (ptr < C850_PCM_RING_BASE ||
+        ptr >= C850_PCM_RING_BASE + C850_PCM_RING_SLOTS * C850_PCM_SECTOR_BYTES) {
+        c850_irq_restore(sr);
+        csync_clear_tx_due();
+        return;
+    }
+    pos = c850_read_pos();
+    speed = C850_DSP_TARGET_SPEED & DSP_SPEED_MASK;
+    c850_irq_restore(sr);
+
+    speed_s = speed >> 7;
+    if (speed_s < 256u) {
+        csync_clear_tx_due();
+        return;
+    }
+    cur_ms = (pos / 21u) * 40u + ((pos % 21u) * 40u) / 21u;
+    have_next = c850_grid_next_beat(cur_ms, &next_ms, &is_downbeat, &dur_ms);
+    loop_on = C850_AUDIO_LOOP_PLAYING != 0u && C850_LOOP_OUT_FRAME > C850_LOOP_IN_FRAME;
+
+    if (loop_on) {
+        u32 loop_in_ms = C850_LOOP_IN_FRAME * 40u / 3u;
+        u32 loop_out_ms = C850_LOOP_OUT_FRAME * 40u / 3u;
+        u32 loop_len = loop_out_ms - loop_in_ms;
+
+        if (!dur_ms) {
+            u32 base = usbb_grid_bpm100();
+            dur_ms = base ? 6000000u / base : 0u;
+        }
+        if (dur_ms && loop_len < dur_ms * 3u / 4u) {
+            u32 period_ms = (dur_ms * DSP_SPEED_SCALE + speed_s / 2u) / speed_s;
+            if (period_ms >= 100u && period_ms <= 3000u) {
+                sr = c850_irq_save();
+                if (!csync_tx_due_valid) {
+                    u32 base_t = (pt_last_synth_ms && (u32)(now - pt_last_synth_ms) < period_ms) ?
+                                 pt_last_synth_ms :
+                                 (csync_tx_last_fire_ms && (u32)(now - csync_tx_last_fire_ms) < period_ms) ?
+                                 csync_tx_last_fire_ms : now;
+                    csync_tx_due_ms = base_t + period_ms;
+                    csync_tx_due_ms_len = CSYNC_TX_BEAT_MS;
+                    csync_tx_due_valid = 1u;
+                    pt_last_synth_ms = csync_tx_due_ms;
+                    csync_tx_deadlines++;
+                }
+                c850_irq_restore(sr);
+            }
+            return;
+        }
+        if (!have_next || next_ms >= loop_out_ms) {
+            u32 wrap_ms = 0u;
+            int wrap_db = 0;
+
+            if (!c850_grid_beat_at_or_after(loop_in_ms, &wrap_ms, &wrap_db) ||
+                wrap_ms >= loop_out_ms) {
+                csync_clear_tx_due();
+                return;
+            }
+            delta_ms = (loop_out_ms > cur_ms ? loop_out_ms - cur_ms : 0u) +
+                       (wrap_ms > loop_in_ms ? wrap_ms - loop_in_ms : 0u);
+            is_downbeat = wrap_db;
+        } else {
+            delta_ms = next_ms - cur_ms;
+        }
+    } else {
+        if (!have_next) {
+            csync_clear_tx_due();
+            return;
+        }
+        delta_ms = next_ms - cur_ms;
+    }
+
+    if (delta_ms > 60000u) {
+        csync_clear_tx_due();
+        return;
+    }
+    real_ms = (delta_ms * DSP_SPEED_SCALE + speed_s / 2u) / speed_s;
+    csync_set_deadline(now, now + real_ms,
+                       (u8)(is_downbeat ? CSYNC_TX_DOWNBEAT_MS : CSYNC_TX_BEAT_MS));
+}
+
+static void csync_accept_period(u32 dt)
+{
+    u32 sr = c850_irq_save();
+
+    csync_peer_period_ms = dt;
+    csync_peer_bpm_x25 = csync_bpm_x25_from_period(dt);
+    c850_irq_restore(sr);
+    pt_pending_dt = 0u;
+}
+
+static void csync_on_rx_beat(u8 kind, u32 t_ms, u32 now)
+{
+    u8 beat_idx = kind == CSYNC_EV_DOWNBEAT ? 0u : (u8)((pt_last_beat_in_bar + 1u) & 3u);
+
+    if (csync_role == CSYNC_ROLE_LISTENING) {
+        u32 sr;
+
+        csync_clear_tx_due();
+        csync_clear_follower();
+        sr = c850_irq_save();
+        csync_role = CSYNC_ROLE_FOLLOWER;
+        csync_revision ^= 1u;
+        pt_beat_count = 1u;
+        pt_last_beat_ms = t_ms;
+        pt_last_beat_in_bar = beat_idx;
+        c850_irq_restore(sr);
+        return;
+    }
+    if (csync_role == CSYNC_ROLE_MASTER) {
+        csync_enter_listening(now, 0);
+        pt_holdoff_until = now + csync_jitter_ms(now);
+        return;
+    }
+
+    /* CSYNC_ROLE_FOLLOWER */
+    if (pt_beat_count == 0u) {
+        pt_beat_count = 1u;
+    } else {
+        u32 dt = t_ms - pt_last_beat_ms;
+        if (dt >= 100u && dt <= 3000u) {
+            u32 cur = csync_peer_period_ms;
+            if (cur == 0u) {
+                csync_accept_period(dt);
+                pt_beat_count = 2u;
+            } else if (csync_abs_diff(dt, cur) * 100u > cur * 15u) {
+                if (pt_pending_dt != 0u &&
+                    csync_abs_diff(dt, pt_pending_dt) * 100u <= pt_pending_dt * 15u) {
+                    csync_accept_period(dt);
+                } else {
+                    pt_pending_dt = dt;
+                }
+            } else {
+                csync_accept_period(dt);
+            }
+        }
+    }
+    {
+        u32 sr = c850_irq_save();
+
+        pt_last_beat_ms = t_ms;
+        pt_last_beat_in_bar = beat_idx;
+        c850_irq_restore(sr);
+    }
+}
+
+static void csync_drain_rx(u32 now, int playing_gridded)
+{
+    while (csync_rx_tail != csync_rx_head) {
+        u32 tail = csync_rx_tail;
+        u8 kind = csync_rx_ring[tail].kind;
+        u32 t_ms = csync_rx_ring[tail].t_ms;
+        csync_rx_tail = (tail + 1u) & CSYNC_EV_MASK;
+
+        if (kind == CSYNC_EV_BEAT || kind == CSYNC_EV_DOWNBEAT) {
+            csync_on_rx_beat(kind, t_ms, now);
+        } else if (kind == CSYNC_EV_COLLISION) {
+            if (csync_role == CSYNC_ROLE_MASTER) {
+                csync_enter_listening(now, 0);
+                pt_holdoff_until = now + csync_jitter_ms(now);
+            }
+        } else if (kind == CSYNC_EV_CLAIM) {
+            if (csync_role == CSYNC_ROLE_MASTER) {
+                u32 sr;
+
+                csync_clear_tx_due();
+                csync_clear_follower();
+                sr = c850_irq_save();
+                csync_role = CSYNC_ROLE_FOLLOWER;
+                csync_revision ^= 1u;
+                pt_last_beat_ms = t_ms;
+                pt_last_beat_in_bar = 0u;
+                c850_irq_restore(sr);
+            }
+        } else if (kind == CSYNC_EV_STOP) {
+            if (csync_role == CSYNC_ROLE_FOLLOWER) {
+                if (playing_gridded)
+                    csync_enter_master(now);
+                else
+                    csync_enter_listening(now, 0);
+            }
+        }
+    }
+}
+
+static void csync_keys(const u16 *keys, const u16 *pressed, u16 *owned)
+{
+    if (!csync_sync_active())
+        return;
+    if (c850_ui_shift_k1(keys, pressed, owned, C850_K1_MASTER_TEMPO))
+        pt_claim_pending = 1u;
+}
+C850_UI_KEY_FILTER(csync_keys);
+
+int csync_sync_active(void)
+{
+    return c850_ui_flag(C850_UI_FLAG_CONTROL_SYNC) && !usbb_sync_active();
+}
+
+u32 csync_tempo_reference(u32 *peer_phase)
+{
+    u32 role, period, bpm, last_ms, beat_idx, rev, age, timeout, bar_phase;
+    u32 sr;
+
+    *peer_phase = 0u;
+    if (!csync_sync_active())
+        return 0u;
+    sr = c850_irq_save();
+    role = csync_role;
+    period = csync_peer_period_ms;
+    bpm = csync_peer_bpm_x25;
+    last_ms = pt_last_beat_ms;
+    beat_idx = pt_last_beat_in_bar;
+    rev = csync_revision;
+    c850_irq_restore(sr);
+    rev = rev ? TEMPO_REF_REVISION : 0u;
+
+    if (role == CSYNC_ROLE_LISTENING)
+        return TEMPO_REF_SUPPORTED | rev;
+    if (role == CSYNC_ROLE_MASTER)
+        return TEMPO_REF_SUPPORTED | TEMPO_REF_BEAT_CONTROL | TEMPO_REF_MASTER | rev;
+
+    /* CSYNC_ROLE_FOLLOWER */
+    if (!period || !bpm)
+        return TEMPO_REF_SUPPORTED | TEMPO_REF_BEAT_CONTROL | rev;
+    age = C850_TICK_MS - last_ms;
+    timeout = csync_stale_timeout(period);
+    if (age > timeout)
+        return TEMPO_REF_SUPPORTED | TEMPO_REF_BEAT_CONTROL | rev;
+    bar_phase = (beat_idx * PHASE_BEAT + (age * PHASE_BEAT) / period) & PHASE_MASK;
+    *peer_phase = (bar_phase << 16) | period;
+    return TEMPO_REF_SUPPORTED | TEMPO_REF_BEAT_CONTROL | TEMPO_REF_GRANTED | rev |
+           (bpm & TEMPO_REF_BPM_MASK);
+}
+
+void csync_sync_tick(int usbb_owns)
+{
+    u32 now = C850_TICK_MS;
+    int util_on = c850_ui_flag(C850_UI_FLAG_CONTROL_SYNC);
+    int claim = pt_claim_pending;
+    int playing_gridded;
+
+    pt_claim_pending = 0u;
+    if (!util_on) {
+        pt_was_util_on = 0u;
+        pt_stop_flush = 0u;
+        csync_isr_enabled = 0u;
+        csync_reset_all();
+        return;
+    }
+
+    if (usbb_owns) {
+        if (csync_role == CSYNC_ROLE_MASTER) {
+            csync_enter_listening(now, 1);
+            pt_stop_flush = 1u;
+        } else if (csync_role != CSYNC_ROLE_LISTENING) {
+            csync_enter_listening(now, 0);
+        }
+        csync_clear_follower();
+        csync_clear_tx_due();
+        if (pt_stop_flush && !csync_tx_cmd_ms && !csync_tx_driving)
+            pt_stop_flush = 0u;
+        csync_isr_enabled = pt_stop_flush;
+        if (!pt_stop_flush)
+            pt_was_util_on = 0u;
+        return;
+    }
+
+    if (!pt_was_util_on) {
+        pt_was_util_on = 1u;
+        pt_stop_flush = 0u;
+        pt_holdoff_until = 0u;
+        csync_reset_all();
+        csync_rx_tail = csync_rx_head;
+        csync_isr_enabled = 1u;
+    } else if (!csync_isr_enabled) {
+        csync_isr_enabled = 1u;
+    }
+
+    playing_gridded = csync_playing_gridded();
+    csync_drain_rx(now, playing_gridded);
+
+    if (claim) {
+        if (!csync_transport_playing(C850_PLAYER_STATE)) {
+            c850_ui_flash("NOT PLAYING");
+        } else if (usbb_grid_bpm100() == 0u) {
+            c850_ui_flash("NO BEAT GRID");
+        } else {
+            csync_tx_cmd(CSYNC_TX_CLAIM_MS, 1);
+            csync_enter_master(now);
+            c850_ui_flash("SYNC MASTER");
+        }
+    }
+
+    if (csync_role == CSYNC_ROLE_FOLLOWER) {
+        u32 timeout = csync_stale_timeout(csync_peer_period_ms);
+        if ((u32)(now - pt_last_beat_ms) >= timeout) {
+            if (playing_gridded)
+                csync_enter_master(now);
+            else
+                csync_enter_listening(now, 0);
+        }
+    }
+
+    if (csync_role == CSYNC_ROLE_LISTENING) {
+        if (playing_gridded &&
+            (s32)(now - pt_holdoff_until) >= 0 &&
+            csync_idle_high_ms >= CSYNC_IDLE_CLAIM_MS) {
+            csync_enter_master(now);
+        }
+    }
+
+    if (csync_role == CSYNC_ROLE_MASTER) {
+        if (!playing_gridded) {
+            csync_enter_listening(now, 1);
+        } else {
+            csync_update_tx_deadline(now);
+        }
+    }
+}
+
+static const char *csync_utility_value(void)
+{
+    return c850_ui_flag(C850_UI_FLAG_CONTROL_SYNC) ? "ON" : "OFF";
+}
+
+static void csync_utility_select(void)
+{
+    c850_ui_set_flag(C850_UI_FLAG_CONTROL_SYNC,
+                     !c850_ui_flag(C850_UI_FLAG_CONTROL_SYNC));
+}
+
+static const c850_ui_utility_item csync_utility_item = {
+    55u, "CONTROL SYNC", csync_utility_value, csync_utility_select,
+};
+C850_UI_UTILITY_ITEM(csync_utility_item);

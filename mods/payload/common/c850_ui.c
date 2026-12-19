@@ -185,7 +185,8 @@ volatile u32 c850_ui_usb_saves;      /* files written */
 volatile u32 c850_ui_usb_errors;     /* opens or writes that failed, bad files */
 
 static const char ui_usb_magic[8] = C850_UI_USB_MAGIC;
-#define UI_FLAGS_ALL        (C850_UI_FLAGS_MASK | (C850_UI_FLAGS2_MASK << 4) | 0xFFC0u | C850_UI_FLAG_QVALUE_MASK)
+#define UI_FLAGS_ALL        (C850_UI_FLAGS_MASK | (C850_UI_FLAGS2_MASK << 4) | 0xFFC0u | \
+                             C850_UI_FLAG_QVALUE_MASK | C850_UI_FLAG_CONTROL_SYNC)
 
 static void ui_usb_load(void)
 {

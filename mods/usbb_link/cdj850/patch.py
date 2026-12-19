@@ -6,7 +6,7 @@ drives. The selected export mounts as C for the stock USB browser.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui', 'c850_ring')
+PAYLOAD_COMMON = ('c850_ui', 'c850_ring', 'c850_phase_meter', 'c850_tempo_sync')
 
 BPM_SITE = dict(
     sig=[0xD62E, 0x6260, 0x2228, 0x8902, 0xD62A, 0x6061, 0x8154],
@@ -74,7 +74,9 @@ MODS = {
         what='USBdjLink: use the bottom matrix row for the local beat grid on INFO Page 2',
         target='main', fw_versions=('1.13',),
         after=('bpm999', 'bpm_decimals', 'info_order', 'waveform',
-               'hot_cues_flash', 'quant_loops_flash', 'usbb_tempo_flash'),
+               'autostandby_flash', 'beat_jump_flash', 'browse_sort_display',
+               'hot_cues_flash', 'loop_roll_flash', 'quant_loops_flash',
+               'usbb_tempo_flash', 'control_sync_tempo_display', 'control_sync_tempo_flash'),
         routine='payload:usbb_phase_display',
         **BPM_SITE,
     ),

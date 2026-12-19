@@ -91,6 +91,14 @@ UNTESTED_LABELS = [
     "Loading a track clears the previous track's loop (stock fix)",
 ]
 
+# Experimental only, switchable in UTILITY (not yet hardware tested).
+EXPERIMENTAL_SWITCHABLE = (
+    "control_sync",
+)
+EXPERIMENTAL_SWITCHABLE_LABELS = [
+    "CONTROL-port deck-to-deck sync (UTILITY: CONTROL SYNC, 3.5 mm TS cable; emulator/bench pending)",
+]
+
 BUILDS = {
     "stable": {
         "title": "Standard build",
@@ -110,13 +118,14 @@ BUILDS = {
         "description": (
             "Standard plus Hot cues, the zoomed scrolling waveform, Slip mode (loop roll, reverse, scratch, pause), "
             "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, exFAT USB sticks, "
-            "faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. "
-            "exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; "
+            "faster USB decode buffering, a shorter MEMORY CALL prefill, a loop-on-load fix, "
+            "and CONTROL-port deck-to-deck sync. "
+            "exFAT, the decode-buffer changes, the shorter prefill and CONTROL-port sync have not run on a real deck yet; "
             "the rest are tested on a CDJ-850 but still have kinks to iron out."
         ),
         "alwaysOn": ALWAYS_ON_LABELS + UNTESTED_LABELS + LINK_LABELS,
-        "toggleable": SWITCHABLE_LABELS + KNOWN_ISSUES_LABELS,
-        "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
+        "toggleable": SWITCHABLE_LABELS + KNOWN_ISSUES_LABELS + EXPERIMENTAL_SWITCHABLE_LABELS,
+        "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK + EXPERIMENTAL_SWITCHABLE,
     },
     "stock": {
         "title": "Restore stock",
@@ -132,7 +141,7 @@ BUILDS = {
 }
 
 rows = conf_rows()
-MODS = {name: rows[name] for name in ALWAYS_ON + SWITCHABLE + LINK + KNOWN_ISSUES + UNTESTED}
+MODS = {name: rows[name] for name in ALWAYS_ON + SWITCHABLE + LINK + KNOWN_ISSUES + UNTESTED + EXPERIMENTAL_SWITCHABLE}
 
 
 def prebuilt_payload(folders, model):

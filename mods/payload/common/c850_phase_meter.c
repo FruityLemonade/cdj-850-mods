@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* INFO Page 2 navigation is based on the vendored CDJ-850 phase_meter mod. */
 #include "c850_ui.h"
-#include "phase_meter.h"
-#include "tempo_sync.h"
+#include "c850_sync.h"
 
 #define PM_MAX_ITEMS    18
 #define PM_REC_COUNT(r) C850_U8((r) + 0x851u)
@@ -239,6 +238,44 @@ u32 usbb_grid_bpm100(void)
     return base;
 }
 
+int c850_grid_next_beat(u32 cur_ms, u32 *next_ms, int *is_downbeat, u32 *duration_ms)
+{
+    u32 window, n, index, next_idx, t, beat, dur;
+
+    if (!pm_grid_position(cur_ms, &window, &n, &index))
+        return 0;
+    next_idx = C850_GRID_TIME_MS(index) > cur_ms ? index : index + 1u;
+    if (next_idx >= n)
+        return 0;
+    t = C850_GRID_TIME_MS(next_idx);
+    beat = C850_GRID_BEAT_IN_BAR(next_idx);
+    dur = pm_beat_duration(index, n, C850_GRID_TIME_MS(index));
+    if (PM_GRID_VALID != 1u || C850_GRID_WINDOW_INDEX != window || t <= cur_ms || !dur)
+        return 0;
+    *next_ms = t;
+    *is_downbeat = beat == 1u;
+    *duration_ms = dur;
+    return 1;
+}
+
+int c850_grid_beat_at_or_after(u32 ms, u32 *beat_ms, int *is_downbeat)
+{
+    u32 window, n, index, idx, t, beat;
+
+    if (!pm_grid_position(ms, &window, &n, &index))
+        return 0;
+    idx = C850_GRID_TIME_MS(index) >= ms ? index : index + 1u;
+    if (idx >= n)
+        return 0;
+    t = C850_GRID_TIME_MS(idx);
+    beat = C850_GRID_BEAT_IN_BAR(idx);
+    if (PM_GRID_VALID != 1u || C850_GRID_WINDOW_INDEX != window || beat < 1u || beat > 4u)
+        return 0;
+    *beat_ms = t;
+    *is_downbeat = beat == 1u;
+    return 1;
+}
+
 u32 usbb_phase_sample(u32 *bpm100)
 {
     u8 state = C850_PLAYER_STATE;
@@ -274,8 +311,13 @@ enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8 };
 #define RED_SEQUENCE   C850_U8(0x0C9D1200)
 #define RED_DIRTY      C850_U32(0x0C9D1214)
 
-static u8 pm_open;
+static u8 pm_open, pm_pass_open;
 static u32 pm_local, pm_peer;
+
+void c850_phase_pass_reset(void)
+{
+    pm_pass_open = 0u;
+}
 
 int usbb_phase_active(void)
 {
@@ -323,6 +365,9 @@ void usbb_phase_display(u32 *regs, u32 *sp)
 
     (void)regs;
     (void)sp;
+    if (pm_pass_open)
+        return;
+    pm_pass_open = 1u;
     pm_open = 0;
     if (c850_ui_flag(C850_UI_FLAG_PHASE_METER_OFF)) {
         if (C850_IS_USB_MODE == 1)
@@ -344,7 +389,7 @@ void usbb_phase_display(u32 *regs, u32 *sp)
         goto leave;
 
     pm_local = usbb_grid_clock();
-    pm_peer = usbb_phase_peer();
+    pm_peer = c850_sync_phase_peer();
     status = usbb_tempo_status();
     if (!status)
         status = !pm_local ? "NO BEAT GRID" : !pm_peer ? "NO PLAYING PEER" : "YOU / PEER";

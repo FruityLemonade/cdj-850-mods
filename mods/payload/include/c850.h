@@ -310,6 +310,22 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
  * word 0x0C0B9310 (section 8.4, payload_demo) */
 #define c850_power_tick_1ms            C850_FN(0x0C0EF8C8, void, (void))
 #define C850_TICK_MS                   C850_U32(0x0CE49F54) /* +1 per 1 ms tick */
+/* CONTROL jack / Port F low (MAIN 1.13, player_tick_1ms 0x0C0D6844..0x0C0D738E, pool 0x0C0B9300) */
+#define C850_PFDRL                     C850_U16(0xFFFE3A82u)
+#define C850_PFPRL                     C850_U16(0xFFFE3A9Eu)
+#define C850_PFDRL_SHADOW              C850_U16(0x0CEE34B6u)
+#define C850_PFPRL_SHADOW              C850_U16(0x0CEE34BAu)
+#define C850_PF_CONTO_BIT              0x2000u              /* PF13 pin 151: TX (active-H pulls CONT1 LOW) */
+#define C850_PF_CONTI2_BIT             0x4000u              /* PF14 pin 150: CONT2 Sleeve RX (active-L) */
+#define C850_PF_CONTI1_BIT             0x8000u              /* PF15 pin 149: CONT1 Tip RX (active-L) */
+#define C850_CONT1_DEBOUNCE_CNT        C850_U8(0x0C1E1084u)
+#define C850_CONT2_DEBOUNCE_CNT        C850_U8(0x0C1E1085u)
+#define C850_CONT1_DEBOUNCE_ARMED      C850_U8(0x0CE6D0F8u)
+#define C850_CONT2_DEBOUNCE_ARMED      C850_U8(0x0CE6D0F9u)
+#define C850_CONT1_PLAY_REQ            C850_U8(0x0CE6D122u)
+#define C850_CONT2_CUE_REQ             C850_U8(0x0CE6D123u)
+#define C850_RELAY_PLAY_TX_MS          C850_U8(0x0CE6C9D0u)
+#define c850_player_tick_1ms           C850_FN(0x0C0D6844u, void, (void))
 /* Track playability (MAIN 1.13). track_playable_check 0x0C08D316 calls five
  * checks through its pool; track_check_rate 0x0C08E460 is the sample-rate
  * whitelist, reached only through pool word 0x0C08D404 (mods/hires).

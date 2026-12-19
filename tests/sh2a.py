@@ -419,5 +419,19 @@ class Sh2a:
                 r[n] = v << (amount & 31) & MASK
             else:
                 r[n] = v >> (32 - (amount & 31)) if amount & 31 else 0
+        elif low in (0x81, 0x85):                               # clipu.b / clipu.w Rn (SH-2A)
+            hi = 0xFF if low == 0x81 else 0xFFFF
+            if v > hi:
+                r[n] = hi
+                self.sr |= 0x200
+        elif low in (0x91, 0x95):                               # clips.b / clips.w Rn (SH-2A)
+            hi = 0x7F if low == 0x91 else 0x7FFF
+            sv = signed(v)
+            if sv > hi:
+                r[n] = hi
+                self.sr |= 0x200
+            elif sv < -hi - 1:
+                r[n] = (-hi - 1) & MASK
+                self.sr |= 0x200
         else:
             raise AssertionError('op %#06x' % op)

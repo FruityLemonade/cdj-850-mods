@@ -109,6 +109,7 @@ typedef void c850_ui_tick_fn(void);
  * Bits 16..17 (file and RAM only): 0 = 1 beat (default), 1 = 1/2, 2 = 1/4. */
 #define C850_UI_FLAG_QVALUE_SHIFT     16u
 #define C850_UI_FLAG_QVALUE_MASK      0x30000u
+#define C850_UI_FLAG_CONTROL_SYNC     0x40000u  /* UTILITY CONTROL SYNC ON (saved in MODSET.DAT, default 0 = OFF) */
 
 int c850_ui_flag(u32 flag);                     /* 1 = set */
 int c850_ui_set_flag(u32 flag, int on);         /* 1 = changed and saved, 0 = no room / no stick */

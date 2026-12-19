@@ -33,9 +33,8 @@
  * Addresses: USBdjLink docs/cdj850-block-layer.md (MAIN 1.13).
  */
 #include "c850_ui.h"
-#include "phase_meter.h"
+#include "c850_sync.h"
 #include "shared_media.h"
-#include "tempo_sync.h"
 
 enum {
     SECTOR = 512, LETTER = 'C', MODE_HOST = 1, MODE_FUNCTION = 2,
@@ -757,6 +756,27 @@ u32 usbb_phase_peer(void)
     return clock;
 }
 
+int usbb_sync_active(void)
+{
+    return usbb_link_status == MOUNTED;
+}
+
+int usbb_sync_ready(void)
+{
+    return host_ready && !lost_host && !want_exit;
+}
+
+void usbb_sync_publish_local(u32 now, u32 clock, u32 bpm, u32 flags, u16 track)
+{
+    u32 sr = irq_save();
+    phase_local = clock;
+    phase_local_bpm = bpm;
+    phase_local_flags = flags;
+    phase_local_track = track;
+    phase_local_at = now;
+    irq_restore(sr);
+}
+
 static void serve_state(unsigned length)
 {
     u8 *p = state_pkt;
@@ -1385,24 +1405,6 @@ static void link_ui_tick(void)
     source_keys();
     if (usbb_link_status == MOUNTED) {
         shared_media_tick();
-        u32 now = C850_TICK_MS;
-
-        /* Resolve queued Play before a lost reference can clear sync state. */
-        usbb_quantized_play_tick(host_ready && !lost_host && !want_exit);
-        if (now - phase_local_at >= 10u) {
-            u32 bpm, clock, peer;
-            u32 reference = usbb_tempo_reference(&peer);
-
-            usbb_tempo_tick(1, reference, peer);
-            clock = usbb_phase_sample(&bpm);
-            sr = irq_save();
-            phase_local = clock;
-            phase_local_bpm = bpm;
-            phase_local_flags = usbb_tempo_flags();
-            phase_local_track = USBB_LOADED_TRACK;
-            phase_local_at = now;
-            irq_restore(sr);
-        }
         /* A stick pulled during playback can leave the stock UI on its
          * now-empty playback screen. Open Browse once the next mount arrives. */
         if (reopen_browse && C850_USB_MOUNTED) {
@@ -1419,8 +1421,6 @@ static void link_ui_tick(void)
     phase_local_flags = 0;
     phase_peer = 0;
     tempo_reference = 0;
-    usbb_tempo_tick(0, 0, 0);
-    usbb_quantized_play_tick(0);
     if (usbb_link_status == OFF)
         return;
     SELECT_KEYS &= ~0x100u;

@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "c850_ui.h"
-#include "phase_meter.h"
-#include "tempo_sync.h"
+#include "c850_sync.h"
 
 enum { TEMPO_OFF, TEMPO_ARMED, TEMPO_FOLLOWING, TEMPO_PICKUP };
 #define TEMPO_GRACE_MS 1500u
@@ -61,6 +60,89 @@ static void forget_beat_anchor(void)
     beat_anchor_valid = 0;
     beat_jump_samples = 0;
 }
+
+/* Weak provider hooks (overridden by mods/usbb_link and mods/control_sync). */
+int usbb_sync_active(void) __attribute__((weak, noinline));
+int usbb_sync_active(void) { return 0; }
+
+int usbb_sync_ready(void) __attribute__((weak, noinline));
+int usbb_sync_ready(void) { return 0; }
+
+u32 usbb_tempo_reference(u32 *peer_phase) __attribute__((weak, noinline));
+u32 usbb_tempo_reference(u32 *peer_phase) { *peer_phase = 0; return 0; }
+
+void usbb_sync_publish_local(u32 now, u32 clock, u32 bpm, u32 flags, u16 track)
+    __attribute__((weak, noinline));
+void usbb_sync_publish_local(u32 now, u32 clock, u32 bpm, u32 flags, u16 track)
+{
+    (void)now; (void)clock; (void)bpm; (void)flags; (void)track;
+}
+
+int csync_sync_active(void) __attribute__((weak, noinline));
+int csync_sync_active(void) { return 0; }
+
+u32 csync_tempo_reference(u32 *peer_phase) __attribute__((weak, noinline));
+u32 csync_tempo_reference(u32 *peer_phase) { *peer_phase = 0; return 0; }
+
+void csync_sync_tick(int usbb_owns) __attribute__((weak, noinline));
+void csync_sync_tick(int usbb_owns) { (void)usbb_owns; }
+
+enum { SYNC_NONE = 0, SYNC_USBB = 1, SYNC_CSYNC = 2 };
+static u8 sync_provider;
+static u32 sync_sample_at;
+
+u32 c850_sync_reference(u32 *peer_phase)
+{
+    if (usbb_sync_active())
+        return usbb_tempo_reference(peer_phase);
+    if (csync_sync_active())
+        return csync_tempo_reference(peer_phase);
+    *peer_phase = 0;
+    return 0;
+}
+
+u32 c850_sync_phase_peer(void)
+{
+    u32 clock;
+
+    c850_sync_reference(&clock);
+    return clock;
+}
+
+/* Single shared tick hook driving usbb_quantized_play_tick / usbb_tempo_tick. */
+static void c850_sync_ui_tick(void)
+{
+    int usbb = usbb_sync_active();
+    int csync;
+    u8 next;
+    u32 now = C850_TICK_MS;
+
+    csync_sync_tick(usbb); /* consume RX mailbox, update roles & TX deadline */
+    csync = !usbb && csync_sync_active();
+    next = usbb ? SYNC_USBB : csync ? SYNC_CSYNC : SYNC_NONE;
+    if (next != sync_provider) {
+        usbb_tempo_tick(0, 0, 0);
+        usbb_quantized_play_tick(0);
+        sync_provider = next;
+        sync_sample_at = now - 10u;
+    }
+    if (next == SYNC_NONE)
+        return;
+
+    /* Pass transport-ready flag, NOT static play_ready(). */
+    usbb_quantized_play_tick(usbb ? usbb_sync_ready() : 1);
+    if (now - sync_sample_at >= 10u) {
+        u32 peer, ref = c850_sync_reference(&peer);
+
+        usbb_tempo_tick(1, ref, peer);
+        if (usbb) {
+            u32 bpm, clock = usbb_phase_sample(&bpm);
+            usbb_sync_publish_local(now, clock, bpm, usbb_tempo_flags(), USBB_LOADED_TRACK);
+        }
+        sync_sample_at = now;
+    }
+}
+C850_UI_TICK_HOOK(c850_sync_ui_tick);
 
 unsigned usbb_tempo_requested(void)
 {
@@ -149,7 +231,7 @@ static s32 wrap_phase(s32 value, u32 units)
 
 static int queue_play(void)
 {
-    u32 peer, reference = usbb_tempo_reference(&peer);
+    u32 peer, reference = c850_sync_reference(&peer);
     u32 period, local;
 
     if (!quantized_play_ready() || !play_clock_valid(reference, peer))
@@ -202,7 +284,7 @@ void usbb_quantized_play_tick(int source_ready)
         play_queued = 0;
         return;
     }
-    reference = usbb_tempo_reference(&peer);
+    reference = c850_sync_reference(&peer);
     if (!play_clock_valid(reference, peer) ||
         (reference & TEMPO_REF_REVISION) != play_revision ||
         (s32)(C850_TICK_MS - play_expires) >= 0) {
@@ -589,6 +671,7 @@ void usbb_tempo_display(u32 *regs, u32 *sp)
 
     (void)regs;
     (void)sp;
+    c850_phase_pass_reset();
     if (!owns_pitch())
         return;
     base = usbb_grid_bpm100();
