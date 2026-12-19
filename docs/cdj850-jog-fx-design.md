@@ -1,9 +1,10 @@
 # CDJ-850 jog effects (JET, WAH, BUBBLE) from the CDJ-400
 
 Status: **design, not implemented.** Target: CDJ-850 MAIN 1.13, as a payload mod
-`mods/jog_fx`. TRANS was worked out separately (cdj-850-emulator branch `claude/cdj400-trans-gate`).
+`mods/jog_fx`. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
+locked to the beat grid.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
-run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, branch `claude/peaceful-davinci-caq2us`), **[todo]** still to check.
+run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[todo]** still to check.
 
 ### Resolved findings
 - **The DSP already has the effects [static + bench].** The CDJ-850 and CDJ-400 DSP56371
@@ -22,7 +23,7 @@ run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, branch `claude/p
   | 12 | sign: jog turned backwards |
   | 11 | variant: with effect 1 gives BUBBLE (CDJ-400 VINYL mode) |
   | 10 | reverse (stock) |
-  | 9:8 | effect: 1 JET, 2 WAH, 3 ROLL (DSP-side roll) |
+  | 9:8 | effect: 1 JET, 2 WAH, 3 ROLL (speeds up a MAIN loop, see ROLL) |
   | 7:0 | depth, the absolute value of the signed jog accumulator |
 
   `docs/cdj850-modding.md` §6 calls bits 11, 9 and 8 "mode bits"; update it with this table.
@@ -69,18 +70,20 @@ LOOP OUT (`loop_roll`), RELOOP (`hot_cues`), SEARCH and BEAT 1/2/4/8 (`beat_jump
   | --- | --- | --- |
   | BEAT 1 | JET | BUBBLE |
   | BEAT 2 | WAH | WAH |
-  | BEAT 4 | TRANS | TRANS |
+  | BEAT 4 | ROLL | TRANS |
   | BEAT 8 | HOLD toggle | HOLD toggle |
 
   - Pressing a lit effect key turns it off. Pressing another one switches effect and resets the depth.
+  - BEAT 4 follows the CDJ-400's shared ROLL/TRANS key: ROLL in CDJ jog mode, TRANS in VINYL jog
+    mode. Changing the jog mode while one is on turns it off.
   - BEAT SELECT + BEAT n stays `beat_jump`'s. The FX filter only takes BEAT presses with BEAT
     SELECT up.
 - **LEDs:** in FX mode the selected effect's BEAT LED is lit, and blinks while depth > 0. BEAT 8
   is lit while HOLD is on. This uses `hot_cues`' LED technique (inputs faked while playertask
   waits, pool `0x0C0ED244`). It's a shared hook, so the two mods must agree. Either move it
   into `c850_ui` as a shared LED override, or have `hot_cues` defer to FX mode.
-- **Display:** flash the effect name on selection (`JET`, `BUBBLE`, `WAH`, `HOLD ON/OFF`)
-  with `c850_ui_flash`. There is no persistent indicator in v1.
+- **Display:** flash the effect name on selection with `c850_ui_flash` (`JET`, `BUBBLE`, `WAH`,
+  `ROLL`, `TRANS`, `HOLD ON/OFF`). There is no persistent indicator in v1.
 - **Off conditions:** FX mode disarmed, track load or eject, source change, or player state not
   playing (3) or looping (4). Each one clears the effect bits and the accumulators.
 
@@ -113,22 +116,105 @@ touching the platter must not brake or scratch; in CDJ mode, turning it must not
 
 ## TRANS
 
-TRANS isn't a DSP effect type, and it isn't synced to the beat. It's a mute gate whose timing
-comes from MAIN (branch `claude/cdj400-trans-gate`, commit `15ae859`).
+TRANS isn't a DSP effect type. It's a mute gate whose timing comes from MAIN (cdj-850-emulator
+[#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82); details in its `docs/cdj400.md`). The CDJ-400 runs it from a
+free clock. On the CDJ-850 the mod should lock it to the beat grid when one is available.
 
-- **On the CDJ-400:** `FUN_31067A8C` case 2 writes word 0 = `0x0800` (bits 9:8 clear). It adds
+- **On the CDJ-400 [static]:** `FUN_31067A8C` case 2 writes word 0 = `0x0800` (bits 9:8 clear). It adds
   `0x4000` while `0x311155C0` = 1, which the timer at `0x3101C88E` toggles from the 1 ms tick:
   48 ms open, 48 ms muted (10.4 Hz). Each phase is 37 ms while the jog speed is at least
   200 %, and HOLD forces 48 ms. BPM isn't read.
 - **[bench]:** `0x4800` silences both DSP programs (re-checked on the CDJ-850 program), and
   `0x0800` or `0x4000` alone change nothing.
-- **For the mod:** while TRANS is on, write `0x0800` and toggle `0x4000` every 48 ms (37 ms
-  while `0x0CE6C940` is at least `0x100000`) from a ms clock. The jog doesn't set a depth for
-  TRANS, but it still has to be masked so it doesn't scratch. Leave Master Tempo alone. The
-  CDJ-850 packer passes bit 14 through.
-- **[todo]:** how often the CDJ-850 sends the runtime SHI command, which sets how sharp the
-  gate edges can be. Also whether a beat-synced gate (from the grid, as `beat_jump` reads it)
-  would be the better CDJ-850 option.
+- **Bits:** while TRANS is on, set `0x0800` in the low 16 bits of `0x0CE6C938`, plus `0x4000`
+  during each muted half-slice. Clear both when TRANS turns off. Leave bits 15 and 10 (HOLD,
+  reverse) and Master Tempo (word-1 bit 22) alone. The CDJ-850 packer passes bit 14 through.
+  The jog doesn't set a depth for TRANS, but it still has to be masked so it doesn't scratch.
+- **Where [static]:** redirect the pool words `0x0C014EDC` (read only at `0x0C014E08`) and
+  `0x0C0159BC` (read only at `0x0C01589A`) to a wrapper. These are DjControlTask's two runtime
+  SHI sends. The wrapper updates the two bits, then calls `dsp_build_runtime_shi_command`
+  (`0x0C005D54`). The task wakes at least every `audio_task_wait_ticks` (`0x0C7F6638`, 3 or 10)
+  ticks, so the gate is re-evaluated every 3–10 ms (assumes a 1 ms tick; not measured). Check
+  both pools against the boot-critical closure.
+- **Phase:** `pos = c850_read_pos()` (units of 84 samples, 525 a second), so track time is
+  `t_ms = pos * 40 / 21`, the grid's `time_ms` timebase. The gate then follows pitch, Master
+  Tempo, reverse and jog moves by itself. No latency compensation is needed: the DSP mutes
+  samples on their way in, so the mute reaches the output 46 ms later with the audio fed about
+  5 ms before the command **[bench]**.
+- **With a grid** (the USB track's grid set the tempo, as `quant_loops_grid_ok` checks):
+  - Find beat `i` with `t[i] <= t_ms` by a read-only search of the window in RAM
+    (`quant_loops_beat_at_or_before`). Don't call `grid_find_beat` from the audio task: it can
+    page the window from the file.
+  - `T = t[i+1] - t[i]`; at the end of the window use `6,000,000 / BPMx100` of beat `i`.
+  - With `div` slices per beat, mute when `floor((t_ms - t[i]) * 2 * div / T)` is odd. The
+    first half of every slice plays, so the downbeat always sounds.
+  - `div = 4` by default (117 ms slices at 128 BPM, closest to the CDJ-400's 96 ms). 1/2 and
+    1 beat also work. Finer than 1/8 beat, the 3–10 ms send jitter becomes audible.
+- **Without a grid** (CD, unanalysed track, position outside the window): if `0x0C9D23EC` is not
+  0, use `T = 600,000 / tenths` ms of track time, anchored at the `t_ms` where TRANS was turned
+  on. Otherwise fall back to the CDJ-400's free 48/48 ms clock.
+- **[bench]:** with the CDJ-850 program and the `850` feed (`FX_GATE_BEAT_MS=500`,
+  `FX_GATE_DIV` 1, 2 and 4), the mute stays locked to the second half of each slice; every
+  transition falls in one 1/32-beat bin.
+- **[todo]:** measure the runtime SHI send rate in the full emulator.
+
+## ROLL
+
+ROLL is mostly MAIN's work: a quarter-beat loop, which the DSP then plays faster as the jog
+turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), recipe in its `docs/cdj400.md`).
+
+- **On the CDJ-400 [static, emu]:**
+  1. Touching the platter reaches `roll_start_stop_3bda0`, which posts audio command 6 with
+     BPM ×10 (`0x3111889A`, 1300 if 0).
+  2. The audio task (`0x3106D676`) calls `roll_buffer_setup_6b508` for a quarter beat
+     (`600000 / bpm_x10 × 0.25` ms in 196-frame units), copies that many sectors into the roll
+     buffer `0x31EE8140`, and sets `roll_state` `0x31118912` = 2.
+  3. The FPGA refill (`0x3108C50E`) then plays the loop. At 128 BPM it repeated exactly every
+     5,292 frames (120 ms), with no FIFO drops.
+  4. Only then does word 0 carry `0x0300 | depth`, with `0x1000` as the sign. Depth is the jog
+     accumulator `0x311156B2` (±255). The SHI packer clears Master Tempo, word-1 bit 22
+     (`0x3106AD8C`). Release sends `0x0000`.
+- **DSP side [bench]:** effect 3 has no audio handler (`Y:$B8` points it at the no-effect
+  handler, CDJ-850 `P:$7FD`). Depth sets the read rate of the input ring, about
+  `2^(3·depth/256)` (3× at `0x80`), so the loop repeats faster and its pitch rises by the same
+  factor: 120 ms becomes 71 ms at `0x40` and 40 ms at `0x80`. At depth 0 the loop passes
+  through unchanged.
+- **Real deck:** in the user's CDJ-400 recording (120 BPM), the repeats start at about 1/4 beat
+  (119 ms), shrink to 1/16 beat (31–33 ms) as the jog turns, and grow back to 289 ms when it
+  turns the other way. The grains match the dry audio sped up 1.75–2×, as the DSP's rate
+  predicts.
+- **Emulator budget:** the DSP needs about `rate` times the input, so it starves at a slot
+  budget of 1024 and chirps instead of rolling. The emulator raises the budget to 2048 while an
+  effect is selected (`fx_slot_budget` in `hw/cdj/common/dsp56300.c`, override `CDJ_DSP_FX_IPS`,
+  on its `main` since [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82)). The CDJ-850 machine hasn't been re-checked with it yet.
+- **For the mod:**
+  - **Loop:** on ROLL start, play a quarter-beat loop from the play position with the
+    existing `loop_roll` machinery (a block-precise loop with slip). Use `quant_loops` for a
+    grid-locked quarter beat when a grid is present, otherwise `60000 / BPM / 4` ms from
+    `0x0C9D23EC`. Slip back on release, as `loop_roll` does (whether the CDJ-400 slips wasn't
+    checked).
+  - **Word 0:** once the loop plays, set `0x0300 | depth` in `0x0CE6C938`, with `0x1000` as
+    the sign. Accumulate the depth from the jog delta, clamped to ±255. Clear `0x0300`, the sign
+    and the depth on release.
+  - **Master Tempo:** clear word-1 bit 22 while the roll plays.
+  - **Send path:** the same pool-word wrapper as TRANS (`0x0C014EDC`, `0x0C0159BC`).
+  - **Rate limit:** the CDJ-850's DSP input is one 84-sample block per DSPDREQ, so it tops
+    out at about 1.87× real time **[bench]**. ROLL at depth `0x40` (1.68×) plays correctly with
+    the CDJ-850 program; at `0x80` (3×) it underruns at any budget. Clamp the DSP depth to
+    about `0x50` and shorten the MAIN loop itself for the rest of the range (down to 1/16
+    beat). A MAIN-only version, which keeps word 0 at 0 and only shortens the loop, also
+    works.
+  - **Key:** BEAT 4 in CDJ jog mode, in FX mode (see Controls). In VINYL jog mode BEAT 4 is TRANS.
+  - **Start:** the CDJ-400 starts the roll on platter touch. On the CDJ-850, stock MAIN drops
+    the touch in CDJ jog mode **[static]**: `panel_keys_to_internal_words` tests the raw RX1 bit
+    (`0x2000`, bit 5 of `0x0CE6C98C`) at `0x0C0ECCC0`, but the touch handler
+    (`0x0C0ED0B4`) stores `jog_touched` (`0x0CE6D0F3`) = 0 unless `jog_mode_vinyl` is 1. So
+    `jog_touched` can't start the roll. The raw bit is read before the mode check, so the mod
+    could read it from the RX frame. Whether the panel CPU sends it in CDJ mode is not known: its
+    firmware isn't available, and the emulator's panel is a model that reports whatever is
+    pressed. Start the loop when BEAT 4 is pressed and take the depth from jog turns; use the raw
+    touch bit only if a hardware check shows the panel sends it **[todo: hardware]**.
+- **[todo]:** check on real CDJ-850 hardware that the DSP keeps up at the clamped depth.
 
 ## Plan
 
@@ -151,8 +237,10 @@ comes from MAIN (branch `claude/cdj400-trans-gate`, commit `15ae859`).
    - The key sequences give the expected `0x0CE6C938` bits.
    - Jog movement in FX mode leaves the stock player's position and speed unchanged.
    - The DSP output differs from clean while an effect is on and matches it after release.
-7. **TRANS** (see below): add it once JET and WAH work, then measure how often the runtime
-   SHI command goes out. That rate limits the gate edges.
+7. **TRANS** (see TRANS above): add the send wrapper once JET and WAH work, then measure how
+   often the runtime SHI command goes out. That rate limits the gate edges.
+8. **ROLL** (see ROLL above): last, since it also needs the `loop_roll` loop. Start with the
+   MAIN-only version, then add the clamped DSP depth.
 
 ## Risks
 
