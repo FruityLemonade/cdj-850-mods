@@ -26,12 +26,13 @@ the full CDJ-850 emulator, **[todo]** still to check.
   FAT16 test track:
   - BEAT SELECT + VINYL arms FX mode without changing the jog mode, and BEAT 1 selects BUBBLE
     (no stock beat loop starts).
-  - A touched 240-count turn sets word 0 to `0x8978`: HOLD (stock), BUBBLE `0x0900`, depth 120.
-    The track keeps playing at normal speed (73 play frames in 980 ms of deck time). With no effect
-    on, the same touch is the stock brake (0 frames in 1.2 s).
-  - Releasing the touch decays BUBBLE to `0x8000`.
-  - A touched −160-count turn with WAH gives `0x9250`: sign, WAH, depth 80. With HOLD on, the
-    depth stays after the release. BEAT 2 again turns WAH off (`0x8000`).
+  - The first build took the depth from touched turns in VINYL mode too (a touched 240-count turn
+    gave `0x8978`, BUBBLE depth 120, with the track playing on). It now follows the CDJ-400's two
+    modes (see What the CDJ-400 does): holding the top gives BUBBLE `0x09E0` with the stock brake
+    (0 play frames in 943 ms), and the release ends it.
+  - WAH in VINYL mode is `0x0A95` held and `0x0A80` on HOLD after the release.
+  - In CDJ mode a touched 200-count turn with JET gives `0x0164` (depth 100), which decays to 0
+    after the release.
 - **The DSP already has the effects [static + bench].** The CDJ-850 and CDJ-400 DSP56371
   programs share the SHI command parser and the whole renderer (CDJ-850 seg 4 `P:$44F..$E3F`;
   segment 3 tables byte-identical). With the effect bits set, the CDJ-850 program's output
@@ -86,14 +87,26 @@ the full CDJ-850 emulator, **[todo]** still to check.
 ## What the CDJ-400 does (the behaviour to copy)
 
 - **Keys:** JET/BUBBLE, WAH and ROLL/TRANS select an effect, and pressing the lit one again turns it off. HOLD
-  keeps the current depth after the hand leaves the jog. VINYL mode picks BUBBLE/TRANS, CDJ mode
-  JET/ROLL (`panel_effect_btn_22fc4` `0x31022FC4`).
-- **Depth (`effect_jog_update_3f4f8` `0x3103F4F8`):**
-  - While the jog moves, each tick adds the signed jog delta (`0x31115694`) to a per-effect
+  keeps the effect on after the hand leaves the jog. VINYL mode picks BUBBLE/TRANS, CDJ mode
+  JET/ROLL (`panel_effect_btn_22fc4` `0x31022FC4`); the key keeps its effect across a jog-mode
+  change.
+- **Two modes [static + manual].** The manual calls CDJ mode's effects the "Digital Jog Break"
+  (JET, ROLL, WAH) and VINYL mode's the "Scratch Jog Effect" (BUBBLE, TRANS, WAH): "The effect is
+  produced only while scratching."
+- **CDJ mode, depth (`effect_jog_update_3f4f8` `0x3103F4F8`):**
+  - The touch handler (`0x3101CA88`) engages the effect when the top is touched: `0x31ED6408`
+    for slot 0 (JET), `0x31ED640A` for slot 1 (WAH), `0x3111558F` for ROLL.
+  - While engaged, each tick adds the signed jog delta (`0x31115694`) to a per-effect
     accumulator, clamped to ±255 (JET `0x3111569E`, WAH `0x311156A0`, ROLL `0x311156B2`).
     `FUN_31067924` then sends bit 12 = sign and the low byte = |acc|.
-  - When the jog stops and HOLD is off, JET decays back to 0 at about 1.11 units per timer unit,
-    roughly a quarter second from full **[todo: confirm the timer unit]**. WAH and ROLL clear.
+  - When the delta is 0, HOLD (`0x311155FF`) is off and neither touch flag (`0x311155EF`,
+    `0x3111560E`) is set, it disengages. JET **and WAH** decay back to 0 at 1.1134 units per
+    1 ms tick (the double `0x3FF1D07C84B5DCC6`; the clock reads the ThreadX tick `0x317BF630`),
+    so a full depth lasts about 230 ms. ROLL clears (`0x3103F988`).
+- **VINYL mode, fixed depths (`FUN_31067A8C`):** in VINYL mode the touch only sets the touch
+  flags, and the jog doesn't count. While the top is held (`0x311155E7`), BUBBLE is `0x09E0` and
+  WAH `0x0A95`; on HOLD with the top free, `0x09C0` and `0x0A80`. With neither, `0x31067B78`
+  clears the bits. TRANS gates the same way (see TRANS). The platter scratches as usual.
 - **Lamps:** the selected effect's lamp blinks while the effect is on.
 
 ## Controls on the CDJ-850
@@ -116,7 +129,8 @@ LOOP OUT (`loop_roll`), RELOOP (`hot_cues`), SEARCH and BEAT 1/2/4/8 (`beat_jump
 
   - Pressing a lit effect key turns it off. Pressing another one switches effect and resets the depth.
   - BEAT 4 follows the CDJ-400's shared ROLL/TRANS key: ROLL in CDJ jog mode, TRANS in VINYL jog
-    mode. Changing the jog mode while one is on turns it off.
+    mode. Changing the jog mode keeps the key's effect: JET and BUBBLE swap, ROLL and TRANS swap
+    (TRANS to ROLL turns off on CD, `ROLL: USB ONLY`), and WAH plays the new mode's way.
   - BEAT SELECT + BEAT n stays `beat_jump`'s. The FX filter only takes BEAT presses with BEAT
     SELECT up.
 - **LEDs:** in FX mode the selected effect's BEAT LED is lit, and blinks while depth > 0. BEAT 8
@@ -130,8 +144,9 @@ LOOP OUT (`loop_roll`), RELOOP (`hot_cues`), SEARCH and BEAT 1/2/4/8 (`beat_jump
 
 ## The jog: depth instead of scratch or bend
 
-While an effect is selected, the jog must drive the depth and nothing else. In VINYL mode,
-touching the platter must not brake or scratch; in CDJ mode, turning it must not bend pitch.
+While a CDJ-mode effect is selected (JET, WAH, ROLL), the jog must drive the depth and nothing
+else: turning it must not bend pitch. VINYL mode's effects leave the platter to the stock code
+(the touch brakes and scratches, as on the CDJ-400) and only need the touch.
 
 - **Hook:** redirect the pool word **`0x0C0ED24C`**, which `jsr`s `FUN_0C0D60BC` at `0x0C0ED1D6`
   in the playertask loop, to `jog_fx_unpack`. No other mod owns it.
@@ -141,11 +156,11 @@ touching the platter must not brake or scratch; in CDJ mode, turning it must not
 - **`jog_fx_unpack`:**
   1. Read RX1 bytes 9..10 (`jog_pos`, a rolling u16) and 13..14 (touch `0x2000`, moving
      `0x8000`) from `0x0CE6C960`. Take `delta = (s16)(pos - prev_pos)` and update the
-     accumulator: it's clamped to ±255 and decays on release unless HOLD, as on the CDJ-400. In
-     VINYL mode count the delta only while touched; in CDJ mode count any turn, except for ROLL,
-     which counts only while touched (see ROLL). Read the touch from the raw frame before step 2
-     clears it.
-  2. If an effect is selected, rewrite the frame. Set `jog_pos` back to the value frozen when the effect
+     accumulator: it's clamped to ±255 and decays on release unless HOLD, as on the CDJ-400. JET
+     and WAH count once a touch engaged them, until the jog stops untouched; ROLL counts only
+     while touched (see ROLL). VINYL mode's effects take no depth: they are on while the top is
+     touched or HOLD is on. Read the touch from the raw frame before step 2 clears it.
+  2. If a CDJ-mode effect is selected, rewrite the frame. Set `jog_pos` back to the value frozen when the effect
      started, set `jog_period` (bytes 11..12) to 0 (stopped), and clear the touch/move/forward bits.
      The stock jog code then sees a still, untouched platter.
   3. Call the stock `FUN_0C0D60BC`.
@@ -170,13 +185,17 @@ free clock. On the CDJ-850 the mod should lock it to the beat grid when one is a
 - **On the CDJ-400 [static]:** `FUN_31067A8C` case 2 writes word 0 = `0x0800` (bits 9:8 clear). It adds
   `0x4000` while `0x311155C0` = 1, which the timer at `0x3101C88E` toggles from the 1 ms tick:
   48 ms open, 48 ms muted (10.4 Hz). Each phase is 37 ms while the jog speed is at least
-  200 %, and HOLD forces 48 ms. BPM isn't read.
+  200 %, and HOLD forces 48 ms. BPM isn't read. As for BUBBLE, the gate runs only while the top
+  is held or HOLD is on; otherwise `0x31067B78` clears the bits.
 - **[bench]:** `0x4800` silences both DSP programs (re-checked on the CDJ-850 program), and
   `0x0800` or `0x4000` alone change nothing.
 - **Bits:** while TRANS is on, set `0x0800` in the low 16 bits of `0x0CE6C938`, plus `0x4000`
   during each muted half-slice. Clear both when TRANS turns off. Leave bits 15 and 10 (HOLD,
   reverse) and Master Tempo (word-1 bit 22) alone. The CDJ-850 packer passes bit 14 through.
-  The jog doesn't set a depth for TRANS, but it still has to be masked so it doesn't scratch.
+  The jog doesn't set a depth for TRANS and stays stock's (it scratches, as on the CDJ-400).
+- **As built:** while the top is held the gate runs the CDJ-400's free clock (37 ms phases at
+  200 % or more, period ≤ 278). On HOLD with the top free it uses the grid or the BPM, else the
+  free clock: the one place the mod differs from the CDJ-400.
 - **Built:** `jog_fx_send` redirects `0x0C014EDC` to `jog_fx_shi_send`, which sets the gate and
   calls the builder with the caller's r4..r7 (the `jsr/n` at `0x0C014E0A` sets no argument and
   the builder reads none from the stack) **[static]**. The pool word is inside the boot-critical
@@ -366,9 +385,9 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
 3. **Keys, mode and messages: done** for JET, WAH, BUBBLE and HOLD (`c850_ui` key filter;
    `c850_ui_set_jog_fx_armed` and `c850_ui_set_hot_cues_armed` disarm each other; `loop_roll`
    ignores the BEAT keys in FX mode). BEAT 4 is TRANS (VINYL) or ROLL (CDJ, USB only).
-4. **Jog wrapper: done** for depth, decay, HOLD and masking, with the VINYL touch tested live and
-   the CDJ turn tested on the interpreter, and ROLL's touch start and stop live in CDJ mode. Still
-   to do: a CDJ-mode JET turn live, and switching effects mid-gesture. On a real deck, check first that CDJ mode reports the touch
+4. **Jog wrapper: done** for the CDJ-400's two modes: CDJ mode's touch, depth, decay, HOLD and
+   masking, and VINYL mode's held and HOLD depths with the stock brake, all live, plus ROLL's
+   touch start and stop in CDJ mode. Still to do: switching effects mid-gesture. On a real deck, check first that CDJ mode reports the touch
    (see ROLL).
 5. **LEDs:** the shared LED override with `hot_cues`.
 6. **Live tests** (`tests/`, needs `CDJ_EMULATOR`):
