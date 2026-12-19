@@ -67,7 +67,8 @@ firmware side. In short:
 
 ## Build and run
 
-Switch on **exFAT USB sticks** in the launcher setup, or build an update
+Switch on **exFAT USB sticks** in the launcher setup, choose the browser
+patcher's **Experimental** build (which includes it), or build an update
 (labelled 0.13 like every mod build). The toolchain is `tools/sh-elf` or
 `$CDJ850_SH_ELF`.
 

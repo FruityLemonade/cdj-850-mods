@@ -15,7 +15,7 @@ CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). L
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod offered by this patcher, including the USB link, has been tested on a CDJ-850. The Experimental build adds features that still have kinks to iron out. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod offered by this patcher, including the USB link, has been tested on a CDJ-850, except four in the Experimental build (exFAT support, the two USB decode-buffer changes and the shorter MEMORY CALL prefill), which have run in the emulator only. The Experimental build adds features that still have kinks to iron out. Keep the original update for recovery.
 
 ## How to use it
 
@@ -32,7 +32,7 @@ Your firmware file never leaves your computer. All the patching happens in the b
 | Build | What you get |
 |---|---|
 | **Standard** | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump. All are tested on a CDJ-850 but still have kinks to iron out. |
+| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
 | **Restore stock** | The unmodified Pioneer v1.13 firmware with a new version number, to roll back over a modded build. |
 
 ### Switching mods on the deck
@@ -79,6 +79,10 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **96 and 88.2 kHz WAV/AIFF playback** | Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. | Load the track as you would any other track. |
 | **Faster USB WAV decode** | Byte-swaps only the PCM the USB WAV decoder produced, and decodes each block in one pass. Decoded audio is unchanged. | Nothing to do. |
 | **Beat Jump (prototype)** | **BEAT SELECT + SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **SEARCH**. |
+| **exFAT USB sticks (emulator tested only)** | Mounts exFAT sticks (MBR, GPT or unpartitioned) for browsing, the rekordbox database, playback and the deck's own writes (hot cues, settings), as on FAT. Not yet run on a real deck. See [exFAT USB support](#exfat-usb-support). | Insert the stick. Firmware updates still need FAT32. |
+| **Faster USB decode buffering (emulator tested only)** | The USB decoders write their output through the cached address of the decode buffer, and at 44.1 kHz the decoded block goes straight into the PCM ring (one copy less). Decoded audio is unchanged. See [cached_decode_buf](mods/cached_decode_buf/README.md) and [pcm_zero_copy](mods/pcm_zero_copy/README.md). | Nothing to do. |
+| **Shorter MEMORY CALL prefill (emulator tested only)** | After a USB MEMORY CALL (and hot-cue or Beat Jump restarts) playback resumes once 2.4 s are buffered instead of 5.3 s. See the [mod README](mods/fast_prefill/README.md). | Nothing to do. |
+| **Loop cleared on track load** | Stock fix: loading a track clears the previous track's loop, so RELOOP/EXIT and the BEAT LEDs start clean. See the [mod README](mods/loop_load_reset/README.md). | Nothing to do. |
 
 ## Play from a computer: USBdjLink
 
@@ -95,7 +99,7 @@ USBdjLink has been tested on real CDJ-850s.
 
 ## exFAT USB support
 
-This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, playing and writing to exFAT media. It is available through the emulator project’s CLI. The browser’s Standard and Experimental builds use the stock USB filesystem support. Install firmware updates from a FAT32 stick.
+This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, playing and writing to exFAT media. The browser’s Experimental build includes it; it has run in the emulator only, not yet on a real deck. The Standard build uses the stock USB filesystem support, and the mod is also available through the emulator project’s CLI. Install firmware updates from a FAT32 stick.
 
 ## Going back to stock firmware
 
@@ -139,7 +143,7 @@ python3 -m http.server 8000 --directory dist
 
 Open `http://localhost:8000/`. The build compiles the mod payloads for each build using the existing compiler driver. It needs no firmware file. `patcher.zip` keeps the layout the browser expects: `launcher/`, `models/`, `mods/` and `scripts/firmware/` side by side, with `mods/` taken from this repository and the rest from `vendor/`. GitHub Pages serves the static build from the `gh-pages` branch.
 
-The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour and commits any change to `vendor/`, then rebuilds the payloads (with the toolchain built from `tools/sh_elf_toolchain.sh`, cached) and publishes the site; a push to `main` rebuilds it as well. A CDJ-850 mod in `mods/` shows up as a warning in `sync_vendor.py` until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `KNOWN_ISSUES` or `HIRES`) in `patcher.py`, the browser adapter, or to `NOT_OFFERED` in `sync_vendor.py`. See [LICENSE](LICENSE).
+The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour and commits any change to `vendor/`, then rebuilds the payloads (with the toolchain built from `tools/sh_elf_toolchain.sh`, cached) and publishes the site; a push to `main` rebuilds it as well. A CDJ-850 mod in `mods/` shows up as a warning in `sync_vendor.py` until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `LINK`, `KNOWN_ISSUES` or `UNTESTED`) in `patcher.py`, the browser adapter, or to `NOT_OFFERED` in `sync_vendor.py`. See [LICENSE](LICENSE).
 
 ### USB link firmware
 

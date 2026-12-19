@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """loader on the CDJ-850 MAIN 1.13: copy a blob of custom code and data to
-free SDRAM (0x0DE00000..0x0DF70000) at boot. See mods/c850loader.py.
+free SDRAM (0x0DE00000..0x0DF79E00) at boot. See mods/c850loader.py.
 
 The blob's payload is, in this order: the payload patch_main.py built from
 the payload sources of the mods named with it (mods/<mod>/cdj850/payload/,

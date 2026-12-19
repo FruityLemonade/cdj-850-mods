@@ -132,7 +132,8 @@ static u32 hc_buf[0x60];             /* FUN_0C0C12B2 output: count + 10 records 
  *
  * payload.ld emits .bss as zeroes into the loadable binary, so the ~1.02 MB
  * snapshot buffer cannot live in .bss. Three 144-sector (1.92 s) forward slots
- * sit at HC_CACHE_BASE..HC_CACHE_END just below 0x0DF6FFFC. The payload must
+ * sit at HC_CACHE_BASE..HC_CACHE_END just below the loader's high guard
+ * 0x0DF79DFC, which itself sits 0x150 below the CD sector ring at 0x0DF79F50. The payload must
  * end at or below HC_CACHE_BASE: payloadbuild.check() enforces it through
  * payload_ceiling_hot_cues, so a build whose mod set is too large fails
  * instead of hc_cache_budget_ok() switching the cache off at run time. 144
@@ -151,8 +152,8 @@ extern u8 _payload_end[];
 #define HC_SLOT_PCM_BYTES    (HC_CACHE_SECTORS * C850_PCM_SECTOR_BYTES) /* 338,688 B = 0x52B00 */
 #define HC_SLOT_META_BYTES   (HC_CACHE_SECTORS * HC_META_BYTES)         /*   2,304 B = 0x00900 */
 #define HC_SLOT_STRIDE       (HC_SLOT_PCM_BYTES + HC_SLOT_META_BYTES)  /* 340,992 B = 0x53400 */
-#define HC_CACHE_END         0x0DF6FFF0u
-#define HC_CACHE_BASE        (HC_CACHE_END - HC_CACHE_SLOTS * HC_SLOT_STRIDE) /* 0x0DE763F0 */
+#define HC_CACHE_END         0x0DF79DF0u
+#define HC_CACHE_BASE        (HC_CACHE_END - HC_CACHE_SLOTS * HC_SLOT_STRIDE) /* 0x0DE801F0 */
 
 /* payloadbuild.check() refuses a payload whose __payload_end passes this word
    (the snapshot cache would overlap the payload and hc_cache_budget_ok() would

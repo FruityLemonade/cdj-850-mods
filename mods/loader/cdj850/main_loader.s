@@ -34,7 +34,7 @@ copy:
 	dt	r4		!= +0a 4410
 	bf/s	copy		!= +0c 8ffb
 	add	#4,r2		!= +0e 7204  delay slot
-	mov.l	guard_at,r5	!= +10 d505  0x2DF6FFFC (0x0DF6FFFC uncached)
+	mov.l	guard_at,r5	!= +10 d505  0x2DF79DFC (0x0DF79DFC uncached)
 	mov.l	guard,r6	!= +12 d606  0x3E4C4452 '>LDR'
 	mov.l	r6,@r5		!= +14 2562
 	mov.l	clear,r0	!= +16 d006  0x0C0B92AC
@@ -45,6 +45,6 @@ copy:
 src:	.long	0x0C1E2840	! filled in by c850loader.stub()
 dst:	.long	0x2DE00000
 words:	.long	0		! filled in by c850loader.stub()
-guard_at: .long	0x2DF6FFFC
+guard_at: .long	0x2DF79DFC
 guard:	.long	0x3E4C4452
 clear:	.long	0x0C0B92AC

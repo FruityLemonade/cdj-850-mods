@@ -603,7 +603,7 @@ CACHE_POOLS = [
 ]
 # 144 sectors per slot (HC_CACHE_SECTORS): 150 no longer fits below the full mod set's payload
 HC_SECTORS = 144
-HC_CACHE_BASE, HC_CACHE_END = 0x0DE763F0, 0x0DF6FFF0
+HC_CACHE_BASE, HC_CACHE_END = 0x0DE801F0, 0x0DF79DF0
 HC_SLOT_STRIDE, HC_SLOT_PCM = HC_SECTORS * (0x930 + 16), HC_SECTORS * 0x930
 RING, RING_META, SECTOR = 0x0C1E8E5C, 0x0C750C3C, 0x930
 MEMCPY = """
@@ -657,7 +657,7 @@ def test_cache_lies_above_every_cdj850_payload():
     for group in sorted(groups):
         p = payloadbuild.build(group, "cdj850")
         assert _sym(p, "_payload_end") <= HC_CACHE_BASE, group
-    assert HC_CACHE_BASE + 3 * HC_SLOT_STRIDE == HC_CACHE_END <= 0x0DF6FFFC
+    assert HC_CACHE_BASE + 3 * HC_SLOT_STRIDE == HC_CACHE_END <= 0x0DF79DFC < 0x0DF79F50 - 256
     assert HC_SLOT_STRIDE == 0x53400 == 144 * (0x930 + 16)
 
 

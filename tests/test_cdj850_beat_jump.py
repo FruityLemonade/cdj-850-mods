@@ -48,7 +48,7 @@ BASE_TENTHS = 0x0C9D23EC
 USB_MODE = 0x0CE6D25A
 SOURCE = 0x0CE6D252
 PLAYER_STATE = 0x0CE6D25D        # + source
-HOT_CUES_CEILING = 0x0DE763F0    # the hot-cue cache base of the 144-sector slots (pending PR)
+HOT_CUES_CEILING = 0x0DE801F0    # the hot-cue cache base of the 144-sector slots
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")

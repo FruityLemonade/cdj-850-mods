@@ -13,9 +13,11 @@ from patch_update import conf_rows
 
 MODEL = "cdj850"
 
-# Two mod builds, both with the USB link. Every mod has been tested on a real
-# CDJ-850. Standard holds the ones with no known issues; Experimental adds the
-# ones that still have kinks to iron out.
+# Two mod builds, both with the USB link. Every Standard mod has been tested
+# on a real CDJ-850; exfat, cached_decode_buf, pcm_zero_copy and fast_prefill
+# have run in the emulator only. Standard holds the ones with no known issues;
+# Experimental adds the ones that still have kinks to iron out or no hardware
+# test yet.
 ALWAYS_ON = (
     "version_display",
     "bpm999",
@@ -39,12 +41,20 @@ KNOWN_ISSUES = (
     "waveform",
     "loop_roll",
 )
-# Experimental only, always on, no UTILITY item. Still being refined.
+# Experimental only, always on, no UTILITY item. Still being refined. exfat,
+# cached_decode_buf, pcm_zero_copy and fast_prefill have not run on a real deck
+# yet (their READMEs); loop_load_reset has (its README). exfat fits beside the
+# rest only since the hot-cue cache moved up to just below the CD sector ring.
 UNTESTED = (
     "hires",
     "wav_swap_half",
     "wav_one_pass",
     "beat_jump",
+    "exfat",
+    "cached_decode_buf",
+    "pcm_zero_copy",
+    "fast_prefill",
+    "loop_load_reset",
 )
 
 ALWAYS_ON_LABELS = [
@@ -74,6 +84,11 @@ UNTESTED_LABELS = [
     "Faster USB WAV decode (byte-swaps only the decoded PCM)",
     "USB WAV decode in one pass",
     "Beat Jump (prototype): BEAT SELECT + SEARCH ◀◀ / ▶▶ by the beat-loop size",
+    "exFAT USB sticks (emulator tested only; firmware updates still need FAT32)",
+    "USB decoders write through the cached decode buffer (emulator tested only)",
+    "44.1 kHz USB decode straight into the PCM ring, one copy less (emulator tested only)",
+    "Faster resume after USB MEMORY CALL: 2.4 s prefill instead of 5.3 s (emulator tested only)",
+    "Loading a track clears the previous track's loop (stock fix)",
 ]
 
 BUILDS = {
@@ -94,8 +109,10 @@ BUILDS = {
         "badge": "Some kinks left",
         "description": (
             "Standard plus Hot cues, the zoomed scrolling waveform, Slip mode (loop roll, reverse, scratch, pause), "
-            "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump. "
-            "All tested on a CDJ-850, but they still have kinks to iron out."
+            "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, exFAT USB sticks, "
+            "faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. "
+            "exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; "
+            "the rest are tested on a CDJ-850 but still have kinks to iron out."
         ),
         "alwaysOn": ALWAYS_ON_LABELS + UNTESTED_LABELS + LINK_LABELS,
         "toggleable": SWITCHABLE_LABELS + KNOWN_ISSUES_LABELS,
