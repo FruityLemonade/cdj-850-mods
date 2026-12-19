@@ -316,6 +316,19 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
 #define C850_RX_RAW             0x0CE6C960u
 #define C850_RX_COPY            0x0CE6C980u
 #define C850_POOL_RX_UNPACK     0x0C0ED24Cu          /* -> FUN_0C0D60BC, read at 0x0C0ED1D6 */
+/* FUN_0C0D60BC reads the raw frame once, through the pool word C850_POOL_RX_RAW
+ * (read only at 0x0C0D610E), and checks no checksum: txi1_panel_isr
+ * (0x0C0FA13C) copies a frame to C850_RX_RAW only after its type and sum8ec
+ * checksum matched (0x0C0FA1DE), at any time [static]. Frame byte offsets
+ * (RX1 at +0, RX2 at +0x10): */
+#define C850_POOL_RX_RAW        0x0C0D62ECu          /* holds C850_RX_RAW, read only at 0x0C0D610E [static] */
+#define C850_RX_FRAME_SIZE      32u
+#define C850_RX1_JOG_POS        9u                   /* u16 BE, rolling */
+#define C850_RX1_JOG_PERIOD     11u                  /* u16 BE, 556 = 100 %, 0 = stopped */
+#define C850_RX1_BTN_HI         13u                  /* btn_word0 bits 15..8 */
+#define C850_RX1_BTN_TOUCH      0x20u                /* 0x2000 jog touch */
+#define C850_RX1_BTN_FWD        0x40u                /* 0x4000 jog forward */
+#define C850_RX1_BTN_MOVE       0x80u                /* 0x8000 jog moving */
 #define C850_RX_JOG_TOUCH       (C850_U8(C850_RX_COPY + 12) & 0x20u) /* btn_word0 0x2000, any jog mode */
 /* jog_touch_on_update (0x0C0ED0B4) stores C850_JOG_TOUCHED = 0 unless VINYL is
  * on, so C850_JOG_TOUCHED never reports touch in CDJ mode [static]. Whether the

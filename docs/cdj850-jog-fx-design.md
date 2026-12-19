@@ -1,13 +1,37 @@
 # CDJ-850 jog effects (JET, WAH, BUBBLE) from the CDJ-400
 
-Status: **design, not implemented.** Target: CDJ-850 MAIN 1.13, as a payload mod
-`mods/jog_fx`. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
+Status: **partly implemented.** `mods/jog_fx` ([README](../mods/jog_fx/README.md)) has FX mode,
+JET, WAH, BUBBLE, HOLD and the jog wrapper, tested in the emulator (`tests/test_cdj850_jog_fx.py`).
+ROLL, TRANS and the LEDs are still to do. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
 locked to the beat grid.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
 run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[emulator]** heard in
 the full CDJ-850 emulator, **[todo]** still to check.
 
 ### Resolved findings
+- **The jog wrapper's pre-checks [static].**
+  - `FUN_0C0D60BC` (now `panel_rx_frame_unpack`) checks no checksum. Its first call,
+    `0x0C102B22`, only scans 41 test-mode flags at `0x0CEE3CF8`. The ISR checks the checksum: it
+    copies a frame into `0x0CE6C960` only after the sum8ec checksum and the frame type matched
+    (`0x0C0FA1DE`). So an edited frame needs no new checksum.
+  - The SCIF1 ISR (`txi1_panel_isr`, `0x0C0FA13C`) can rewrite the raw frame at any time, also
+    between the mod's edit and the stock copy.
+  - The unpacker reads the raw frame once, at `0x0C0D610E`, through the pool word `0x0C0D62EC`,
+    which nothing else reads. `FUN_0C0D60BC` has no caller but pool `0x0C0ED24C`.
+  - So `jog_fx_unpack` copies the raw frame with IRQs masked, edits the copy, points `0x0C0D62EC`
+    at it for the call, and puts the word back. The image keeps the stock word, so the service-mode
+    gate (stock unpacker, no wrapper) still reads the live frame.
+  - Both pool words are outside the boot-critical closure, and the patcher accepts the redirect.
+- **The mod plays them [emulator].** `mods/jog_fx` on the `cdj850` machine, VINYL jog mode, a
+  FAT16 test track:
+  - BEAT SELECT + VINYL arms FX mode without changing the jog mode, and BEAT 1 selects BUBBLE
+    (no stock beat loop starts).
+  - A touched 240-count turn sets word 0 to `0x8978`: HOLD (stock), BUBBLE `0x0900`, depth 120.
+    The track keeps playing at normal speed (73 play frames in 980 ms of deck time). With no effect
+    on, the same touch is the stock brake (0 frames in 1.2 s).
+  - Releasing the touch decays BUBBLE to `0x8000`.
+  - A touched −160-count turn with WAH gives `0x9250`: sign, WAH, depth 80. With HOLD on, the
+    depth stays after the release. BEAT 2 again turns WAH off (`0x8000`).
 - **The DSP already has the effects [static + bench].** The CDJ-850 and CDJ-400 DSP56371
   programs share the SHI command parser and the whole renderer (CDJ-850 seg 4 `P:$44F..$E3F`;
   segment 3 tables byte-identical). With the effect bits set, the CDJ-850 program's output
@@ -128,10 +152,14 @@ touching the platter must not brake or scratch; in CDJ mode, turning it must not
   4. Write bits 12:8 and 7:0 of `0x0CE6C938` with one read-modify-write that keeps bits 15, 13
      and 10, or clear them at depth 0. This runs in the same task as the stock writer, so the
      two read-modify-writes can't interleave.
-- **Scale [todo]:** the CDJ-850's `jog_pos` counts per revolution are not known. Calibrate in the
-  emulator so that about a quarter turn gives full depth (255), then check it on hardware.
-- **Release:** when the effect turns off, re-seed `prev_pos` and the frozen position from the live
-  frame, so the stock code does not see one big jump.
+- **Scale [todo]:** the CDJ-850's `jog_pos` counts per revolution are not known. The mod adds half
+  a depth unit per count (`JF_GAIN_Q8` 128), so 510 counts give full depth. Calibrate it on
+  hardware so that about a quarter turn gives 255. If the period is in µs, 556 at 100 % (33⅓ rpm)
+  would mean about 3,200 counts a turn, and the gain would be about right.
+- **Release, as built:** the mod doesn't freeze the position. The stock code sees `jog_pos −
+  offset`, and the offset grows by every delta taken for the depth. So the position it sees stands
+  still while an effect plays and moves on from there afterwards, with no jump to re-seed. The
+  touch and moving bits come back with the next frame after the effect stops.
 
 ## TRANS
 
@@ -249,22 +277,17 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
 
 ## Plan
 
-1. **[todo] Pre-checks in the emulator.**
-   - Watchpoint on `0x0CE6C938`: confirm no other writer.
-   - Check whether `FUN_0C0D60BC` verifies the RX1 checksum (byte 15) after the copy
-     (`0x0C102B22` is called first). If it does, recompute it in step 2.
-   - Check whether the SCIF1 RX ISR can rewrite `0x0CE6C960` between our edit and the copy. If
-     so, mask the copy instead, by editing `0x0CE6C980+8..+0xD` after the call and then
-     re-running the jog readers' inputs, or find the ISR's buffer swap.
-   - Confirm that `validate.py` accepts the redirect of `0x0C0ED24C`.
-2. **Bit poke only.** A debug build that ORs a fixed `0x0180` into `0x0CE6C938` when armed. Hear
-   JET in the full emulator and check `CDJ_DSP_RTSTAT=1`. (Poking the bits over the gdb stub
-   already works, see Resolved findings; this step checks the payload does the same.)
-3. **Keys, mode and messages** through `c850_ui` (key filter + tick). Arming FX mode must
-   disarm hot-cue mode.
-4. **Jog wrapper:** depth, decay, HOLD and masking. Test VINYL touch and CDJ turn, release,
-   ROLL's touch start and stop in CDJ mode, and switching effects mid-gesture. On a real deck,
-   check first that CDJ mode reports the touch (see ROLL).
+1. **Pre-checks: done [static]** (see Resolved findings). There is no checksum after the ISR. The
+   ISR race is closed by the IRQ-masked copy and the pool-word swap. The patcher accepts both
+   redirects. Still open: a watchpoint on `0x0CE6C938` to confirm there is no other writer.
+2. **Bit poke only:** skipped. The mod's own live test checks the word-0 bits it writes.
+3. **Keys, mode and messages: done** for JET, WAH, BUBBLE and HOLD (`c850_ui` key filter;
+   `c850_ui_set_jog_fx_armed` and `c850_ui_set_hot_cues_armed` disarm each other; `loop_roll`
+   ignores the BEAT keys in FX mode). BEAT 4 only says `ROLL NOT YET` / `TRANS NOT YET`.
+4. **Jog wrapper: done** for depth, decay, HOLD and masking, with the VINYL touch tested live and
+   the CDJ turn tested on the interpreter. Still to do: CDJ mode live, ROLL's touch start and stop,
+   and switching effects mid-gesture. On a real deck, check first that CDJ mode reports the touch
+   (see ROLL).
 5. **LEDs:** the shared LED override with `hot_cues`.
 6. **Live tests** (`tests/`, needs `CDJ_EMULATOR`):
    - The key sequences give the expected `0x0CE6C938` bits.

@@ -261,7 +261,7 @@ Traced on MAIN 1.13 (USB source, rekordbox export built by `tools/baken/baken`, 
 ### 1. Key input path
 | Stage | Address | What |
 |---|---|---|
-| RX raw | `0x0CE6C960` | SCIF1 RX bytes (RX1 at +0, RX2 at +0x10). |
+| RX raw | `0x0CE6C960` | SCIF1 RX bytes (RX1 at +0, RX2 at +0x10). `txi1_panel_isr` (`0x0C0FA13C`) copies a frame in only after its sum8ec checksum and type matched (`0x0C0FA1DE`, RX2 at `0x0C0FA236`), at any time; nothing checks the checksum after that. `FUN_0C0D60BC` reads it once, at `0x0C0D610E`, through pool `0x0C0D62EC`, read nowhere else; `mods/jog_fx` points that word at an IRQ-masked copy for the call **[static]**. |
 | RX copy | `0x0CE6C980` | Copy made by `FUN_0C0D60BC` (pool `0x0C0ED24C`, read at `0x0C0ED1D6`), one byte lower than the frame. The jog-touch bit (RX1 `btn_word0` `0x2000`) is bit 5 of `0x0CE6C98C`, tested at `0x0C0ECCC0` before any jog-mode check; `jog_touch_on_update` (`0x0C0ED0B4`) then clears `jog_touched` unless VINYL is on **[static]**. |
 | Unpack | `panel_unpack_buttons` `0x0C0D610C` (also inlined in `FUN_0C0D60BC`) | Copies RX1 bytes 1..14 to `0x0CE6C980+0..0xD` and RX2 bytes 1..12 to `+0xE..+0x19`. Words: `+0xC` word0 (RX1 13..14), `+0xE` word1, `+0x10` word2, `+0x12` word3, `+0x14` word4 (§5 masks). `FUN_0C10284C` is only a 100-entry debug key log. |
 | Accepted | `0x0CE6C9F2` (+0xE/+0x10/+0x12 = words 1..3, +0xC = word0 & 0x20) | Debounced copy, written when the state changed and the player gates allow it; sets **new-keys flag `u8 0x0CE6D132` = 1**. |

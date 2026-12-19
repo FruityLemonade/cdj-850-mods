@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""jog_fx on the CDJ-850 MAIN 1.13: the CDJ-400's jog effects JET, WAH and BUBBLE.
+
+Two pool-word redirects and the shared display hook; the code is C in
+payload/jog_fx.c plus the shared payload/common/c850_ui.c (key filter chain,
+FX/hot-cue mode exclusion, display flash). docs/cdj850-jog-fx-design.md.
+
+* jog_fx_keys: pool 0x0C0ED038 (FUN_0C0DD492), read only by the mov.l at
+  0x0C0ECEFC in panel_keys_to_internal_words: the shared key filter chain
+  c850_ui_keys (beat_jump, hot_cues, ...). jog_fx's filter takes BEAT SELECT +
+  VINYL (FX mode) and, in FX mode, the BEAT keys pressed with BEAT SELECT up.
+* jog_fx_unpack: pool 0x0C0ED24C (FUN_0C0D60BC, the panel frame unpack), read
+  only by the mov.l at 0x0C0ED1D6 in the playertask loop: jog_fx_unpack,
+  which feeds the stock function an edited copy of the raw frame (the jog
+  sets the depth, not scratch or bend) and writes the effect bits of
+  0x0CE6C938 (SHI word 0). At run time it points the stock function's only
+  read of the raw frame, pool 0x0C0D62EC (read at 0x0C0D610E), at the copy
+  for the call and puts it back; the image keeps the stock word.
+* jog_fx_flash: c850_ui_flash_hook on the tail of display_stage_bpm (shared
+  trampoline with bpm999 / bpm_decimals / hot_cues / beat_jump): JOG FX ON,
+  the effect names, HOLD ON/OFF.
+"""
+from sigpatch import Anchor, Mod, PoolRedirect
+
+PAYLOAD_COMMON = ('c850_ui',)
+
+# Tail of display_stage_bpm, as in mods/bpm999/cdj850/patch.py.
+BPM_SITE = dict(
+    sig=[0xD62E, 0x6260, 0x2228, 0x8902, 0xD62A, 0x6061, 0x8154],
+    start=0,
+    end=7,
+)
+
+
+def _redirect(what, sig, index, old, routine):
+    return PoolRedirect(what=what, target='main', fw_versions=('1.13',),
+                        anchor=Anchor(sig=sig, index=index, literal=True),
+                        old=old, routine='payload:' + routine)
+
+
+MODS = {
+    # 0x0C0ECEF8: shared key filter chain c850_ui_keys (pool 0x0C0ED038).
+    'jog_fx_keys': _redirect(
+        'jog fx: BEAT SELECT + VINYL and the BEAT effect keys (shared key filter)',
+        [0xD44E, 0x2AD1, 0xDE4E, 0x4E0B, 0x2401, 0xD94E], 2,
+        0x0C0DD492, 'c850_ui_keys'),
+    # 0x0C0ED1D6: mov.l @(0x0C0ED24C),r1; jsr/n @r1 (FUN_0C0D60BC).
+    'jog_fx_unpack': _redirect(
+        'jog fx: the jog sets the effect depth (panel frame unpack wrapper)',
+        [0xD11D, 0x414B, 0xD71D, 0xDD1D, 0x6B70], 0,
+        0x0C0D60BC, 'jog_fx_unpack'),
+    'jog_fx_flash': Mod(
+        what='jog fx: JOG FX ON / OFF and the effect names on the dot matrix',
+        target='main',
+        fw_versions=('1.13',),
+        args=[],
+        literal=False,
+        hook=True,
+        after=('bpm_decimals',),
+        routine='payload:c850_ui_flash_hook',
+        **BPM_SITE,
+    ),
+}
