@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""jog_fx on the CDJ-850 MAIN 1.13: the CDJ-400's jog effects JET, WAH and BUBBLE.
+"""jog_fx on the CDJ-850 MAIN 1.13: the CDJ-400's jog effects JET, WAH, BUBBLE and TRANS.
 
-Two pool-word redirects and the shared display hook; the code is C in
+Three pool-word redirects and the shared display hook; the code is C in
 payload/jog_fx.c plus the shared payload/common/c850_ui.c (key filter chain,
 FX/hot-cue mode exclusion, display flash). docs/cdj850-jog-fx-design.md.
 
@@ -16,13 +16,18 @@ FX/hot-cue mode exclusion, display flash). docs/cdj850-jog-fx-design.md.
   0x0CE6C938 (SHI word 0). At run time it points the stock function's only
   read of the raw frame, pool 0x0C0D62EC (read at 0x0C0D610E), at the copy
   for the call and puts it back; the image keeps the stock word.
+* jog_fx_send: pool 0x0C014EDC (dsp_build_runtime_shi_command 0x0C005D54),
+  read only by the mov.l at 0x0C014E08, DjControlTask's runtime SHI send in deck
+  playback: jog_fx_shi_send sets the TRANS gate bits, then calls the builder
+  with the caller's r4..r7. The USB-audio send (pool 0x0C0159BC, mode 2)
+  ignores the flags and stays stock.
 * jog_fx_flash: c850_ui_flash_hook on the tail of display_stage_bpm (shared
   trampoline with bpm999 / bpm_decimals / hot_cues / beat_jump): JOG FX ON,
   the effect names, HOLD ON/OFF.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui',)
+PAYLOAD_COMMON = ('c850_ui', 'c850_ring')
 
 # Tail of display_stage_bpm, as in mods/bpm999/cdj850/patch.py.
 BPM_SITE = dict(
@@ -49,6 +54,12 @@ MODS = {
         'jog fx: the jog sets the effect depth (panel frame unpack wrapper)',
         [0xD11D, 0x414B, 0xD71D, 0xDD1D, 0x6B70], 0,
         0x0C0D60BC, 'jog_fx_unpack'),
+    # 0x0C014E00..: tst of 0x0C7F666D, then 0x0C014E08: mov.l @(0x0C014EDC),r3; jsr/n @r3
+    # (DjControlTask; the mode-2 send at 0x0C01589A has the same three words after it).
+    'jog_fx_send': _redirect(
+        'jog fx: the TRANS gate on the runtime SHI send',
+        [0xD635, 0x6260, 0x2228, 0x8B07, 0xD334, 0x434B, 0xE606], 4,
+        0x0C005D54, 'jog_fx_shi_send'),
     'jog_fx_flash': Mod(
         what='jog fx: JOG FX ON / OFF and the effect names on the dot matrix',
         target='main',

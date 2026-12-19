@@ -1,8 +1,8 @@
-# CDJ-850 jog effects (JET, WAH, BUBBLE) from the CDJ-400
+# CDJ-850 jog effects (JET, WAH, BUBBLE, TRANS) from the CDJ-400
 
 Status: **partly implemented.** `mods/jog_fx` ([README](../mods/jog_fx/README.md)) has FX mode,
-JET, WAH, BUBBLE, HOLD and the jog wrapper, tested in the emulator (`tests/test_cdj850_jog_fx.py`).
-ROLL, TRANS and the LEDs are still to do. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
+JET, WAH, BUBBLE, TRANS, HOLD and the jog wrapper, tested in the emulator
+(`tests/test_cdj850_jog_fx.py`). ROLL and the LEDs are still to do. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
 locked to the beat grid.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
 run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[emulator]** heard in
@@ -177,6 +177,12 @@ free clock. On the CDJ-850 the mod should lock it to the beat grid when one is a
   during each muted half-slice. Clear both when TRANS turns off. Leave bits 15 and 10 (HOLD,
   reverse) and Master Tempo (word-1 bit 22) alone. The CDJ-850 packer passes bit 14 through.
   The jog doesn't set a depth for TRANS, but it still has to be masked so it doesn't scratch.
+- **Built:** `jog_fx_send` redirects `0x0C014EDC` to `jog_fx_shi_send`, which sets the gate and
+  calls the builder with the caller's r4..r7 (the `jsr/n` at `0x0C014E0A` sets no argument and
+  the builder reads none from the stack) **[static]**. The pool word is inside the boot-critical
+  closure, so it is a gated boot pool (`mods/players/cdj850.py` `GATED_BOOT_POOLS`, checked by
+  `validate.py`). Both tasks write word 0 through one IRQ-masked routine that combines the jog's
+  bits and the gate's. On CD there is no track position, so TRANS uses the free clock there.
 - **Where [static]:** redirect the pool words `0x0C014EDC` (read only at `0x0C014E08`) and
   `0x0C0159BC` (read only at `0x0C01589A`) to a wrapper. These are DjControlTask's two runtime
   SHI sends. The wrapper updates the two bits, then calls `dsp_build_runtime_shi_command`
@@ -209,7 +215,12 @@ free clock. On the CDJ-850 the mod should lock it to the beat grid when one is a
 - **[bench]:** with the CDJ-850 program and the `850` feed (`FX_GATE_BEAT_MS=500`,
   `FX_GATE_DIV` 1, 2 and 4), the mute stays locked to the second half of each slice; every
   transition falls in one 1/32-beat bin.
-- **[todo]:** measure the runtime SHI send rate in the full emulator.
+- **Send rate [emulator]:** in deck playback the send at `0x0C014E08` runs every 9.3 ms on
+  average (290 sends in 2690 ms of deck time; 306 in 2843 ms). So each gate edge is up to about
+  9 ms late. That is 16 % of a half-slice at 1/4 beat and 128 BPM, and more at finer divisions.
+  Measured on the free clock: 55 edges in 2690 ms, about 48 ms apart as expected.
+- **[todo]:** TRANS on a real beat grid in the full emulator (needs a grid stick from `baken`).
+  The interpreter covers `jog_fx_trans_grid` on constant and variable grids.
 
 ## ROLL
 
@@ -293,8 +304,8 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
    - The key sequences give the expected `0x0CE6C938` bits.
    - Jog movement in FX mode leaves the stock player's position and speed unchanged.
    - The DSP output differs from clean while an effect is on and matches it after release.
-7. **TRANS** (see TRANS above): add the send wrapper once JET and WAH work, then measure how
-   often the runtime SHI command goes out. That rate limits the gate edges.
+7. **TRANS: done** (see TRANS above). The send wrapper is in, and the send rate is measured
+   (about 9 ms). Still to do: a grid-locked run in the full emulator.
 8. **ROLL** (see ROLL above): last, since it also needs the `loop_roll` loop. Start with the
    MAIN-only version, then add the clamped DSP depth.
 

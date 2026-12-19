@@ -1,19 +1,25 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""jog_fx on the CDJ-850 MAIN 1.13: the CDJ-400's jog effects JET, WAH and BUBBLE.
+"""jog_fx on the CDJ-850 MAIN 1.13: the CDJ-400's jog effects JET, WAH, BUBBLE and TRANS.
 
-* static: the two pool-word redirects (the shared key filter and the panel frame unpack) and
+* static: the three pool-word redirects (the shared key filter, the panel frame unpack and
+  DjControlTask's runtime SHI send) and
   the pool word jog_fx_unpack swaps at run time (0x0C0D62EC, the unpacker's only read of the
   raw frame), each read by one instruction and outside the boot-critical closure; composition
   with hot_cues, loop_roll, beat_jump and the loop mods; the payload size and no FPU code;
 * jog_fx_frame on the SH-2A interpreter (tests/sh2a.py): the depth follows the jog (gain,
   clamp, sign), the frame the stock code reads shows a still, untouched platter while an effect
   plays and moves on without a jump after it, VINYL counts only touched turns, JET and BUBBLE
-  decay and WAH clears on release, HOLD keeps the depth, and depth 0 sends no bits;
+  decay and WAH clears on release, HOLD keeps the depth, and depth 0 sends no bits; TRANS masks
+  the jog without a depth, and its grid gate (jog_fx_trans_grid) mutes the second half of each
+  quarter-beat slice on constant and variable grids and gives up where the grid cannot say;
 * live (QEMU + a FAT16 stick): BEAT SELECT + VINYL arms FX mode, BEAT 1 selects BUBBLE (VINYL
   jog mode), a touched jog turn sets word 0 (0x0CE6C938) to 0x0900 | depth while the track keeps
   playing (the touch neither brakes nor scratches), releasing decays it to 0, BEAT 2 picks WAH
   with the sign of a backward turn, HOLD keeps the depth, BEAT 2 again turns it off, and then the
-  same touch brakes the deck as stock does.
+  same touch brakes the deck as stock does. Then BEAT 4 selects TRANS: word 0 carries 0x0800
+  and the 0x4000 gate toggles (the stick's track has no grid or BPM: the free 48/48 ms clock),
+  the touch still does not brake, BEAT 4 again clears both bits; the runtime SHI send rate is
+  measured.
 """
 import os
 import struct
@@ -35,16 +41,20 @@ from sh2a import Memory, Sh2a  # noqa: E402
 MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
-MODS = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_flash"]
+MODS = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_flash"]
 HOT_CUES = ["hot_cues", "hot_cues_tick", "hot_cues_select", "hot_cues_select2", "hot_cues_leds",
             "hot_cues_anlz", "hot_cues_prefill"]
-# (pool word, stock value, the instruction that reads it, payload symbol)
-POOLS = [(0x0C0ED038, 0x0C0DD492, 0x0C0ECEFC, "c850_ui_keys"),
-         (0x0C0ED24C, 0x0C0D60BC, 0x0C0ED1D6, "jog_fx_unpack")]
+# (pool word, stock value, the instruction that reads it, payload symbol, inside the boot-critical
+# closure -> a gated boot pool: the service-mode gate sends the call to the stock function)
+POOLS = [(0x0C0ED038, 0x0C0DD492, 0x0C0ECEFC, "c850_ui_keys", False),
+         (0x0C0ED24C, 0x0C0D60BC, 0x0C0ED1D6, "jog_fx_unpack", False),
+         (0x0C014EDC, 0x0C005D54, 0x0C014E08, "jog_fx_shi_send", True)]
+SEND_B = 0x0C0159BC                  # the USB-audio (mode 2) send: left stock
 RX_POOL, RX_RAW, RX_POOL_READER = 0x0C0D62EC, 0x0CE6C960, 0x0C0D610E
 WORD0 = 0x0CE6C938
-JET, WAH, BUBBLE = 1, 2, 3
+JET, WAH, BUBBLE, TRANS = 1, 2, 3, 4
 GAIN_Q8, DECAY_Q8 = 128, 256
+JF_FREE_MS = 48
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
@@ -72,24 +82,32 @@ def test_mod_conf_knobs_name_every_patch():
 
 @needs_main
 @needs_toolchain
-def test_static_pool_words_outside_the_boot_critical_closure():
+def test_static_pool_words_outside_the_closure_or_gated():
     import bootcrit
+    import validate
+    from players.cdj850 import GATED_BOOT_POOLS, MAIN_PROFILE
     stock = MAIN.read_bytes()
-    report = {}
-    out = patch_main.patch(stock, MODS, "cdj850", report)
+    report, spans = {}, {}
+    out = patch_main.patch(stock, patch_main.with_loader(MODS, "cdj850"), "cdj850", report, spans)
     assert {n: report[n][0] for n in MODS} == {n: "applied" for n in MODS}
     p = payloadbuild.build(["jog_fx"], "cdj850")
     closure = bootcrit.closure(stock, BASE, byteorder=">")
-    for pool, old, reader, symbol in POOLS:
+    for pool, old, reader, symbol, gated in POOLS:
         o = pool - BASE
         assert struct.unpack_from(">I", stock, o)[0] == old, hex(pool)
         assert struct.unpack_from(">I", out, o)[0] == payloadbuild.lookup(p.symbols, payloadbuild.gate_name(symbol)), hex(pool)
-        assert not closure.hit(o, o + 4), hex(pool)
-        assert not closure.hit(reader - BASE, reader - BASE + 2), hex(reader)
+        assert bool(closure.hit(o, o + 4)) == gated, hex(pool)
+        assert (pool in GATED_BOOT_POOLS) == gated, hex(pool)
+        if not gated:
+            assert not closure.hit(reader - BASE, reader - BASE + 2), hex(reader)
         assert _readers(stock, pool) == [reader], hex(pool)
+    rep = validate.Report()
+    validate.check_main_image(stock, out, MAIN_PROFILE, spans, rep, gated_boot_pools=GATED_BOOT_POOLS)
+    assert rep.exit_code == 0, rep.text()
     # FUN_0C0D60BC has no other pool word, so the unpack wrapper sees every call
     assert [o for o in range(0, len(stock) - 3, 4) if struct.unpack_from(">I", stock, o)[0] == 0x0C0D60BC] \
         == [0x0C0ED24C - BASE]
+    assert struct.unpack_from(">I", out, SEND_B - BASE)[0] == 0x0C005D54
     # the word swapped at run time: the unpacker's one read of the raw frame, left stock in the image
     o = RX_POOL - BASE
     assert struct.unpack_from(">I", stock, o)[0] == RX_RAW
@@ -114,19 +132,19 @@ def test_composes_with_the_branch_mods():
 def test_payload_has_no_fpu_code_small_frames_and_fits():
     p = payloadbuild.build(["jog_fx"], "cdj850")
     end = p.symbols["__bss_start"] - 0x0DE00020
-    for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits"):
+    for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits", "jog_fx_shi_send", "jog_fx_trans_grid"):
         at = payloadbuild.lookup(p.symbols, name) - 0x0DE00020
         assert at < end and not [w for w in struct.unpack(">24H", p.blob[at:at + 48]) if w >> 12 == 0xF], name
     assert payloadbuild.lookup(p.symbols, "jog_fx_frame_buf") % 4 == 0
     assert max(p.stack.values()) <= 64
     for msg in (b"JOG FX ON\0", b"JOG FX OFF\0", b"JET\0", b"BUBBLE\0", b"WAH\0", b"HOLD ON\0",
-                b"HOLD OFF\0", b"FX OFF\0"):
+                b"HOLD OFF\0", b"FX OFF\0", b"TRANS\0", b"ROLL NOT YET\0"):
         assert msg in p.blob, msg
     alone = payloadbuild.build(["hot_cues"], "cdj850")
     both = payloadbuild.build(["hot_cues", "jog_fx"], "cdj850")
     grown = len(both.blob) - len(alone.blob)
     print("jog_fx grows the payload by", grown, "bytes")
-    assert 0 < grown < 2048
+    assert 0 < grown < 3072
 
 
 # ---- jog_fx_frame on the interpreter ----
@@ -252,6 +270,93 @@ def test_idle_frames_pass_through_unchanged():
     assert r["shown"] == f.pos and r["period"] == 556 and r["btn"] == 0xE100 and r["bits"] == 0
 
 
+@needs_toolchain
+def test_trans_masks_the_jog_and_sets_no_depth():
+    f = Frames(TRANS, vinyl=1)
+    s0 = f.step()["shown"]
+    r = f.step(80, touch=True)
+    assert r["bits"] == 0 and r["acc"] == 0                       # the gate bits come from the send
+    assert r["shown"] == s0 and r["period"] == 0 and r["btn"] == 0x0100
+
+
+# ---- the TRANS grid gate ----
+
+GRID_CTX, BASE_TENTHS, USB_MODE = 0x0C9D24FC, 0x0C9D23EC, 0x0CE6D25A
+
+
+def _grid_mem(p, entries, usb=1, window_ok=1, base=None, total=None):
+    mem = Memory()
+    mem.add(0x0DE00020, p.blob)
+    mem.add(0x0DDFF000, bytes(0x1000))
+    ctx = bytearray(0x7C + 8 * 1000)
+    struct.pack_into(">I", ctx, 0x70, window_ok)
+    struct.pack_into(">I", ctx, 0x74, len(entries) if total is None else total)
+    for i, e in enumerate(entries):
+        struct.pack_into(">HHI", ctx, 0x7C + 8 * i, *e)
+    mem.add(GRID_CTX, ctx)
+    mem.add(BASE_TENTHS, struct.pack(">H", (entries[0][1] + 5) // 10 if base is None else base))
+    mem.add(USB_MODE, bytes([usb]))
+    return mem
+
+
+def _gate(p, mem, t_ms, div=4):
+    cpu = Sh2a(mem)
+    cpu.r[15] = 0x0DDFFF00
+    cpu.r[4], cpu.r[5] = t_ms, div
+    cpu.run(payloadbuild.lookup(p.symbols, "jog_fx_trans_grid"), Sh2a.RET)
+    return cpu.r[0] - (1 << 32) if cpu.r[0] >> 31 else cpu.r[0]
+
+
+def ref_gate(entries, t, base, div=4):
+    times = [e[2] for e in entries]
+    if t < times[0]:
+        return -1
+    i = max(k for k in range(len(times)) if times[k] <= t)
+    if not any((entries[j][1] + 5) // 10 == base for j in range(max(0, i - 8), min(len(entries), i + 9))):
+        return -1                                                 # not the deck's tempo grid here
+    T = times[i + 1] - times[i] if i + 1 < len(times) else 6000000 // entries[i][1]
+    return ((t - times[i]) * 2 * div // T) & 1
+
+
+def _const(bpm100, first, n):
+    return [(k % 4 + 1, bpm100, first + round(k * 6000000 / bpm100)) for k in range(n)]
+
+
+@needs_toolchain
+@pytest.mark.parametrize("name", ["128.00", "127.96", "120->133.33"])
+def test_trans_gate_follows_the_grid(name):
+    p = payloadbuild.build(["jog_fx"], "cdj850")
+    if name == "120->133.33":
+        e = _const(12000, 350, 40)
+        t = e[-1][2]
+        e += [(k % 4 + 1, 13333, t + round((k + 1) * 6000000 / 13333)) for k in range(40)]
+        base = 1200
+    else:
+        e = _const(int(round(float(name) * 100)), 350, 80)
+        base = (e[0][1] + 5) // 10
+    mem = _grid_mem(p, e, base=base)
+    for t in range(350, e[-1][2] + 400, 7):
+        assert _gate(p, mem, t) == ref_gate(e, t, base), (name, t)
+    # the first half of every slice plays: the beat itself is open, the slice's second half muted
+    b = e[10][2]
+    T = e[11][2] - b
+    assert _gate(p, mem, b) == 0 and _gate(p, mem, b + T // 8 + 1) == 1 and _gate(p, mem, b + T // 4 + 1) == 0
+    assert _gate(p, mem, b, div=1) == 0 and _gate(p, mem, b + T // 2 + 1, div=1) == 1
+
+
+@needs_toolchain
+def test_trans_gate_gives_up_where_the_grid_cannot_say():
+    p = payloadbuild.build(["jog_fx"], "cdj850")
+    e = _const(12800, 350, 80)
+    assert _gate(p, _grid_mem(p, e), 100) == -1                   # before the first beat
+    assert _gate(p, _grid_mem(p, e, usb=0), 5000) == -1            # not USB
+    assert _gate(p, _grid_mem(p, e, window_ok=0), 5000) == -1      # no window
+    assert _gate(p, _grid_mem(p, e, base=1000), 5000) == -1        # not the deck's tempo grid
+    assert _gate(p, _grid_mem(p, e, base=0), 5000) == -1           # no base BPM
+    assert _gate(p, _grid_mem(p, e, total=1500), e[-1][2] + 10) == -1   # past the window, more after
+    assert _gate(p, _grid_mem(p, e), e[-1][2] + 10) in (0, 1)      # past the last beat: its BPM
+
+
 # ---- live ----
 
 PLAY_FRAME, STATE_USB = 0x0C7F647C, 0x0CE6D25F     # play frame: 75 a second
@@ -358,15 +463,40 @@ def drive(stick, flash, syms):
         f0, ms0 = d.rw(PLAY_FRAME), d.rw(GUEST_MS)
         time.sleep(1.0)
         out["play_touched_stock"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - ms0)
-        d.release("jog_touch")
         out["flashes"] = d.rw(sym("c850_ui_flashes"))
+        d.release("jog_touch")
+        time.sleep(0.5)
+        out["w0_after_brake"] = d.rh(WORD0)       # stock's own bits after the stock brake, before TRANS
+        # TRANS (BEAT 4, VINYL jog mode): the gate toggles from the send
+        e0, s0, ms0 = d.rw(sym("jog_fx_trans_edges")), d.rw(sym("jog_fx_sends")), d.rw(GUEST_MS)
+        d.key("beat_4", dur=120)
+        out["effect4"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == TRANS and TRANS, 10)
+        time.sleep(0.5)
+        words = []
+        for _ in range(40):
+            words.append(d.rh(WORD0))
+            time.sleep(0.03)
+        out["trans_words"] = words
+        out["trans_src"] = d.rb(sym("jog_fx_trans_src"))
+        d.hold("jog_touch")
+        time.sleep(0.3)
+        f0, fms0 = d.rw(PLAY_FRAME), d.rw(GUEST_MS)
+        time.sleep(1.0)
+        out["trans_touched"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - fms0, d.rb(STATE_USB))
+        d.release("jog_touch")
+        out["trans_rate"] = (d.rw(sym("jog_fx_trans_edges")) - e0, d.rw(sym("jog_fx_sends")) - s0,
+                             d.rw(GUEST_MS) - ms0)
+        d.key("beat_4", dur=120)
+        out["trans_off"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == 0 and 1, 10) and d.rb(sym("jog_fx_effect"))
+        time.sleep(0.5)
+        out["w0_trans_off"] = d.rh(WORD0)
     return out
 
 
 @needs_main
 @needs_toolchain
 @pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
-def test_live_bubble_and_wah_from_the_jog(tmp_path):
+def test_live_bubble_wah_and_trans_from_the_jog(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     binary = qemu_eb()
@@ -399,3 +529,20 @@ def test_live_bubble_and_wah_from_the_jog(tmp_path):
     frames, ms = r["play_touched_stock"]
     assert ms > 500 and frames * 1000 / ms < 0.25 * 75, (frames, ms)   # stock: touching the top stops the track
     assert r["flashes"] >= 5
+    # TRANS
+    assert r["effect4"] == TRANS
+    words = r["trans_words"]
+    assert all(w & 0x0B00 == 0x0800 and w & 0x10FF == 0 for w in words), [hex(w) for w in words]
+    muted = sum(1 for w in words if w & 0x4000)
+    assert 8 <= muted <= 32, [hex(w) for w in words]               # both phases seen, about half each
+    assert r["trans_src"] == 3                                      # no grid, no BPM: the free clock
+    frames, ms, st = r["trans_touched"]
+    assert st == 3 and ms > 500 and 0.8 < frames * 1000 / ms / 75 < 1.2, (frames, ms, st)
+    edges, sends, ms = r["trans_rate"]
+    print("jog_fx live: %d runtime SHI sends in %d ms (%.2f ms apart), %d gate edges" % (sends, ms, ms / max(sends, 1), edges))
+    assert sends * 10 >= ms                                         # at least every 10 ms
+    assert 0.6 < edges * JF_FREE_MS / ms < 1.2, (edges, ms)         # 48 ms phases (minus the time before TRANS)
+    assert r["trans_off"] == 0 and r["w0_trans_off"] & 0x5BFF == 0, hex(r["w0_trans_off"])
+    # the mod's writes keep stock's bits 15 and 10 as they were (after the brake stock leaves bit 15 clear)
+    keep = r["w0_after_brake"] & 0x8400
+    assert all(w & 0x8400 == keep for w in words) and r["w0_trans_off"] & 0x8400 == keep

@@ -54,6 +54,9 @@ MAIN_PROFILE = ImageProfile(
 #               AudioTask for audio states 4/5 (hot_cues_usb_tick).
 #   0x0C0BE0CC  FUN_0C0BEBA0 (decode dispatch), read only at 0x0C0BDFB4 in
 #               mp3ActTask (hot_cues_beba0, diverted cue pre-cache decode).
+#   0x0C014EDC  dsp_build_runtime_shi_command (0x0C005D54), read only at 0x0C014E08,
+#               DjControlTask's runtime SHI send in deck playback (jog_fx_send, the
+#               TRANS gate bits before the stock builder).
 # The exfat mod's 25 type-3 backend pool words of the file-system dispatcher
 # 0x0C10E150..0x0C10ED9C (mods/exfat/cdj850/patch.py CALLS): the USB update
 # reads its file through these dispatchers, so in service mode the gate sends
@@ -67,7 +70,7 @@ EXFAT_POOLS = frozenset((
 ))
 GATED_BOOT_POOLS = frozenset((0x0C063124, 0x0C063128, 0x0C064DD8, 0x0C064DDC, 0x0C0F54D8,
                               0x0C014E8C, 0x0C014E90, 0x0C0BE0CC, 0x0C064DBC, 0x0C10B3A8,
-                              0x0C0E4CF4)) | EXFAT_POOLS
+                              0x0C0E4CF4, 0x0C014EDC)) | EXFAT_POOLS
 
 # The DSP56371 program MAIN uploads over SHI as four contiguous big-endian
 # segments (0x0C155B28..0x0C1593A1, 0x3879 bytes). Segments 1-3 are stage

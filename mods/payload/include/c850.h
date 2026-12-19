@@ -305,7 +305,7 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
  * forward r4..r7 unchanged. */
 #define C850_DSP_BUILD_RUNTIME_SHI 0x0C005D54u
 /* DjControlTask's two runtime SHI sends: pool words holding 0x0C005D54 */
-#define C850_POOL_DSP_SHI_SEND_A 0x0C014EDCu         /* read only at 0x0C014E08 [static] */
+#define C850_POOL_DSP_SHI_SEND_A 0x0C014EDCu         /* read only at 0x0C014E08 [static]; every ~9.3 ms in deck playback [emu]; a gated boot pool */
 #define C850_POOL_DSP_SHI_SEND_B 0x0C0159BCu         /* read only at 0x0C01589A [static] */
 #define C850_AUDIO_TASK_WAIT_TICKS C850_U32(0x0C7F6638) /* 3 or 10; the sends run at least this often [static] */
 

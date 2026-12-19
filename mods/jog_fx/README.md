@@ -2,8 +2,8 @@
 
 Prototype, default off. The CDJ-850's DSP program already has the CDJ-400's jog effects
 ([design](../../docs/cdj850-jog-fx-design.md)). This mod adds the controls and lets the jog set
-the effect depth. This first version has **JET**, **WAH** and **BUBBLE**, with **HOLD**. ROLL and
-TRANS are not built yet.
+the effect depth. It has **JET**, **WAH**, **BUBBLE** and **TRANS**, with **HOLD**. ROLL is not built
+yet.
 
 ## Controls
 - **BEAT SELECT + VINYL** arms or disarms **FX mode** and shows `JOG FX ON` or `JOG FX OFF`. The
@@ -17,7 +17,7 @@ TRANS are not built yet.
   | --- | --- | --- |
   | BEAT 1 | JET | BUBBLE |
   | BEAT 2 | WAH | WAH |
-  | BEAT 4 | ROLL (`ROLL NOT YET`) | TRANS (`TRANS NOT YET`) |
+  | BEAT 4 | ROLL (`ROLL NOT YET`) | TRANS |
   | BEAT 8 | HOLD on/off | HOLD on/off |
 
   - The effect's name flashes when it is selected.
@@ -35,8 +35,18 @@ TRANS are not built yet.
   off, JET and BUBBLE fall back to 0 in about a quarter second and WAH stops at once, as on the
   CDJ-400. With HOLD on, the depth stays.
 
+**TRANS** cuts the sound in and out in time with the track: each quarter beat plays for its first
+half and is muted for its second, so every beat starts open. The jog is held still as for the
+other effects but sets no depth. The beat comes from, in order:
+1. the rekordbox beat grid at the play position (USB, when the grid is the deck's tempo grid);
+2. the track's BPM, counted from where TRANS was turned on (USB);
+3. the CDJ-400's own free clock, 48 ms open and 48 ms muted (CD, or a track with no BPM).
+
+The gate is set each time MAIN sends the DSP its runtime command, about every 9 ms in the emulator,
+so each edge can be up to that late.
+
 The effect turns off when FX mode is disarmed, when the source or the track changes, and, for
-BEAT 1's effect, when the jog mode changes. When the deck is not playing (or looping, on USB), the
+BEAT 1's effect and TRANS, when the jog mode changes. When the deck is not playing (or looping, on USB), the
 effect is suspended: no effect bits, the jog behaves as stock, and the depth is 0. There are no LEDs
 yet.
 
@@ -57,6 +67,14 @@ yet.
      the copy, calls the stock unpacker, and puts the pool word back.
   4. Writes word 0 of the runtime SHI command (`0x0CE6C938`): effect, sign and depth, with one
      IRQ-masked read-modify-write that keeps bits 15, 13 and 10 (HOLD, reverse).
+- **`jog_fx_send`:** pool `0x0C014EDC` (read only at `0x0C014E08`), DjControlTask's runtime SHI
+  send in deck playback, calls `jog_fx_shi_send`. It sets the TRANS gate bits and then calls the
+  stock builder `0x0C005D54` with the caller's registers. The word is inside the boot-critical
+  closure, so it is a gated boot pool (`players/cdj850.py`): in the service modes the gate calls
+  the stock builder directly. The USB-audio send (pool `0x0C0159BC`, mode 2) ignores the flags and
+  stays stock.
+- Both tasks write word 0 through one IRQ-masked routine that puts in the jog's bits and the gate's
+  bits together, so neither task can wipe the other's.
 - **`jog_fx_flash`:** the shared `c850_ui_flash_hook` on the tail of `display_stage_bpm`, for the
   messages.
 
@@ -67,21 +85,26 @@ Word 0 values:
 | JET | `0x0100` \| depth |
 | BUBBLE | `0x0900` \| depth |
 | WAH | `0x0200` \| depth |
+| TRANS | `0x0800`, plus `0x4000` while muted |
 
 A backwards depth adds `0x1000`. At depth 0 no bits are sent (an effect at depth 0 is not
 transparent).
 
 ## Knobs
-`CDJ_MAIN_JOG_FX_KEYS`, `CDJ_MAIN_JOG_FX_UNPACK` and `CDJ_MAIN_JOG_FX_FLASH`.
+`CDJ_MAIN_JOG_FX_KEYS`, `CDJ_MAIN_JOG_FX_UNPACK`, `CDJ_MAIN_JOG_FX_SEND` and `CDJ_MAIN_JOG_FX_FLASH`.
 
 ## Tests
 `tests/test_cdj850_jog_fx.py` covers:
-- **Static:** the pool words, their readers, and the boot-critical closure.
+- **Static:** the pool words, their readers, the boot-critical closure, and `validate.py` with the
+  gated send pool.
 - **Interpreter:** `jog_fx_frame` (depth, sign, clamp, decay, HOLD, VINYL touch, masking, no jump
-  on release).
+  on release, TRANS without a depth) and `jog_fx_trans_grid` (constant and variable grids, and
+  where the grid can't say).
 - **Live:** BUBBLE and WAH from a touched jog turn while the track keeps playing; release, HOLD,
-  and turning the effect off.
+  and turning the effect off. TRANS on the free clock (the test stick has no grid), the touch not
+  braking, and the send rate.
 
 ## Not yet
-ROLL and TRANS, the BEAT LEDs (shared with `hot_cues`), the jog scale on hardware, and the sound on
+ROLL, TRANS on a real beat grid in the full emulator (the interpreter covers the grid gate; a
+grid stick needs `baken`), the BEAT LEDs (shared with `hot_cues`), the jog scale on hardware, and the sound on
 a real deck.
