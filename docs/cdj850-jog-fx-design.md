@@ -371,7 +371,14 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
 
 1. **Pre-checks: done [static]** (see Resolved findings). There is no checksum after the ISR. The
    ISR race is closed by the IRQ-masked copy and the pool-word swap. The patcher accepts both
-   redirects. Still open: a watchpoint on `0x0CE6C938` to confirm there is no other writer.
+   redirects. The only stock writer of `0x0CE6C938` is `player_compute_dsp_speed_and_hold`
+   (`0x0C0D59B8`), and it changes only bits 15 and 10 **[static]**. It reads the word once
+   (`0x0C0D59EA`) and writes that copy back on its branches, so a TRANS gate edge written by
+   DjControlTask in between can be undone until jog_fx's next write. That doesn't reach the
+   DSP: `jog_fx_shi_send` sets the gate again right before each send. A gdbstub write
+   watchpoint over a jog_fx session saw no other writer besides the boot zero-fill
+   **[emulator]**. The watchpoint slows the guest a lot, so the run was trusted only up to the
+   first BUBBLE release; the static listing covers the rest.
 2. **Bit poke only:** skipped. The mod's own live test checks the word-0 bits it writes.
 3. **Keys, mode and messages: done** for JET, WAH, BUBBLE and HOLD (`c850_ui` key filter;
    `c850_ui_set_jog_fx_armed` and `c850_ui_set_hot_cues_armed` disarm each other; `loop_roll`
