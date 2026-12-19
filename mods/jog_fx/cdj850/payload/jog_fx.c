@@ -14,7 +14,8 @@
  *   BEAT 4  TRANS (VINYL) / ROLL (CDJ; USB only, else ROLL: USB ONLY)
  *   BEAT 8  HOLD on / off
  * Pressing the selected effect's key again turns it off; another effect key
- * switches and resets the depth. The name flashes on the dot matrix. In FX
+ * switches and resets the depth. HOLD stays across effect keys, and goes off
+ * with FX mode and with the off conditions below. The name flashes on the dot matrix. In FX
  * mode the BEAT LEDs show the effect instead of the beat loop: the selected
  * effect's key lit, blinking while it sounds, BEAT 8 lit while HOLD is on, the
  * rest dark (jog_fx_leds, after display_stage_navigation_leds). Changing
@@ -29,7 +30,8 @@
  * frame adds the signed jog_pos delta (x JF_GAIN_Q8 / 256) to an accumulator
  * clamped to +-255, and the jog does nothing else. Once the hand is off and
  * the jog stopped, HOLD off, the depth falls back to 0 at the CDJ-400's 1.1134
- * units a millisecond (JF_DECAY_Q8) and a new touch is needed to arm it. Word
+ * units a millisecond (JF_DECAY_Q8) and a new touch is needed to arm it. An
+ * unarmed jog is stock's: turns bend the pitch, also while the depth falls. Word
  * 0 carries JET 0x0100 or WAH 0x0200 | sign (0x1000, turned backwards) |
  * |depth|, and nothing at depth 0 (not transparent, [bench]).
  *
@@ -49,8 +51,9 @@
  * after the ISR (0x0C0FA1DE checks it before the copy). The jog position the
  * stock code sees is live - offset, where offset grows by every delta taken
  * for the depth: the stock code sees a still platter while a CDJ-mode effect
- * plays and no jump when it stops. While masked the jog period reads 0 (stopped)
- * and the touch, forward and moving bits are clear.
+ * is armed (JET, WAH) or held (ROLL) and no jump when it stops. While masked
+ * the jog period reads 0 (stopped) and the touch, forward and moving bits are
+ * clear.
  *
  * Word 0 (0x0CE6C938): one read-modify-write after the stock call, IRQs
  * masked, keeping bits 15, 13 and 10 (HOLD, the masked bit, reverse; the
@@ -278,22 +281,28 @@ u32 jog_fx_frame(u8 *f, u32 now_ms, u32 vinyl)
         jog_fx_engaged = 0;
         jog_fx_vinyl_on = (u8)(touched || jog_fx_hold);
     } else if (jog_fx_effect == JF_ROLL) {
-        mask = 1;                       /* only turns while touched count; release clears */
+        /* only turns while touched count (and are hidden); release clears,
+         * and untouched turns bend as stock */
+        mask = touched;
         jog_fx_acc = touched ? jf_add(delta) : 0;
     } else {
         /* CDJ mode JET, WAH (effect_jog_update_3f4f8): a touch arms the
          * depth, turns move it, and once the hand is off and the jog stopped
-         * it falls back to 0 unless HOLD */
-        mask = 1;
+         * it falls back to 0 unless HOLD. Only an armed jog is hidden from
+         * stock: before the touch and after the release turns bend as stock
+         * (and the depth goes on falling while they do). */
         jog_fx_vinyl_on = 0;
         if (touched)
             jog_fx_engaged = 1;
-        if (jog_fx_engaged)
+        if (jog_fx_engaged) {
+            mask = 1;
             jog_fx_acc = jf_add(delta);
-        if (!touched && !moving && !jog_fx_hold) {
+        }
+        if (!touched && !moving && !jog_fx_hold)
+            jog_fx_engaged = 0;
+        if (!jog_fx_engaged && !jog_fx_hold) {
             s32 d = (s32)el * JF_DECAY_Q8, a = jog_fx_acc;
 
-            jog_fx_engaged = 0;
             jog_fx_acc = a > d ? a - d : a < -d ? a + d : 0;
         }
     }
@@ -327,6 +336,7 @@ static void jf_off_conditions(void)
         C850_TRACK_LENGTH != jf_length_at) {
         jog_fx_effect = JF_NONE;
         jog_fx_acc = 0;
+        jog_fx_hold = 0;                /* a new start: HOLD does not carry over */
         return;
     }
     if (C850_JOG_MODE_VINYL != jf_vinyl_at) {
@@ -749,6 +759,7 @@ static void jog_fx_key_filter(const u16 *k, const u16 *p, u16 *own)
         if (!on) {
             jog_fx_effect = JF_NONE;
             jog_fx_acc = 0;
+            jog_fx_hold = 0;
         }
         c850_ui_flash(on ? "JOG FX ON" : "JOG FX OFF");
         return;

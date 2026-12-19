@@ -22,6 +22,8 @@ the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, w
   - The effect's name flashes when it is selected.
   - Pressing the lit effect's key again turns it off (`FX OFF`).
   - Pressing another effect key switches to that effect and resets the depth.
+  - HOLD stays on across effect keys. Disarming FX mode, a track or source change, or hot-cue
+    mode taking over turns it off.
   - BEAT SELECT + BEAT n stays `beat_jump`'s jump size.
 - **The BEAT LEDs** show FX mode instead of the beat loop while it is armed: the selected effect's
   key is lit, and blinks (250 ms on, 250 ms off) while the effect sounds. BEAT 8 is lit while HOLD
@@ -29,8 +31,10 @@ the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, w
   ROLL the RELOOP LED stays dark (ROLL plays on a stock loop).
 - **The jog** plays the effect the CDJ-400's way for each jog mode, while the deck plays:
   - **CDJ jog mode** (the CDJ-400's Digital Jog Break: JET, WAH, ROLL). Touching the top engages
-    the effect, and from then on the jog sets the depth. It never scratches or bends pitch while
-    an effect is on. Each panel frame adds the jog turn to a depth clamped to ±255, at half a unit
+    the effect, and from then on the jog sets the depth instead of bending the pitch. Before the
+    touch, and once the depth is falling after a release, the jog is stock's again: turning it
+    bends the pitch (and the depth goes on falling). ROLL takes the jog only while the top is
+    held. Each panel frame adds the jog turn to a depth clamped to ±255, at half a unit
     per jog count (the scale is still to be calibrated). Turning backwards gives the negative
     depth, which sounds different: the CDJ-400's sign bit. When the touch is off, the jog has
     stopped and HOLD is off, JET and WAH fall back to 0 at the CDJ-400's 1.1134 units a
@@ -143,7 +147,8 @@ transparent).
 - **Static:** the pool words, their readers, the boot-critical closure, and `validate.py` with the
   gated send and LED pools.
 - **Interpreter:** `jog_fx_frame` (CDJ mode: the touch engaging, depth, sign, clamp, the decay
-  rate, HOLD, masking, no jump on release; VINYL mode: BUBBLE and WAH at their fixed depths only
+  rate, HOLD, masking only while engaged, the stock bend before the touch and while the depth falls, ROLL hiding
+  only the held jog, no jump on release; VINYL mode: BUBBLE and WAH at their fixed depths only
   while held or on HOLD, no masking; TRANS without a depth); the LED nibble (selected, blinking while it
   sounds, HOLD); for ROLL the DSP rate law against the harness measurements, the DSP
   depth cap at four pitches, the loop length for BPM and depth, and `jog_fx_out_hook` on the

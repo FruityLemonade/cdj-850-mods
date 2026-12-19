@@ -151,8 +151,10 @@ LOOP OUT (`loop_roll`), RELOOP (`hot_cues`), SEARCH and BEAT 1/2/4/8 (`beat_jump
 
 ## The jog: depth instead of scratch or bend
 
-While a CDJ-mode effect is selected (JET, WAH, ROLL), the jog must drive the depth and nothing
-else: turning it must not bend pitch. VINYL mode's effects leave the platter to the stock code
+While a CDJ-mode effect is engaged (JET, WAH from the touch until the jog stops untouched; ROLL
+while touched), the jog must drive the depth and nothing else: turning it must not bend pitch.
+The rest of the time the jog is stock's, so the pitch bend still works for beat-matching with an
+effect selected, and the depth falls on while it bends. VINYL mode's effects leave the platter to the stock code
 (the touch brakes and scratches, as on the CDJ-400) and only need the touch.
 
 - **Hook:** redirect the pool word **`0x0C0ED24C`**, which `jsr`s `FUN_0C0D60BC` at `0x0C0ED1D6`
@@ -167,7 +169,7 @@ else: turning it must not bend pitch. VINYL mode's effects leave the platter to 
      and WAH count once a touch engaged them, until the jog stops untouched; ROLL counts only
      while touched (see ROLL). VINYL mode's effects take no depth: they are on while the top is
      touched or HOLD is on. Read the touch from the raw frame before step 2 clears it.
-  2. If a CDJ-mode effect is selected, rewrite the frame. Set `jog_pos` back to the value frozen when the effect
+  2. If a CDJ-mode effect is engaged, rewrite the frame. Set `jog_pos` back to the value frozen when the effect
      started, set `jog_period` (bytes 11..12) to 0 (stopped), and clear the touch/move/forward bits.
      The stock jog code then sees a still, untouched platter.
   3. Call the stock `FUN_0C0D60BC`.
@@ -180,7 +182,8 @@ else: turning it must not bend pitch. VINYL mode's effects leave the platter to 
   would mean about 3,200 counts a turn, and the gain would be about right.
 - **Release, as built:** the mod doesn't freeze the position. The stock code sees `jog_pos −
   offset`, and the offset grows by every delta taken for the depth. So the position it sees stands
-  still while an effect plays and moves on from there afterwards, with no jump to re-seed. The
+  still while an effect is engaged and moves on from there afterwards (a bend in between
+  included), with no jump to re-seed. The
   touch and moving bits come back with the next frame after the effect stops.
 
 ## TRANS

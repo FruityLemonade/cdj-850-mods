@@ -204,9 +204,9 @@ def test_jet_depth_follows_the_jog_after_a_touch_and_the_platter_looks_still():
     f = Frames(JET)
     first = f.step()                                   # seeds: nothing moved
     assert first["bits"] == 0 and first["shown"] == f.pos
-    shown0 = first["shown"]
-    r = f.step(40)                                     # no touch yet: the depth is not armed
-    assert r["bits"] == 0 and r["shown"] == shown0 and r["period"] == 0
+    r = f.step(40)                                     # no touch yet: not armed, stock bends
+    assert r["bits"] == 0 and r["shown"] == f.pos and r["period"] == 556 and r["btn"] & 0x8000
+    shown0 = r["shown"]
     f.step(0, touch=True)                              # the touch arms it (0x31ED6408)
     r = f.step(40)                                     # the jog still spins: it stays armed
     assert r["bits"] == 0x0100 | (40 * GAIN_Q8 >> 8)   # JET, forward, depth 20
@@ -234,8 +234,9 @@ def test_cdj_mode_jet_and_wah_decay_after_the_jog_stops_and_hold_keeps_it(effect
     assert r["acc"] == (100 << 8) - 40 * DECAY_Q8 and r["bits"] == kind | ((100 << 8) - 40 * DECAY_Q8) >> 8
     r = f.step(0, dt=100)                              # to 0: no bits at all
     assert r["bits"] == 0 and r["acc"] == 0
-    r = f.step(60)                                     # disarmed: a turn without a new touch does nothing
-    assert r["bits"] == 0
+    s0 = r["shown"]
+    r = f.step(60)                                     # disarmed: a turn without a new touch is stock's bend
+    assert r["bits"] == 0 and (r["shown"] - s0) & 0xFFFF == 60 and r["period"] == 556
     f.set("jog_fx_hold", 1)
     f.step(0, touch=True)
     f.step(200)
@@ -271,13 +272,41 @@ def test_vinyl_mode_scratch_effects_sound_while_held_at_a_fixed_depth(effect, he
 def test_no_jump_when_the_effect_stops():
     f = Frames(JET)
     s0 = f.step()["shown"]
+    f.step(0, touch=True)
     for _ in range(5):
-        assert f.step(37)["shown"] == s0               # hidden while the effect plays
+        assert f.step(37)["shown"] == s0               # hidden while the effect is armed
     f.set("jog_fx_running", 0)                         # effect off (or the deck paused)
     r = f.step(0)
     assert r["shown"] == s0 and r["bits"] == 0 and r["acc"] == 0
     r = f.step(25)                                     # the stock code sees this turn, and only this
     assert (r["shown"] - s0) & 0xFFFF == 25 and r["period"] == 556 and r["btn"] & 0x8000
+
+
+@needs_toolchain
+@pytest.mark.parametrize("effect", [JET, WAH])
+def test_cdj_mode_bends_as_stock_while_the_released_depth_falls(effect):
+    """Released and stopped, the jog is stock's again: an untouched turn bends the pitch (the
+    stock code sees it) and the depth goes on falling while it does."""
+    f = Frames(effect)
+    f.step()
+    f.step(0, touch=True)
+    f.step(200, touch=True)                            # depth 100
+    r = f.step(0, dt=8)                                # off and stopped: disarmed, falling
+    a0, s0 = r["acc"], r["shown"]
+    r = f.step(30, dt=40)                              # the bend
+    assert (r["shown"] - s0) & 0xFFFF == 30 and r["period"] == 556 and r["btn"] & 0x8000
+    assert r["acc"] == a0 - 40 * DECAY_Q8 and r["bits"] == (0x0100 if effect == JET else 0x0200) | (r["acc"] >> 8)
+
+
+@needs_toolchain
+def test_roll_hides_only_the_touched_jog():
+    f = Frames(ROLL)
+    f.step()
+    r = f.step(24)                                     # untouched: stock bends
+    assert r["shown"] == f.pos and r["period"] == 556 and r["acc"] == 0
+    s0 = r["shown"]
+    r = f.step(24, touch=True)                         # held: the depth, hidden
+    assert r["shown"] == s0 and r["period"] == 0 and r["acc"] == 24 * GAIN_Q8
 
 
 @needs_toolchain
@@ -716,6 +745,16 @@ def drive(stick, flash, syms):
         d.key("vinyl", dur=120)
         out["vinyl_back"] = _wait(lambda: d.rb(JOG_MODE_VINYL) == 1 and 1, 10)
         out["effect7"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == BUBBLE and BUBBLE, 10)
+        # HOLD on, then FX mode off: HOLD goes with it
+        d.key("beat_8", dur=120)
+        out["hold_before_disarm"] = _wait(lambda: d.rb(sym("jog_fx_hold")) == 1 and 1, 10)
+        d.hold("beat_select")
+        time.sleep(0.4)
+        d.key("vinyl", dur=120)
+        time.sleep(0.6)
+        d.release("beat_select")
+        out["hold_after_disarm"] = (_wait(lambda: d.rb(sym("jog_fx_hold")) == 0 and 1, 10), d.rb(sym("jog_fx_hold")))
+        out["effect_after_disarm"] = d.rb(sym("jog_fx_effect"))
     return out
 
 
@@ -820,3 +859,4 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     assert w & 0x1B00 == 0x0100 and 0 < w & 0xFF, hex(w)           # JET, forward, some depth
     assert r["w0_jet_decayed"] & 0x1BFF == 0, hex(r["w0_jet_decayed"])
     assert r["vinyl_back"] == 1 and r["effect7"] == BUBBLE
+    assert r["hold_before_disarm"] == 1 and r["hold_after_disarm"] == (1, 0) and r["effect_after_disarm"] == 0
