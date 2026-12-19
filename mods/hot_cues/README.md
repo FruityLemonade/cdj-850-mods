@@ -40,10 +40,12 @@ Default off. Adds a hot-cue mode to the beat-loop buttons, backed by the rekordb
 - **`hot_cues_goto(frame)`.** Entry for `beat_jump`: a CALL-path restart at a frame outside the ring (a synthetic point cue, 180-sector prefill, PLAY presses until the deck plays). Playing USB tracks only; returns 1 when started, 0 when refused (nothing changed).
 - **Pre-cache.** Like the snapshot the stock CUE button keeps for instant cue play (`0x0C75A2DC`,
   section 4b.11), the mod keeps the first **144 sectors (1.92 s)** after each set hot cue A, B, C
-  in unused SDRAM at `0x0DE763F0..0x0DF6FFF0` (3 × 340,992 B: PCM, then the ring's 16-byte sector
-  records; not in the payload's `.bss`, which `payload.ld` writes into the image; the build
-  refuses a payload that ends past the cache base, and 144 rather than 150 sectors is what fits
-  below the full mod set). A slot whose
+  in unused SDRAM at `0x0DE801F0..0x0DF79DF0` (3 × 340,992 B: PCM, then the ring's 16-byte sector
+  records; not in the payload's `.bss`, which `payload.ld` writes into the image). The cache ends
+  just below the loader's high guard `0x0DF79DFC`, 352 B below the CD sector ring at `0x0DF79F50`
+  (which only the CD DMA writes, upward, through the `0x2DF79F50` mirror). The build refuses a
+  payload that ends past the cache base `0x0DE801F0` (`payload_ceiling_hot_cues`). 144 rather than
+  150 sectors is what fits below the full mod set. A slot whose
   audio is already in the ring (just recorded, or near the play position) is copied out of it
   (`hot_cues_cache_captures`). The others are decoded in the background: while the deck plays
   (or pauses) steadily with at least 8 s read ahead (6.7 s paused) and the reader idle, the

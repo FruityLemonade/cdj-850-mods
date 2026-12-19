@@ -4,7 +4,7 @@
  *
  * The loader (mods/c850loader.py) copies the payload to 0x0DE00020 at boot,
  * behind its 32-byte header at 0x0DE00000, and the region ends at the high
- * guard word 0x0DF6FFFC. Everything is laid out in one loadable image:
+ * guard word 0x0DF79DFC. Everything is laid out in one loadable image:
  * .bss sits inside the last output section, so `objcopy -O binary` writes it
  * as zeros and the loader's copy clears it (the region is not cleared by
  * MAIN's start-up). The image ends in the marker word ">PLD", which also
@@ -16,7 +16,7 @@ ENTRY(__payload_start)
 
 MEMORY
 {
-    payload (rwx) : ORIGIN = 0x0DE00020, LENGTH = 0x0DF6FFFC - 0x0DE00020
+    payload (rwx) : ORIGIN = 0x0DE00020, LENGTH = 0x0DF79DFC - 0x0DE00020
 }
 
 SECTIONS

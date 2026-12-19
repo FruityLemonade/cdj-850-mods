@@ -13,9 +13,10 @@ from patch_update import conf_rows
 
 MODEL = "cdj850"
 
-# Two mod builds, both with the USB link. Every mod has been tested on a real
-# CDJ-850. Standard holds the ones with no known issues; Experimental adds the
-# ones that still have kinks to iron out.
+# Two mod builds, both with the USB link. Every mod but exfat has been tested
+# on a real CDJ-850 (exfat has run in the emulator only). Standard holds the
+# ones with no known issues; Experimental adds the ones that still have kinks
+# to iron out.
 ALWAYS_ON = (
     "version_display",
     "bpm999",
@@ -39,12 +40,15 @@ KNOWN_ISSUES = (
     "waveform",
     "loop_roll",
 )
-# Experimental only, always on, no UTILITY item. Still being refined.
+# Experimental only, always on, no UTILITY item. Still being refined. exfat
+# has not run on a real deck yet (mods/exfat/README.md); it fits beside the
+# rest only since the hot-cue cache moved up to just below the CD sector ring.
 UNTESTED = (
     "hires",
     "wav_swap_half",
     "wav_one_pass",
     "beat_jump",
+    "exfat",
 )
 
 ALWAYS_ON_LABELS = [
@@ -74,6 +78,7 @@ UNTESTED_LABELS = [
     "Faster USB WAV decode (byte-swaps only the decoded PCM)",
     "USB WAV decode in one pass",
     "Beat Jump (prototype): BEAT SELECT + SEARCH ◀◀ / ▶▶ by the beat-loop size",
+    "exFAT USB sticks (emulator tested only; firmware updates still need FAT32)",
 ]
 
 BUILDS = {
@@ -94,8 +99,9 @@ BUILDS = {
         "badge": "Some kinks left",
         "description": (
             "Standard plus Hot cues, the zoomed scrolling waveform, Slip mode (loop roll, reverse, scratch, pause), "
-            "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding and Beat Jump. "
-            "All tested on a CDJ-850, but they still have kinks to iron out."
+            "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump and exFAT USB sticks. "
+            "All but exFAT are tested on a CDJ-850 (exFAT has run in the emulator only), "
+            "and they still have kinks to iron out."
         ),
         "alwaysOn": ALWAYS_ON_LABELS + UNTESTED_LABELS + LINK_LABELS,
         "toggleable": SWITCHABLE_LABELS + KNOWN_ISSUES_LABELS,

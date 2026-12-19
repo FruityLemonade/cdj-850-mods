@@ -609,7 +609,7 @@ def check_payload_calls(stock_img, out_img, flat, rep, *, startup=c850loader.CDJ
     loader's region (a trampoline's hook literal, a redirected pool word) must
     point inside the payload the loader in this image copies there, so a hook
     never jumps into SDRAM nobody filled."""
-    lo_r, hi_r = c850loader.REGION, c850loader.REGION_END
+    lo_r, hi_r = c850loader.REGION, startup.region_end
     seen = {}
     for mod, kind, lo, hi in flat:
         if kind not in ('site', 'free'):

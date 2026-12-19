@@ -40,14 +40,19 @@ entry still needs them.
 | `0x0DE00004` | format 1, header size 0x20 |
 | `0x0DE00008` | payload length in bytes |
 | `0x0DE0000C` | 32-bit sum of the payload's big-endian words |
-| `0x0DE00010` | region end `0x0DF70000`, high guard address `0x0DF6FFFC` |
+| `0x0DE00010` | region end `0x0DF79E00`, high guard address `0x0DF79DFC` |
 | `0x0DE00020` | the payload |
-| `0x0DF6FFFC` | `>LDR`: high guard |
+| `0x0DE801F0` | `hot_cues` cue cache (`0x0DE801F0..0x0DF79DF0`), when that mod is in the build; the loader never writes it |
+| `0x0DF79DFC` | `>LDR`: high guard |
 
-The region `0x0DE00000–0x0DF70000` (1.44 MB) lies above the kernel heap and
-below the CD sector cache. No firmware code addresses it. To check a running
-emulator, dump the region with the QEMU monitor
-(`pmemsave 0x0DE00000 0x170000 "region.bin"`), then run:
+The region `0x0DE00000–0x0DF79E00` (1.48 MB) lies above the kernel heap and
+ends 336 bytes below the CD sector ring at `0x0DF79F50`, which the CD DMA fills
+upward through the uncached mirror. No firmware code addresses it. (Until the
+`hot_cues` cache moved up, the region ended at `0x0DF70000` with the guard at
+`0x0DF6FFFC`; the CDJ-350 port still uses that end, since nothing has shown the
+memory above it to be free on that model.) To check a running emulator, dump
+the region with the QEMU monitor (`pmemsave 0x0DE00000 0x179E00 "region.bin"`),
+then run:
 
 ```bash
 python3 mods/c850loader.py ram region.bin
@@ -76,4 +81,4 @@ runs the same check on two unpacked images.
 The packed MAIN may end anywhere up to `0x3F0000` (`c850_repack.MAIN_END`;
 the stock layout stops at `0x200000`, the updater programs to `0x3F0000`).
 Even a payload that fills the whole region with random bytes packs to an
-end of `0x370E5F`, so the region's 1,507,292 bytes are the only limit.
+end of `0x370E5F`, so the region's 1,547,740 bytes are the only limit (1,507,292 on the CDJ-350).

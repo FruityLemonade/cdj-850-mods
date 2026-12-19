@@ -80,7 +80,7 @@ def test_stub_pc_relative_loads_reach_their_pool_words():
     assert loads == {1: pool["src"], 2: pool["dst"], 4: pool["words"], 5: pool["guard_at"],
                      6: pool["guard"], 0: pool["clear"]}
     assert pool == {"src": L.BLOB_ADDR + L.STUB_SIZE, "dst": 0x2DE00000, "words": 0x10,
-                    "guard_at": 0x2DF6FFFC, "guard": L.GUARD_HI, "clear": 0x0C0B92AC}
+                    "guard_at": 0x2DF79DFC, "guard": L.GUARD_HI, "clear": 0x0C0B92AC}
     # r3 (the entry's next callee, loaded in the jsr delay slot) and PR are never written.
     for pc in range(0, L.POOL, 2):
         op = struct.unpack_from(">H", code, pc)[0]
@@ -132,11 +132,40 @@ def test_verify_rejects_a_tampered_loader(where, why):
     assert L.spans(stock, bytes(out)) == []
 
 
+CD_SECTOR_RING = 0x0DF79F50       # DMAC ch4 fills upward from here (docs/cdj850-modding.md)
+
+
+def test_region_ends_below_the_cd_sector_ring():
+    """The high guard is the region's last word, and the region stops at least 256 bytes
+    below the CD sector ring, so neither the loader nor the hot-cue cache under the guard
+    reaches the ring."""
+    assert L.REGION_END == L.CDJ850_STARTUP.region_end == 0x0DF79E00
+    assert L.GUARD_HI_ADDR == L.CDJ850_STARTUP.guard_hi_addr == 0x0DF79DFC
+    assert L.REGION_END % 16 == 0 and CD_SECTOR_RING - L.REGION_END >= 256
+    assert L.MAX_PAYLOAD == L.CDJ850_STARTUP.max_payload
+
+
+def test_cdj350_keeps_its_own_region_end():
+    """The CDJ-350 shares the stub and REGION but keeps the old end: its stub writes the
+    guard at 0x0DF6FFFC, and the CDJ-850 header is refused there."""
+    from players.cdj350 import LOADER_STARTUP as S350
+    assert S350.region_end == 0x0DF70000 and S350.guard_hi_addr == 0x0DF6FFFC
+    code = L.stub(0x40, startup=S350)
+    assert struct.unpack_from(">I", code, L.POOL + 12)[0] == 0x2DF6FFFC
+    data = L.blob(b"payload!", startup=S350)
+    assert struct.unpack_from(">2I", data, 0x10) == (0x0DF70000, 0x0DF6FFFC)
+    assert L.check_blob(data, startup=S350) == []
+    assert "header fields" in L.check_blob(data)[0]
+    with pytest.raises(L.LoaderError, match="does not fit"):
+        L.blob(bytes(S350.max_payload + 1), startup=S350)
+    L.blob(bytes(S350.max_payload + 1))      # fits the CDJ-850's larger region
+
+
 def test_check_ram():
     region = bytearray(L.REGION_END - L.REGION)
     data = L.blob(b"payload!")
     region[:len(data)] = data
-    assert L.check_ram(bytes(region)) == ["high guard at 0xdf6fffc is 0x00000000, not 0x3e4c4452"]
+    assert L.check_ram(bytes(region)) == ["high guard at 0xdf79dfc is 0x00000000, not 0x3e4c4452"]
     struct.pack_into(">I", region, L.GUARD_HI_ADDR - L.REGION, L.GUARD_HI)
     assert L.check_ram(bytes(region)) == []
     region[0x21] ^= 1

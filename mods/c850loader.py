@@ -33,7 +33,7 @@ How it works (docs/cdj850-modding.md, section 8.4):
   install writes, at BLOB_ADDR in that stretch, the stub and behind it the
   blob (a 32-byte header and the payload), and points the literal at
   0x0C000010 at the stub. At boot the stub copies the blob to 0x0DE00000,
-  writes the top guard word at 0x0DF6FFFC and jumps (not calls) to the
+  writes the top guard word at 0x0DF79DFC and jumps (not calls) to the
   original 0x0C0B92AC, which returns to 0x0C000006 as before. The clear then
   zeroes the stub and the blob's source copy along with everything else.
 
@@ -49,9 +49,10 @@ How it works (docs/cdj850-modding.md, section 8.4):
   the hook mods share: it runs once, before the clear, and never again, so
   it costs no cave bytes.
 
-The reserved region 0x0DE00000..0x0DF70000 (1.44 MB) is in nobody's map: it
-lies above the kernel heap and the bootloader's dead stage 2, and below the
-CD sector cache at 0x0DF79F50 (see docs/cdj850-modding.md, section 8.4).
+The reserved region 0x0DE00000..0x0DF79E00 (1.48 MB) is in nobody's map: it
+lies above the kernel heap and the bootloader's dead stage 2, and ends 336
+bytes below the CD sector ring at 0x0DF79F50 (see docs/cdj850-modding.md,
+section 8.4).
 Its first word (the header's GUARD_LO) and last word (GUARD_HI) are guards:
 `ram` reports if either ever changes.
 
@@ -76,7 +77,7 @@ IMAGE_LEN = 0x38FFE0             # c850_repack.STOCK_IMAGE_LEN
 BLOB_ADDR = 0x0C1E2800           # the stub, 0x100-aligned past STATICS
 STUB_SIZE = 0x40                 # stub + pool, padded; the blob follows
 REGION = 0x0DE00000              # where the blob is copied to
-REGION_END = 0x0DF70000
+REGION_END = 0x0DF79E00         # 0x150 below the CD sector ring at 0x0DF79F50
 UNCACHED = 0x20000000            # SDRAM's uncached mirror
 GUARD_HI_ADDR = REGION_END - 4
 
@@ -95,6 +96,15 @@ class Startup:
     statics_end: int
     blob_addr: int
     image_len: int = IMAGE_LEN
+    region_end: int = REGION_END     # the header's region end; the high guard is its last word
+
+    @property
+    def guard_hi_addr(self):
+        return self.region_end - 4
+
+    @property
+    def max_payload(self):
+        return self.guard_hi_addr - PAYLOAD
 
 
 CDJ850_STARTUP = Startup(CLEAR, CLEAR_BOUNDS, STATICS, STATICS_END, BLOB_ADDR)
@@ -135,12 +145,12 @@ def sum32(data):
     return sum(struct.unpack('>%dI' % (len(data) // 4), data)) & 0xFFFFFFFF
 
 
-def blob(payload):
+def blob(payload, *, startup=CDJ850_STARTUP):
     """The bytes the stub copies to REGION: header, then payload padded to a word."""
-    if len(payload) > MAX_PAYLOAD:
-        raise LoaderError('payload of %d bytes does not fit the region (%d)' % (len(payload), MAX_PAYLOAD))
+    if len(payload) > startup.max_payload:
+        raise LoaderError('payload of %d bytes does not fit the region (%d)' % (len(payload), startup.max_payload))
     header = struct.pack('>IHHIIII8x', GUARD_LO, FORMAT, HEADER, len(payload), sum32(payload),
-                         REGION_END, GUARD_HI_ADDR)
+                         startup.region_end, startup.guard_hi_addr)
     return header + payload + b'\0' * (-len(payload) % 4)
 
 
@@ -148,7 +158,7 @@ def stub(n_bytes, *, startup=CDJ850_STARTUP):
     """The stub for a blob of n_bytes (a multiple of 4), padded to STUB_SIZE."""
     code = struct.pack('>%dH' % len(STUB_CODE), *STUB_CODE)
     pool = struct.pack('>6I', startup.blob_addr + STUB_SIZE, REGION | UNCACHED, n_bytes // 4,
-                       GUARD_HI_ADDR | UNCACHED, GUARD_HI, startup.clear)
+                       startup.guard_hi_addr | UNCACHED, GUARD_HI, startup.clear)
     out = code + pool
     return out + b'\0' * (STUB_SIZE - len(out))
 
@@ -179,7 +189,7 @@ def install(image, payload=b'', *, startup=CDJ850_STARTUP):
                         % (BASE + ENTRY_LITERAL, u32(image, ENTRY_LITERAL), startup.clear))
     if problems:
         raise LoaderError('; '.join(problems))
-    packet = blob(payload)
+    packet = blob(payload, startup=startup)
     code = stub(len(packet), startup=startup) + packet
     lo = startup.blob_addr - BASE
     if lo + len(code) > startup.image_len:
@@ -205,17 +215,18 @@ def installed(image, *, startup=CDJ850_STARTUP):
         raise LoaderError('the entry literal points at %#x, neither the clear nor the stub' % lit)
     lo = startup.blob_addr - BASE
     n_bytes = u32(image, lo + POOL + 8) * 4
-    if not HEADER <= n_bytes <= HEADER + MAX_PAYLOAD + 3:
+    if not HEADER <= n_bytes <= HEADER + startup.max_payload + 3:
         raise LoaderError('the stub copies %d bytes' % n_bytes)
     if image[lo:lo + STUB_SIZE] != stub(n_bytes, startup=startup):
         raise LoaderError('the code at %#x is not the loader stub' % startup.blob_addr)
     data = image[lo + STUB_SIZE:lo + STUB_SIZE + n_bytes]
-    problems = check_blob(data)
+    problems = check_blob(data, startup=startup)
     if problems:
         raise LoaderError('; '.join(problems))
     payload = data[HEADER:HEADER + u32(data, 8)]
-    if data != blob(payload):
-        raise LoaderError('the stub copies %d bytes, the header describes %d' % (len(data), len(blob(payload))))
+    if data != blob(payload, startup=startup):
+        raise LoaderError('the stub copies %d bytes, the header describes %d'
+                          % (len(data), len(blob(payload, startup=startup))))
     return payload
 
 
@@ -227,12 +238,12 @@ def uninstall(image, *, startup=CDJ850_STARTUP):
     out = bytearray(image)
     out[ENTRY_LITERAL:ENTRY_LITERAL + 4] = struct.pack('>I', startup.clear)
     lo = startup.blob_addr - BASE
-    n = STUB_SIZE + len(blob(payload))
+    n = STUB_SIZE + len(blob(payload, startup=startup))
     out[lo:lo + n] = bytes(n)
     return bytes(out)
 
 
-def check_blob(data):
+def check_blob(data, *, startup=CDJ850_STARTUP):
     """Problems with a blob as the stub copies it (header + payload)."""
     if len(data) < HEADER:
         return ['blob of %d bytes is shorter than its header' % len(data)]
@@ -240,7 +251,7 @@ def check_blob(data):
     problems = []
     if magic != GUARD_LO:
         problems.append('low guard is %#010x, not %#010x' % (magic, GUARD_LO))
-    if (fmt, hlen, end, guard) != (FORMAT, HEADER, REGION_END, GUARD_HI_ADDR):
+    if (fmt, hlen, end, guard) != (FORMAT, HEADER, startup.region_end, startup.guard_hi_addr):
         problems.append('header fields %r are not format %d' % ((fmt, hlen, end, guard), FORMAT))
         return problems
     if HEADER + length > len(data):
@@ -265,7 +276,7 @@ def verify(stock, out, *, startup=CDJ850_STARTUP):
         problems.append('the stock entry literal is not %#x' % startup.clear)
     if problems:
         return problems
-    lo, n = startup.blob_addr - BASE, STUB_SIZE + len(blob(payload))
+    lo, n = startup.blob_addr - BASE, STUB_SIZE + len(blob(payload, startup=startup))
     if not (startup.statics <= startup.blob_addr and startup.blob_addr + n <= BASE + startup.image_len):
         problems.append('stub and blob are not inside the cleared statics of the image')
     elif any(stock[lo:lo + n]):
@@ -282,28 +293,30 @@ def spans(stock, out, *, startup=CDJ850_STARTUP):
         return []
     if payload is None or verify(stock, out, startup=startup):
         return []
-    return [(ENTRY_LITERAL, 4, 'loader'), (startup.blob_addr - BASE, STUB_SIZE + len(blob(payload)), 'loaderblob')]
+    return [(ENTRY_LITERAL, 4, 'loader'),
+            (startup.blob_addr - BASE, STUB_SIZE + len(blob(payload, startup=startup)), 'loaderblob')]
 
 
-def check_ram(dump, base=REGION):
+def check_ram(dump, base=REGION, *, startup=CDJ850_STARTUP):
     """Problems with the reserved region in an SDRAM dump starting at `base`."""
+    guard_at = startup.guard_hi_addr
     def word(addr):
         off = addr - base
         if off < 0 or off + 4 > len(dump):
             raise LoaderError('the dump (%#x-%#x) does not hold %#x' % (base, base + len(dump), addr))
         return u32(dump, off)
     problems = []
-    if word(GUARD_HI_ADDR) != GUARD_HI:
-        problems.append('high guard at %#x is %#010x, not %#010x' % (GUARD_HI_ADDR, word(GUARD_HI_ADDR), GUARD_HI))
+    if word(guard_at) != GUARD_HI:
+        problems.append('high guard at %#x is %#010x, not %#010x' % (guard_at, word(guard_at), GUARD_HI))
     if word(REGION) != GUARD_LO:
         problems.append('low guard at %#x is %#010x, not %#010x' % (REGION, word(REGION), GUARD_LO))
         return problems
     length = word(REGION + 8)
-    if length > MAX_PAYLOAD:
+    if length > startup.max_payload:
         problems.append('header length %#x is out of range' % length)
         return problems
     off = REGION - base
-    return problems + check_blob(dump[off:off + HEADER + length])
+    return problems + check_blob(dump[off:off + HEADER + length], startup=startup)
 
 
 def _read(path):

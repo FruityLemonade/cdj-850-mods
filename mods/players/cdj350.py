@@ -24,6 +24,10 @@ MAIN_PROFILE = ImageProfile(
 LOADER_STARTUP = Startup(
     clear=0x0C0AE3F4, bounds=0x0C139864,
     statics=0x0C1CC678, statics_end=0x0DCC2D34, blob_addr=0x0C1CC700,
+    # The CDJ-850 region ends just below its CD sector ring (0x0DF79E00); on the
+    # CDJ-350 nothing has shown 0x0DF70000.. to be free, so its region keeps the
+    # old end and high guard 0x0DF6FFFC.
+    region_end=0x0DF70000,
 )
 
 # These pool words fall in the static boot-critical closure: the USB audio

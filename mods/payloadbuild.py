@@ -67,7 +67,7 @@ INCLUDE = os.path.join(HERE, 'payload', 'include')
 COMMON = os.path.join(HERE, 'payload', 'common')
 
 BASE = 0x0DE00020                  # c850loader.PAYLOAD
-END = 0x0DF6FFFC                   # c850loader.GUARD_HI_ADDR
+END = 0x0DF79DFC                   # c850loader.GUARD_HI_ADDR
 END_MARKER = 0x3E504C44            # ">PLD", the image's last word
 
 # -mrenesas: MAIN was built with the Renesas compiler, whose callers expect
