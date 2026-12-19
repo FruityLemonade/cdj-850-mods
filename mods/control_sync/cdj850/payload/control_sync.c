@@ -48,6 +48,20 @@ volatile u32 csync_peer_bpm_x25;
 volatile u32 csync_idle_high_ms;
 volatile u32 csync_revision;
 
+/* Public pulse-width & RC-rise telemetry (bench testing via UTILITY CONTROL DIAG). */
+volatile u32 csync_tel_tx_rise_last;
+volatile u32 csync_tel_tx_rise_max;
+volatile u32 csync_tel_tx_rise_cnt;
+volatile u32 csync_tel_rx_last_w;
+volatile u32 csync_tel_beat_min;
+volatile u32 csync_tel_beat_max;
+volatile u32 csync_tel_db_min;
+volatile u32 csync_tel_db_max;
+volatile u32 csync_tel_stop_w;
+volatile u32 csync_tel_claim_w;
+volatile u32 csync_tel_rx_unclass;
+volatile u32 csync_tel_rx_unclass_w;
+
 /* ISR <-> playertask shared state. */
 static volatile u8 csync_isr_enabled;
 static volatile u8 csync_tx_due_valid;
@@ -119,6 +133,39 @@ static void csync_isr_reset(void)
     csync_idle_high_ms = 0u;
 }
 
+static void csync_tel_record_tx_rise(u32 rise)
+{
+    csync_tel_tx_rise_last = rise;
+    if (csync_tel_tx_rise_cnt == 0u || rise > csync_tel_tx_rise_max)
+        csync_tel_tx_rise_max = rise;
+    csync_tel_tx_rise_cnt++;
+}
+
+static void csync_tel_reset(void)
+{
+    u32 sr = c850_irq_save();
+
+    csync_tel_tx_rise_last = 0u;
+    csync_tel_tx_rise_max = 0u;
+    csync_tel_tx_rise_cnt = 0u;
+    csync_tel_rx_last_w = 0u;
+    csync_tel_beat_min = 0u;
+    csync_tel_beat_max = 0u;
+    csync_tel_db_min = 0u;
+    csync_tel_db_max = 0u;
+    csync_tel_stop_w = 0u;
+    csync_tel_claim_w = 0u;
+    csync_tel_rx_unclass = 0u;
+    csync_tel_rx_unclass_w = 0u;
+    csync_rx_beats = 0u;
+    csync_rx_downbeats = 0u;
+    csync_rx_stops = 0u;
+    csync_rx_claims = 0u;
+    csync_rx_collisions = 0u;
+    csync_rx_faults = 0u;
+    c850_irq_restore(sr);
+}
+
 static void csync_push_event(u8 kind, u32 t_ms)
 {
     u32 head = csync_rx_head;
@@ -133,6 +180,8 @@ static void csync_push_event(u8 kind, u32 t_ms)
 
 static void csync_classify_pulse(u32 width, u32 t_fall, int from_tx)
 {
+    if (!from_tx)
+        csync_tel_rx_last_w = width;
     if (width > CSYNC_RX_CLAIM_MAX) {
         csync_rx_faults++;
         csync_push_event(CSYNC_EV_FAULT, t_fall);
@@ -141,10 +190,13 @@ static void csync_classify_pulse(u32 width, u32 t_fall, int from_tx)
     if (width >= CSYNC_RX_CLAIM_MIN) {
         csync_tx_due_valid = 0u;
         csync_rx_claims++;
+        csync_tel_claim_w = width;
+        csync_tel_rx_last_w = width;
         csync_push_event(CSYNC_EV_CLAIM, t_fall);
         return;
     }
     if (from_tx) {
+        csync_tel_record_tx_rise(width);
         if (width > CSYNC_RX_BEAT_MAX) {
             csync_tx_due_valid = 0u;
             csync_rx_collisions++;
@@ -154,13 +206,25 @@ static void csync_classify_pulse(u32 width, u32 t_fall, int from_tx)
     }
     if (width >= CSYNC_RX_STOP_MIN && width <= CSYNC_RX_STOP_MAX) {
         csync_rx_stops++;
+        csync_tel_stop_w = width;
         csync_push_event(CSYNC_EV_STOP, t_fall);
     } else if (width >= CSYNC_RX_DOWNBEAT_MIN && width <= CSYNC_RX_DOWNBEAT_MAX) {
         csync_rx_downbeats++;
+        if (csync_tel_db_min == 0u || width < csync_tel_db_min)
+            csync_tel_db_min = width;
+        if (width > csync_tel_db_max)
+            csync_tel_db_max = width;
         csync_push_event(CSYNC_EV_DOWNBEAT, t_fall);
     } else if (width >= CSYNC_RX_BEAT_MIN && width <= CSYNC_RX_BEAT_MAX) {
         csync_rx_beats++;
+        if (csync_tel_beat_min == 0u || width < csync_tel_beat_min)
+            csync_tel_beat_min = width;
+        if (width > csync_tel_beat_max)
+            csync_tel_beat_max = width;
         csync_push_event(CSYNC_EV_BEAT, t_fall);
+    } else {
+        csync_tel_rx_unclass++;
+        csync_tel_rx_unclass_w = width;
     }
 }
 
@@ -207,6 +271,7 @@ static void csync_isr_step(u32 now)
         csync_idle_high_ms = 0u;
         if (!raw_low) {
             if (++rx_high_cnt >= 2u) {
+                csync_tel_record_tx_rise((now - 1u) - tx_rel_ms);
                 rx_state = RX_IDLE;
                 rx_high_cnt = 0u;
                 rx_low_cnt = 0u;
@@ -254,6 +319,7 @@ static void csync_isr_step(u32 now)
         } else {
             rx_high_cnt = 0u;
             if (now - rx_fall_ms > CSYNC_RX_CLAIM_MAX) {
+                csync_tel_rx_last_w = now - rx_fall_ms;
                 rx_state = RX_FAULT_LOW;
                 rx_high_cnt = 0u;
                 rx_low_cnt = 0u;
@@ -797,3 +863,175 @@ static const c850_ui_utility_item csync_utility_item = {
     55u, "CONTROL SYNC", csync_utility_value, csync_utility_select,
 };
 C850_UI_UTILITY_ITEM(csync_utility_item);
+
+static u32 csync_buf_str(char *dst, u32 pos, u32 cap, const char *s)
+{
+    while (*s && pos + 1u < cap)
+        dst[pos++] = *s++;
+    dst[pos] = '\0';
+    return pos;
+}
+
+static u32 csync_buf_u32(char *dst, u32 pos, u32 cap, u32 val, u32 max_val)
+{
+    char rev[10];
+    u32 n = 0u;
+
+    if (val > max_val)
+        val = max_val;
+    do {
+        rev[n++] = (char)('0' + (val % 10u));
+        val /= 10u;
+    } while (val != 0u && n < sizeof rev);
+    while (n > 0u && pos + 1u < cap)
+        dst[pos++] = rev[--n];
+    dst[pos] = '\0';
+    return pos;
+}
+
+static u32 csync_buf_opt(char *dst, u32 pos, u32 cap, int valid, u32 val, u32 max_val)
+{
+    return valid ? csync_buf_u32(dst, pos, cap, val, max_val)
+                 : csync_buf_str(dst, pos, cap, "--");
+}
+
+static u8 csync_diag_page;
+static u8 csync_diag_slot;
+static char csync_diag_buf[2][24];
+
+static const char *csync_diag_utility_value(void)
+{
+    char tmp[24];
+    u32 pos = 0u, i, sr;
+    u32 role, rise_last, rise_max, rise_cnt;
+    u32 rx_last, bmin, bmax, bcnt, dmin, dmax, dcnt;
+    u32 stop_w, claim_w, unclass, unclass_w, faults, cols;
+    u32 pf15_high;
+    int same = 1;
+    char *cur;
+
+    if (!c850_ui_flag(C850_UI_FLAG_CONTROL_SYNC))
+        return 0;
+
+    sr = c850_irq_save();
+    role = csync_role;
+    rise_last = csync_tel_tx_rise_last;
+    rise_max = csync_tel_tx_rise_max;
+    rise_cnt = csync_tel_tx_rise_cnt;
+    rx_last = csync_tel_rx_last_w;
+    bmin = csync_tel_beat_min;
+    bmax = csync_tel_beat_max;
+    bcnt = csync_rx_beats;
+    dmin = csync_tel_db_min;
+    dmax = csync_tel_db_max;
+    dcnt = csync_rx_downbeats;
+    stop_w = csync_tel_stop_w;
+    claim_w = csync_tel_claim_w;
+    unclass = csync_tel_rx_unclass;
+    unclass_w = csync_tel_rx_unclass_w;
+    faults = csync_rx_faults;
+    cols = csync_rx_collisions;
+    pf15_high = (C850_PFPRL & C850_PF_CONTI1_BIT) != 0u;
+    c850_irq_restore(sr);
+
+    tmp[0] = '\0';
+    switch (csync_diag_page) {
+    case 0u:
+        pos = csync_buf_str(tmp, pos, sizeof tmp, "TR ");
+        pos = csync_buf_opt(tmp, pos, sizeof tmp, rise_cnt != 0u, rise_last, 999u);
+        pos = csync_buf_str(tmp, pos, sizeof tmp, "/");
+        pos = csync_buf_opt(tmp, pos, sizeof tmp, rise_cnt != 0u, rise_max, 999u);
+        pos = csync_buf_str(tmp, pos, sizeof tmp,
+                            role == CSYNC_ROLE_MASTER ? " M P:" :
+                            role == CSYNC_ROLE_FOLLOWER ? " F P:" : " L P:");
+        csync_buf_str(tmp, pos, sizeof tmp, pf15_high ? "H" : "L");
+        break;
+    case 1u:
+        pos = csync_buf_str(tmp, pos, sizeof tmp, "BT ");
+        if (bcnt == 0u) {
+            csync_buf_str(tmp, pos, sizeof tmp, "--/-- #0");
+        } else {
+            pos = csync_buf_u32(tmp, pos, sizeof tmp, bmin, 999u);
+            pos = csync_buf_str(tmp, pos, sizeof tmp, "-");
+            pos = csync_buf_u32(tmp, pos, sizeof tmp, bmax, 999u);
+            pos = csync_buf_str(tmp, pos, sizeof tmp, " #");
+            csync_buf_u32(tmp, pos, sizeof tmp, bcnt, 999u);
+        }
+        break;
+    case 2u:
+        pos = csync_buf_str(tmp, pos, sizeof tmp, "DB ");
+        if (dcnt == 0u) {
+            csync_buf_str(tmp, pos, sizeof tmp, "--/-- #0");
+        } else {
+            pos = csync_buf_u32(tmp, pos, sizeof tmp, dmin, 999u);
+            pos = csync_buf_str(tmp, pos, sizeof tmp, "-");
+            pos = csync_buf_u32(tmp, pos, sizeof tmp, dmax, 999u);
+            pos = csync_buf_str(tmp, pos, sizeof tmp, " #");
+            csync_buf_u32(tmp, pos, sizeof tmp, dcnt, 999u);
+        }
+        break;
+    case 3u:
+        pos = csync_buf_str(tmp, pos, sizeof tmp, "L:");
+        pos = csync_buf_opt(tmp, pos, sizeof tmp, rx_last != 0u, rx_last, 999u);
+        pos = csync_buf_str(tmp, pos, sizeof tmp, " S:");
+        pos = csync_buf_opt(tmp, pos, sizeof tmp, stop_w != 0u, stop_w, 999u);
+        pos = csync_buf_str(tmp, pos, sizeof tmp, " C:");
+        csync_buf_opt(tmp, pos, sizeof tmp, claim_w != 0u, claim_w, 999u);
+        break;
+    case 4u:
+        if (unclass == 0u) {
+            pos = csync_buf_str(tmp, pos, sizeof tmp, "BAD:0 F:");
+        } else {
+            pos = csync_buf_str(tmp, pos, sizeof tmp, "B:");
+            pos = csync_buf_u32(tmp, pos, sizeof tmp, unclass, 99u);
+            pos = csync_buf_str(tmp, pos, sizeof tmp, "(");
+            pos = csync_buf_u32(tmp, pos, sizeof tmp, unclass_w, 999u);
+            pos = csync_buf_str(tmp, pos, sizeof tmp, ") F:");
+        }
+        pos = csync_buf_u32(tmp, pos, sizeof tmp, faults, 99u);
+        pos = csync_buf_str(tmp, pos, sizeof tmp, " X:");
+        csync_buf_u32(tmp, pos, sizeof tmp, cols, 99u);
+        break;
+    default:
+        csync_buf_str(tmp, pos, sizeof tmp, "RESET STATS");
+        break;
+    }
+
+    cur = csync_diag_buf[csync_diag_slot];
+    for (i = 0u; i < sizeof tmp; i++) {
+        if (cur[i] != tmp[i]) {
+            same = 0;
+            break;
+        }
+        if (tmp[i] == '\0')
+            break;
+    }
+    if (!same) {
+        u8 next = (u8)(csync_diag_slot ^ 1u);
+        char *dst = csync_diag_buf[next];
+
+        for (i = 0u; i < sizeof tmp; i++) {
+            dst[i] = tmp[i];
+            if (tmp[i] == '\0')
+                break;
+        }
+        csync_diag_slot = next;
+        cur = dst;
+    }
+    return cur;
+}
+
+static void csync_diag_utility_select(void)
+{
+    if (csync_diag_page >= 5u) {
+        csync_tel_reset();
+        csync_diag_page = 0u;
+    } else {
+        csync_diag_page++;
+    }
+}
+
+static const c850_ui_utility_item csync_diag_utility_item = {
+    56u, "CONTROL DIAG", csync_diag_utility_value, csync_diag_utility_select,
+};
+C850_UI_UTILITY_ITEM(csync_diag_utility_item);

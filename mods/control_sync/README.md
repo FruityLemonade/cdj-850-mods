@@ -38,5 +38,27 @@ Pulse widths are sized for `t_rise ∈ [0, 28] ms` with no per-deck calibration:
 | Stop / Pause | 80 ms | 76..115 ms |
 | Claim Master | 165 ms | 120..220 ms |
 
-Widths `> 220 ms` are ignored as stuck-LOW faults. See
-[docs/cdj850-control-sync-design.md](../../docs/cdj850-control-sync-design.md) for full details.
+Widths `> 220 ms` are ignored as stuck-LOW faults.
+
+## Bench Telemetry (`UTILITY` → `CONTROL DIAG`)
+
+When `CONTROL SYNC` is `ON`, a second `UTILITY` item (`CONTROL DIAG`) appears right after it and
+reports the exact `PF15` (`CONTI1`) pulse widths and RC rise times measured by the SH7263 every
+1 ms — with zero probe loading or external scope required. Press the encoder to cycle pages:
+
+| Page | Format | Meaning |
+| --- | --- | --- |
+| 0 | `TR <last>/<max> <R> P:<H\|L>` | Local TX release RC rise time (`ms`), role (`L`/`M`/`F`), live `PF15` level |
+| 1 | `BT <min>-<max> #<cnt>` | Received `BEAT` pulse widths (`ms`) and count (`BT --/-- #0` when empty) |
+| 2 | `DB <min>-<max> #<cnt>` | Received `DOWNBEAT` pulse widths (`ms`) and count (`DB --/-- #0` when empty) |
+| 3 | `L:<last> S:<stop> C:<claim>` | Last RX/fault width, last `STOP` width, last `CLAIM` width (`--` when 0) |
+| 4 | `BAD:0 F:<f> X:<x>` / `B:<n>(<w>) F:<f> X:<x>` | Unclassified deadband pulses (and last width), stuck-LOW faults, TX collisions |
+| 5 | `RESET STATS` | Press encoder to zero all counters and return to Page 0 |
+
+- **Single-deck RC rise check:** enable `CONTROL SYNC`, play a gridded track, and read Page 0
+  (`TR <last>/<max>`); if `t_rise > 35 ms`, Page 0 still shows the measured rise time alongside
+  `X:<x>` on Page 4.
+- **Two-deck pulse-width check:** connect both decks with the 3.5 mm TS cable and shared RCA
+  ground, play/pause/claim on the master, and inspect Pages 1–4 on the follower.
+
+See [docs/cdj850-control-sync-design.md](../../docs/cdj850-control-sync-design.md) for full details.

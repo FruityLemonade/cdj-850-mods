@@ -727,6 +727,140 @@ def test_usbb_link_priority_and_phase_display_idempotent(combined_payload):
     assert _call(p, mem, "usbb_phase_active") == 1
 
 
+def _util_rows(p, mem):
+    mem.put32(DISPLAY_MODE, 12)
+    mem.write(LEVEL, b"\x02")
+    mem.write(ROWS, bytes(3 * 0x105))
+    _call(p, mem, "c850_ui_flash_hook", 0, 0)
+    r1 = bytes(mem.read(ROWS + 0x105 + 5, mem.read(ROWS + 0x105 + 4, 1)[0])).decode()
+    r2 = bytes(mem.read(ROWS + 2 * 0x105 + 5, mem.read(ROWS + 2 * 0x105 + 4, 1)[0])).decode()
+    return r1, r2
+
+
+def test_pulse_width_telemetry_and_diag_utility_item(csync_payload):
+    p = csync_payload
+    a = VirtualDeck(p, bpm100=12800, start_ms=0, beats=128)
+    b = VirtualDeck(p, bpm100=12800, start_ms=0, beats=128)
+
+    # Hidden when CONTROL SYNC is OFF: scroll clamps at item 8.
+    a.mem.write(CURSOR, b"\x08")
+    _call(p, a.mem, "c850_ui_utility_scroll", 1, 1)
+    assert a.mem.read(CURSOR, 1) == b"\x08"
+    assert _util_rows(p, a.mem) == ("CONTROL SYNC", "OFF")
+
+    # Enabling CONTROL SYNC exposes CONTROL DIAG as item 9.
+    a.enable_sync(True)
+    b.enable_sync(True)
+    _call(p, a.mem, "c850_ui_utility_scroll", 1, 1)
+    assert a.mem.read(CURSOR, 1) == b"\x09"
+    assert _util_rows(p, a.mem) == ("CONTROL DIAG", "TR --/-- L P:H")
+    a.mem.write(PFPRL, struct.pack(">H", 0x4000))
+    assert _util_rows(p, a.mem) == ("CONTROL DIAG", "TR --/-- L P:L")
+    a.mem.write(PFPRL, struct.pack(">H", 0xC000))
+
+    # Two-deck run with t_rise=18 ms (VirtualWire.step samples PF15 before clearing PF13,
+    # so measured TX release rise time is t_rise + 1 = 19 ms while RX widths are tx + 18).
+    wire = VirtualWire(t_rise=18)
+    for t in range(1, 1551):
+        wire.step(t, a, b)
+    a.set_play(True, pos_ms=0.0)
+    for t in range(1551, 3800):
+        wire.step(t, a, b)
+    assert a.role() == ROLE_MASTER
+    assert b.role() == ROLE_FOLLOWER
+
+    # Pause Deck A so Deck B receives STOP (80 + 18 = 98 ms).
+    a.set_play(False)
+    for t in range(3800, 4100):
+        wire.step(t, a, b)
+    assert b.mem.u32(_sym(p, "csync_tel_stop_w")) == 98
+
+    # Play Deck A again (after IDLE_CLAIM_MS), then Deck B claims master so Deck A records CLAIM.
+    for t in range(4100, 5700):
+        wire.step(t, a, b)
+    a.set_play(True, pos_ms=0.0)
+    for t in range(5700, 6400):
+        wire.step(t, a, b)
+    assert a.role() == ROLE_MASTER
+    b.set_play(True, pos_ms=0.0)
+    b.press_claim()
+    for t in range(6400, 6800):
+        wire.step(t, a, b)
+    assert b.role() == ROLE_MASTER
+    assert a.role() == ROLE_FOLLOWER
+    claim_w = a.mem.u32(_sym(p, "csync_tel_claim_w"))
+    assert 120 <= claim_w <= 220, claim_w
+    assert a.mem.u32(_sym(p, "csync_tel_tx_rise_max")) == 19
+    assert _util_rows(p, a.mem) == ("CONTROL DIAG", "TR 19/19 F P:H")
+
+    # Stop both decks, drop wire RC to 0 ms, and inject one deadband (36 ms) and one fault (>220 ms) on B.
+    a.set_play(False)
+    b.set_play(False)
+    wire.t_rise = 0
+    for t in range(6800, 7000):
+        wire.step(t, a, b)
+    wire.ext_low = True
+    for t in range(7000, 7036):
+        wire.step(t, a, b)
+    wire.ext_low = False
+    for t in range(7036, 7060):
+        wire.step(t, a, b)
+    wire.ext_low = True
+    for t in range(7060, 7310):
+        wire.step(t, a, b)
+    wire.ext_low = False
+    for t in range(7310, 7330):
+        wire.step(t, a, b)
+
+    b.mem.write(CURSOR, b"\x09")
+    _call(p, b.mem, "c850_ui_flash_clear")  # SYNC MASTER flash from press_claim is still active (< C850_UI_FLASH_MS)
+    b_beats = b.mem.u32(_sym(p, "csync_rx_beats"))
+    b_dbs = b.mem.u32(_sym(p, "csync_rx_downbeats"))
+    assert b_beats >= 1 and b_dbs >= 1
+    assert _util_rows(p, b.mem)[1].startswith("TR ")
+    _call(p, b.mem, "c850_ui_utility_select", 3, 9)
+    assert _util_rows(p, b.mem) == ("CONTROL DIAG", f"BT 22-22 #{b_beats}")
+    _call(p, b.mem, "c850_ui_utility_select", 3, 9)
+    assert _util_rows(p, b.mem) == ("CONTROL DIAG", f"DB 58-58 #{b_dbs}")
+    _call(p, b.mem, "c850_ui_utility_select", 3, 9)
+    assert _util_rows(p, b.mem) == ("CONTROL DIAG", "L:221 S:98 C:--")
+    _call(p, b.mem, "c850_ui_utility_select", 3, 9)
+    assert _util_rows(p, b.mem) == ("CONTROL DIAG", "B:1(36) F:1 X:0")
+    _call(p, b.mem, "c850_ui_utility_select", 3, 9)
+    assert _util_rows(p, b.mem) == ("CONTROL DIAG", "RESET STATS")
+
+    # Reset clears all telemetry and RX counters and returns to Page 0.
+    _call(p, b.mem, "c850_ui_utility_select", 3, 9)
+    for sym in (
+        "csync_tel_tx_rise_last", "csync_tel_tx_rise_max", "csync_tel_tx_rise_cnt",
+        "csync_tel_rx_last_w", "csync_tel_beat_min", "csync_tel_beat_max",
+        "csync_tel_db_min", "csync_tel_db_max", "csync_tel_stop_w", "csync_tel_claim_w",
+        "csync_tel_rx_unclass", "csync_tel_rx_unclass_w",
+        "csync_rx_beats", "csync_rx_downbeats", "csync_rx_stops",
+        "csync_rx_claims", "csync_rx_collisions", "csync_rx_faults",
+    ):
+        assert b.mem.u32(_sym(p, sym)) == 0, sym
+    assert _util_rows(p, b.mem) == ("CONTROL DIAG", "TR --/-- L P:H")
+
+    # Single-deck run with t_rise=42 ms (> CSYNC_BLANK_EXT_MS=35 ms): records 43 ms and X:1 collision.
+    c = VirtualDeck(p, bpm100=12800, start_ms=0, beats=128)
+    dummy = VirtualDeck(p, bpm100=12800, start_ms=0, beats=128)
+    c_wire = VirtualWire(t_rise=42)
+    c.enable_sync(True)
+    for t in range(1, 1551):
+        c_wire.step(t, c, dummy)
+    c.set_play(True, pos_ms=0.0)
+    for t in range(1551, 2250):
+        c_wire.step(t, c, dummy)
+    c.mem.write(CURSOR, b"\x09")
+    assert c.mem.u32(_sym(p, "csync_tel_tx_rise_max")) == 43
+    assert c.mem.u32(_sym(p, "csync_rx_collisions")) == 1
+    assert _util_rows(p, c.mem)[1].startswith("TR 43/43 ")
+    for _ in range(4):
+        _call(p, c.mem, "c850_ui_utility_select", 3, 9)
+    assert _util_rows(p, c.mem) == ("CONTROL DIAG", "BAD:0 F:0 X:1")
+
+
 @needs_toolchain
 @pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_control_sync_boots_and_polls_control_port(tmp_path):

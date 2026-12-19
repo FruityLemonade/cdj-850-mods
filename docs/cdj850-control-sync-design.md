@@ -712,7 +712,18 @@ Step two compiled payload instances on `tests/sh2a.py` with a 1 ms virtual wire 
    - Connect both decks' `AUDIO OUT` RCA cables to a common mixer (shared `GNDA`/`GNDD` ground
      return, since `JA2002` Sleeve is `CONT2`, not `GNDD`), then link `CONTROL` jacks with a
      3.5 mm mono TS cable.
-   - Scope `CONT1` (Tip) referenced to RCA `GNDA`/`GNDD` during stock Relay Play (`100 ms`
+   - Use **`UTILITY` → `CONTROL DIAG`** (appears right after `CONTROL SYNC` when `ON`) for zero-load
+     on-deck verification of what the SH7263 itself sees on `PF15` (`CONTI1`), cycling 6 pages on
+     encoder press:
+     - Page 0: `TR <last>/<max> <R> P:<H|L>` — TX release RC rise time (`ms`, also recorded when
+       `t_rise > 35 ms` alongside collision `X:<x>`), role (`L`/`M`/`F`), live `PF15` level.
+     - Page 1: `BT <min>-<max> #<cnt>` — received `BEAT` width range and count (`BT --/-- #0`).
+     - Page 2: `DB <min>-<max> #<cnt>` — received `DOWNBEAT` width range and count (`DB --/-- #0`).
+     - Page 3: `L:<last> S:<stop> C:<claim>` — last RX/fault, `STOP`, and `CLAIM` widths (`--`).
+     - Page 4: `BAD:0 F:<f> X:<x>` (or `B:<n>(<w>) F:<f> X:<x>`) — unclassified deadband pulses,
+       stuck-LOW faults, and TX collisions.
+     - Page 5: `RESET STATS` — zeros all `csync_tel_*` / `csync_rx_*` counters and returns to Page 0.
+   - Optionally scope `CONT1` (Tip) referenced to RCA `GNDA`/`GNDD` during stock Relay Play (`100 ms`
      active-LOW) and during `4 / 40 / 80 / 165 ms` mod pulses; confirm `< 0.3 ms` fall time,
      `τ_rise ≈ 24.2 ms` (`t_rise ≈ 15 ms` typical, within `8..28 ms`), and clean classification.
    - Adjust pulse widths or the 35 ms `TX_BLANK_WAIT_HIGH` external-LOW threshold in
