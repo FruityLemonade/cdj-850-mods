@@ -1,6 +1,7 @@
 # jog_fx (CDJ-850 MAIN 1.13): the CDJ-400's jog effects
 
-Prototype, default off. The CDJ-850's DSP program already has the CDJ-400's jog effects
+Prototype, emulator tested only. It's in the patcher's Experimental build (always on, armed on
+the deck with BEAT SELECT + VINYL); elsewhere it's off by default. The CDJ-850's DSP program already has the CDJ-400's jog effects
 ([design](../../docs/cdj850-jog-fx-design.md)). This mod adds the controls and lets the jog set
 the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, with **HOLD**.
 
@@ -154,7 +155,9 @@ transparent).
   depth cap at four pitches, the loop length for BPM and depth, and `jog_fx_out_hook` on the
   `block_loops` feeder simulation (wrap length, a shorter length at the next wrap, landing on the
   counted shadow, and on the clock's shadow at three speeds once the DSP rate was on).
-- **Live:** the staged BEAT LEDs: BEAT 1 lit with BUBBLE selected, blinking while it is held,
+- **Patcher:** every patch of the browser patcher's Experimental build applies with jog_fx in
+  it.
+- **Live** (run twice: jog_fx alone, and the whole Experimental build): the staged BEAT LEDs: BEAT 1 lit with BUBBLE selected, blinking while it is held,
   WAH blinking with HOLD lit, all dark with no effect. In VINYL jog mode BUBBLE `0x09E0` only while held, with the stock brake, and off on
   release; WAH `0x0A95` held and `0x0A80` on HOLD; TRANS gating on the free clock while held and on HOLD, and not otherwise,
   and the send rate. The jog-mode change turns TRANS into ROLL. ROLL in CDJ jog mode with Master Tempo on: the touch starts the stock loop

@@ -758,10 +758,32 @@ def drive(stick, flash, syms):
     return out
 
 
+def _experimental_names():
+    """Every patch of the browser patcher's Experimental build (jog_fx is in it)."""
+    sys.path.insert(0, str(ROOT))
+    import patcher
+    names = list(dict.fromkeys(n for key in patcher.BUILDS["experimental"]["mods"] for n in patcher.MODS[key]))
+    assert set(MODS) <= set(names)
+    return names
+
+
+@needs_main
+@needs_toolchain
+def test_experimental_build_applies_with_jog_fx():
+    names = patch_main.with_loader(_experimental_names(), "cdj850")
+    report = {}
+    patch_main.patch(MAIN.read_bytes(), names, "cdj850", report)
+    assert all(report.get(n, (None,))[0] in ("applied", "present") for n in names), {
+        n: report.get(n) for n in names if report.get(n, (None,))[0] not in ("applied", "present")}
+
+
 @needs_main
 @needs_toolchain
 @pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
-def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
+@pytest.mark.parametrize("build", ["jog_fx", "experimental"])
+def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path, build):
+    """The same drive on jog_fx alone and on the patcher's Experimental build (hot cues, slip
+    mode, quantize, beat_jump and the rest beside it)."""
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     binary = qemu_eb()
@@ -772,10 +794,11 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     stick = tmp_path / "stick.img"
     _build_fat16_usb_image(stick, ("ALPHA.wav",), track_seconds=60)
     flash = tmp_path / "flash.bin"
-    flash.write_bytes(patch_main.patch_flash(FLASH.read_bytes(), MODS, "cdj850"))
-    syms = payloadbuild.build(["jog_fx"], "cdj850").symbols
+    names = MODS if build == "jog_fx" else _experimental_names()
+    flash.write_bytes(patch_main.patch_flash(FLASH.read_bytes(), names, "cdj850"))
+    syms = payloadbuild.build(patch_main.payload_folders(names, "cdj850"), "cdj850").symbols
     r = drive(stick, flash, syms)
-    print("jog_fx live:", r)
+    print("jog_fx live (%s):" % build, r)
     assert r["calls"] > 0
     assert r["vinyl"] == 1 and r["vinyl_after_arm"] == 1          # BEAT SELECT + VINYL did not toggle the jog mode
     assert r["effect1"] == BUBBLE and r["state_after_beat1"] == 3
