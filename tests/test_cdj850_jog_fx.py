@@ -1,25 +1,24 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""jog_fx on the CDJ-850 MAIN 1.13: the CDJ-400's jog effects JET, WAH, BUBBLE and TRANS.
+"""jog_fx on the CDJ-850 MAIN 1.13: the CDJ-400's jog effects JET, WAH, BUBBLE, TRANS and ROLL.
 
-* static: the three pool-word redirects (the shared key filter, the panel frame unpack and
-  DjControlTask's runtime SHI send) and
-  the pool word jog_fx_unpack swaps at run time (0x0C0D62EC, the unpacker's only read of the
-  raw frame), each read by one instruction and outside the boot-critical closure; composition
-  with hot_cues, loop_roll, beat_jump and the loop mods; the payload size and no FPU code;
-* jog_fx_frame on the SH-2A interpreter (tests/sh2a.py): the depth follows the jog (gain,
-  clamp, sign), the frame the stock code reads shows a still, untouched platter while an effect
-  plays and moves on without a jump after it, VINYL counts only touched turns, JET and BUBBLE
-  decay and WAH clears on release, HOLD keeps the depth, and depth 0 sends no bits; TRANS masks
-  the jog without a depth, and its grid gate (jog_fx_trans_grid) mutes the second half of each
-  quarter-beat slice on constant and variable grids and gives up where the grid cannot say;
-* live (QEMU + a FAT16 stick): BEAT SELECT + VINYL arms FX mode, BEAT 1 selects BUBBLE (VINYL
-  jog mode), a touched jog turn sets word 0 (0x0CE6C938) to 0x0900 | depth while the track keeps
-  playing (the touch neither brakes nor scratches), releasing decays it to 0, BEAT 2 picks WAH
-  with the sign of a backward turn, HOLD keeps the depth, BEAT 2 again turns it off, and then the
-  same touch brakes the deck as stock does. Then BEAT 4 selects TRANS: word 0 carries 0x0800
-  and the 0x4000 gate toggles (the stick's track has no grid or BPM: the free 48/48 ms clock),
-  the touch still does not brake, BEAT 4 again clears both bits; the runtime SHI send rate is
-  measured.
+* static: the pool-word redirects (the shared key filter, the panel frame unpack, DjControlTask's
+  runtime SHI send and the loop-out ISR) and the pool word jog_fx_unpack swaps at run time
+  (0x0C0D62EC, the unpacker's only read of the raw frame), each read by one instruction and
+  outside the boot-critical closure; composition with hot_cues, loop_roll, beat_jump and the
+  loop mods; the payload size and no FPU code;
+* jog_fx_frame on the SH-2A interpreter (tests/sh2a.py), the CDJ-400's two modes: in CDJ mode
+  (Digital Jog Break) a touch engages JET or WAH, the depth follows the jog (gain, clamp, sign),
+  the frame the stock code reads shows a still platter, and on release both decay at 1.1134 a
+  millisecond unless HOLD keeps them; in VINYL mode (Scratch Jog Effect) BUBBLE and WAH sound
+  only while the platter is held or on HOLD, at the CDJ-400's fixed depths (0x09E0/0x09C0,
+  0x0A95/0x0A80), and the platter stays stock's; TRANS sets no depth and its grid gate
+  (jog_fx_trans_grid) mutes the second half of each quarter-beat slice; ROLL's loop length and
+  DSP rate;
+* live (QEMU + a FAT16 stick): BEAT SELECT + VINYL arms FX mode; in VINYL jog mode BEAT 1 BUBBLE
+  sounds 0x09E0 only while held, with the stock brake, BEAT 2 WAH 0x0A95 held and 0x0A80 on HOLD,
+  BEAT 4 TRANS gates on the free 48/48 ms clock only while held; the jog-mode change turns TRANS
+  into ROLL, whose touch loops a quarter beat at the DSP rate and lands on the shadow; BEAT 1 in
+  CDJ mode is JET, which decays after the touch, and back in VINYL mode it is BUBBLE again.
 """
 import os
 import struct
@@ -55,7 +54,7 @@ SEND_B = 0x0C0159BC                  # the USB-audio (mode 2) send: left stock
 RX_POOL, RX_RAW, RX_POOL_READER = 0x0C0D62EC, 0x0CE6C960, 0x0C0D610E
 WORD0 = 0x0CE6C938
 JET, WAH, BUBBLE, TRANS, ROLL = 1, 2, 3, 4, 5
-GAIN_Q8, DECAY_Q8 = 128, 256
+GAIN_Q8, DECAY_Q8 = 128, 285
 JF_FREE_MS = 48
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
@@ -201,55 +200,71 @@ def _depth(bits):
 
 
 @needs_toolchain
-def test_jet_depth_follows_the_jog_and_the_platter_looks_still():
+def test_jet_depth_follows_the_jog_after_a_touch_and_the_platter_looks_still():
     f = Frames(JET)
     first = f.step()                                   # seeds: nothing moved
     assert first["bits"] == 0 and first["shown"] == f.pos
     shown0 = first["shown"]
-    r = f.step(40)
+    r = f.step(40)                                     # no touch yet: the depth is not armed
+    assert r["bits"] == 0 and r["shown"] == shown0 and r["period"] == 0
+    f.step(0, touch=True)                              # the touch arms it (0x31ED6408)
+    r = f.step(40)                                     # the jog still spins: it stays armed
     assert r["bits"] == 0x0100 | (40 * GAIN_Q8 >> 8)   # JET, forward, depth 20
     assert r["shown"] == shown0 and r["period"] == 0 and r["btn"] == 0x0100   # still, untouched, ENTER kept
-    r = f.step(600)                                    # clamped at 255
+    r = f.step(600, touch=True)                        # clamped at 255
     assert r["bits"] == 0x01FF and r["acc"] == 255 << 8 and r["shown"] == shown0
-    r = f.step(-1000)                                  # backwards past 0: 255 - 500, the sign bit
+    r = f.step(-1000, touch=True)                      # backwards past 0: 255 - 500, the sign bit
     assert r["bits"] == 0x1000 | 0x0100 | 245 and r["shown"] == shown0
-    r = f.step(-1000)                                  # clamped at -255
+    r = f.step(-1000, touch=True)                      # clamped at -255
     assert r["bits"] == 0x1000 | 0x0100 | 0xFF and r["acc"] == -(255 << 8)
 
 
 @needs_toolchain
-def test_jet_decays_after_the_jog_stops_and_hold_keeps_it():
-    f = Frames(JET)
+@pytest.mark.parametrize("effect, kind", [(JET, 0x0100), (WAH, 0x0200)])
+def test_cdj_mode_jet_and_wah_decay_after_the_jog_stops_and_hold_keeps_it(effect, kind):
+    """effect_jog_update_3f4f8: both decay at 1.1134 units a ms (0x3FF1D07C84B5DCC6 x the 1 ms
+    tick) once the hand is off and the jog stopped; only ROLL clears."""
+    f = Frames(effect)
     f.step()
-    f.step(200)                                        # depth 100
-    r = f.step(0, dt=40)                               # stopped: 40 ms at 1 unit/ms
-    assert _depth(r["bits"]) == 100 - 40 * DECAY_Q8 // 256
+    f.step(0, touch=True)
+    f.step(200, touch=True)                            # depth 100
+    r = f.step(0, touch=True, dt=200)                  # held still: no decay
+    assert r["bits"] == kind | 100
+    r = f.step(0, dt=40)                               # off and stopped: 40 ms at 1.1134 a ms
+    assert r["acc"] == (100 << 8) - 40 * DECAY_Q8 and r["bits"] == kind | ((100 << 8) - 40 * DECAY_Q8) >> 8
     r = f.step(0, dt=100)                              # to 0: no bits at all
     assert r["bits"] == 0 and r["acc"] == 0
+    r = f.step(60)                                     # disarmed: a turn without a new touch does nothing
+    assert r["bits"] == 0
     f.set("jog_fx_hold", 1)
+    f.step(0, touch=True)
     f.step(200)
     r = f.step(0, dt=100)
-    assert _depth(r["bits"]) == 100                    # HOLD keeps the depth
+    assert r["bits"] == kind | 100                     # HOLD keeps the depth
 
 
 @needs_toolchain
-def test_wah_clears_and_bubble_decays_on_release_in_vinyl_mode():
-    f = Frames(WAH, vinyl=1)
+@pytest.mark.parametrize("effect, held, hold", [(BUBBLE, 0x09E0, 0x09C0), (WAH, 0x0A95, 0x0A80)])
+def test_vinyl_mode_scratch_effects_sound_while_held_at_a_fixed_depth(effect, held, hold):
+    """build_dsp_fx_word_vinyl_67a8c: BUBBLE 0x0900 and WAH 0x0A00 (the variant bit), 0xE0/0x95
+    while the platter is held, 0xC0/0x80 on HOLD; turns set no depth, and the platter is left to
+    stock (it brakes and scratches)."""
+    f = Frames(effect, vinyl=1)
     f.step()
-    r = f.step(60)                                     # untouched turns do not count in VINYL mode
-    assert r["bits"] == 0 and r["period"] == 0
-    r = f.step(-60, touch=True)
-    assert r["bits"] == 0x1000 | 0x0200 | 30 and r["btn"] == 0x0100   # WAH, backwards; the touch is hidden
-    r = f.step(0, touch=True, dt=200)                  # held still: depth stays
-    assert _depth(r["bits"]) == 30
-    r = f.step(0, touch=False)                         # released: WAH clears
+    r = f.step(60)                                     # untouched: nothing
+    assert r["bits"] == 0 and r["shown"] == f.pos and r["period"] == 556
+    r = f.step(-200, touch=True)                       # held and scratched: the fixed word
+    assert r["bits"] == held and r["acc"] == 0
+    assert r["shown"] == f.pos and r["period"] == 556 and r["btn"] & 0x2000    # stock sees the scratch
+    r = f.step(0, touch=True, dt=500)
+    assert r["bits"] == held
+    r = f.step(0)                                      # released: off at once
     assert r["bits"] == 0
-    f = Frames(BUBBLE, vinyl=1)
-    f.step()
-    r = f.step(100, touch=True)
-    assert r["bits"] == 0x0900 | 50                    # BUBBLE = JET + variant
-    r = f.step(0, touch=False, dt=20)
-    assert r["bits"] == 0x0900 | 30                    # decays like JET
+    f.set("jog_fx_hold", 1)
+    r = f.step(0)                                      # HOLD: on while the track plays
+    assert r["bits"] == hold
+    r = f.step(30, touch=True)
+    assert r["bits"] == held
 
 
 @needs_toolchain
@@ -275,12 +290,13 @@ def test_idle_frames_pass_through_unchanged():
 
 
 @needs_toolchain
-def test_trans_masks_the_jog_and_sets_no_depth():
+def test_trans_leaves_the_platter_to_stock_and_sets_no_depth():
     f = Frames(TRANS, vinyl=1)
-    s0 = f.step()["shown"]
+    f.step()
     r = f.step(80, touch=True)
     assert r["bits"] == 0 and r["acc"] == 0                       # the gate bits come from the send
-    assert r["shown"] == s0 and r["period"] == 0 and r["btn"] == 0x0100
+    assert r["shown"] == f.pos and r["period"] == 556 and r["btn"] & 0x2000
+    assert f.mem.read(f.sym("jog_fx_vinyl_on"), 1)[0] == 1
 
 
 # ---- the TRANS grid gate ----
@@ -604,30 +620,35 @@ def drive(stick, flash, syms):
         d.key("beat_1", dur=120)
         out["effect1"] = _wait(lambda: d.rb(sym("jog_fx_effect")), 10)
         out["state_after_beat1"] = d.rb(STATE_USB)                      # no stock beat loop
-        # touched turn forward: depth up, the deck keeps playing
+        time.sleep(0.3)
+        out["w0_bubble_idle"] = d.rh(WORD0)                             # not held: no effect
+        # held and scratched: BUBBLE at its fixed depth, the stock brake stops the track
         d.hold("jog_touch")
         time.sleep(0.3)
+        out["w0_bubble_held"] = d.rh(WORD0)
         f0, ms0 = d.rw(PLAY_FRAME), d.rw(GUEST_MS)
+        time.sleep(1.0)
+        out["play_while_touched"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - ms0, d.rb(STATE_USB))
         jog.turn(240)
         out["w0_turn"] = d.rh(WORD0)
-        time.sleep(0.5)
-        out["play_while_touched"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - ms0, d.rb(STATE_USB))
         d.release("jog_touch")
         out["w0_released"] = _wait(lambda: (d.rh(WORD0) & 0x1BFF) == 0 and d.rh(WORD0) | 0x10000, 10) & 0xFFFF
-        # WAH backwards
+        # WAH (VINYL): fixed 0x95 while held, 0x80 on HOLD
         d.key("beat_2", dur=120)
         out["effect2"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == WAH and WAH, 10)
         d.hold("jog_touch")
         time.sleep(0.3)
         jog.turn(-160)
         out["w0_wah"] = d.rh(WORD0)
-        # HOLD on, release the touch: the depth stays
         d.key("beat_8", dur=120)
         time.sleep(0.6)
         d.release("jog_touch")
         time.sleep(1.0)
         out["w0_hold"] = d.rh(WORD0)
         out["hold"] = d.rb(sym("jog_fx_hold"))
+        d.key("beat_8", dur=120)                                        # HOLD off: the effect stops
+        out["w0_hold_off"] = _wait(lambda: d.rb(sym("jog_fx_hold")) == 0 and (d.rh(WORD0) & 0x1BFF) == 0
+                                   and d.rh(WORD0) | 0x10000, 10) & 0xFFFF
         # BEAT 2 again: off
         d.key("beat_2", dur=120)
         out["effect_off"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == 0 and 1, 10) and d.rb(sym("jog_fx_effect"))
@@ -644,34 +665,32 @@ def drive(stick, flash, syms):
         d.release("jog_touch")
         time.sleep(0.5)
         out["w0_after_brake"] = d.rh(WORD0)       # stock's own bits after the stock brake, before TRANS
-        # TRANS (BEAT 4, VINYL jog mode): the gate toggles from the send
-        e0, s0, ms0 = d.rw(sym("jog_fx_trans_edges")), d.rw(sym("jog_fx_sends")), d.rw(GUEST_MS)
+        # TRANS (BEAT 4, VINYL jog mode): no gate until the platter is held
         d.key("beat_4", dur=120)
         out["effect4"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == TRANS and TRANS, 10)
         time.sleep(0.5)
+        out["trans_idle"] = [d.rh(WORD0) for _ in range(5)]
+        d.hold("jog_touch")
+        time.sleep(0.3)
+        e0, s0, ms0 = d.rw(sym("jog_fx_trans_edges")), d.rw(sym("jog_fx_sends")), d.rw(GUEST_MS)
+        f0 = d.rw(PLAY_FRAME)
         words = []
         for _ in range(40):
             words.append(d.rh(WORD0))
             time.sleep(0.03)
         out["trans_words"] = words
         out["trans_src"] = d.rb(sym("jog_fx_trans_src"))
-        d.hold("jog_touch")
-        time.sleep(0.3)
-        f0, fms0 = d.rw(PLAY_FRAME), d.rw(GUEST_MS)
-        time.sleep(1.0)
-        out["trans_touched"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - fms0, d.rb(STATE_USB))
-        d.release("jog_touch")
+        out["trans_touched"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - ms0, d.rb(STATE_USB))
         out["trans_rate"] = (d.rw(sym("jog_fx_trans_edges")) - e0, d.rw(sym("jog_fx_sends")) - s0,
                              d.rw(GUEST_MS) - ms0)
-        d.key("beat_4", dur=120)
-        out["trans_off"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == 0 and 1, 10) and d.rb(sym("jog_fx_effect"))
+        d.release("jog_touch")
         time.sleep(0.5)
-        out["w0_trans_off"] = d.rh(WORD0)
-        # ROLL (BEAT 4, CDJ jog mode): the touch loops a quarter beat, release lands on the shadow
+        out["w0_trans_released"] = d.rh(WORD0)
+        # CDJ jog mode: TRANS becomes ROLL (the CDJ-400's shared key)
         d.key("vinyl", dur=120)
         out["vinyl_cdj"] = _wait(lambda: d.rb(JOG_MODE_VINYL) == 0 and 1, 10) and d.rb(JOG_MODE_VINYL)
-        d.key("beat_4", dur=120)
         out["effect5"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == ROLL and ROLL, 10)
+        # ROLL: the touch loops a quarter beat, release lands on the shadow
         d.key("master_tempo", dur=120)                   # ROLL plays without it, and puts it back
         out["mt_on"] = _wait(lambda: d.rb(MASTER_TEMPO) == 1 and d.rw(SPEED) & 0x400000 and 1, 10)
         time.sleep(0.5)
@@ -718,6 +737,19 @@ def drive(stick, flash, syms):
         out["roll_end"]["speed"] = d.rw(SPEED)
         out["roll_slip"] = (d.rw(PLAY_FRAME) - f_before, d.rw(GUEST_MS) - ms_before)
         out["roll_end"]["acc"] = d.rw(sym("jog_fx_acc"))
+        # CDJ mode JET: the touch engages, the depth follows the jog and decays on release
+        d.key("beat_1", dur=120)
+        out["effect6"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == JET and JET, 10)
+        d.hold("jog_touch")
+        time.sleep(0.3)
+        jog.turn(200)
+        out["w0_jet"] = d.rh(WORD0)
+        d.release("jog_touch")
+        out["w0_jet_decayed"] = _wait(lambda: (d.rh(WORD0) & 0x1BFF) == 0 and d.rh(WORD0) | 0x10000, 10) & 0xFFFF
+        # VINYL jog mode: JET becomes BUBBLE
+        d.key("vinyl", dur=120)
+        out["vinyl_back"] = _wait(lambda: d.rb(JOG_MODE_VINYL) == 1 and 1, 10)
+        out["effect7"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == BUBBLE and BUBBLE, 10)
     return out
 
 
@@ -742,16 +774,17 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     assert r["calls"] > 0
     assert r["vinyl"] == 1 and r["vinyl_after_arm"] == 1          # BEAT SELECT + VINYL did not toggle the jog mode
     assert r["effect1"] == BUBBLE and r["state_after_beat1"] == 3
-    w = r["w0_turn"]
-    assert w & 0x1B00 == 0x0900 and 0 < w & 0xFF, hex(w)           # BUBBLE, forward, some depth
+    assert r["w0_bubble_idle"] & 0x1BFF == 0, hex(r["w0_bubble_idle"])  # VINYL: only while held
+    # BUBBLE at the CDJ-400's fixed held depth, unmoved by the scratch
+    assert r["w0_bubble_held"] & 0x1BFF == 0x09E0 and r["w0_turn"] & 0x1BFF == 0x09E0, (
+        hex(r["w0_bubble_held"]), hex(r["w0_turn"]))
     frames, ms, st = r["play_while_touched"]
-    # the touch neither braked nor scratched: normal speed, 75 frames a second of the deck's clock
-    assert st == 3 and ms > 500 and 0.8 < frames * 1000 / ms / 75 < 1.2, (frames, ms, st)
-    assert r["w0_released"] & 0x1BFF == 0, hex(r["w0_released"])   # decayed to 0
+    assert st == 3 and ms > 500 and frames * 1000 / ms < 0.25 * 75, (frames, ms, st)  # the stock brake
+    assert r["w0_released"] & 0x1BFF == 0, hex(r["w0_released"])   # off as soon as the platter is free
     assert r["effect2"] == WAH
-    w = r["w0_wah"]
-    assert w & 0x1B00 == 0x1200 and 0 < w & 0xFF, hex(w)           # WAH, backwards
-    assert r["hold"] == 1 and r["w0_hold"] & 0x1BFF == w & 0x1BFF, (hex(r["w0_hold"]), hex(w))
+    assert r["w0_wah"] & 0x1BFF == 0x0A95, hex(r["w0_wah"])          # VINYL WAH, held
+    assert r["hold"] == 1 and r["w0_hold"] & 0x1BFF == 0x0A80, hex(r["w0_hold"])  # on HOLD
+    assert r["w0_hold_off"] & 0x1BFF == 0, hex(r["w0_hold_off"])
     assert r["effect_off"] == 0 and r["w0_off"] & 0x5BFF == 0, hex(r["w0_off"])
     assert r["state_end"] == 3
     frames, ms = r["play_touched_stock"]
@@ -759,21 +792,22 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     assert r["flashes"] >= 5
     # TRANS
     assert r["effect4"] == TRANS
+    assert all(w & 0x4BFF == 0 for w in r["trans_idle"]), [hex(w) for w in r["trans_idle"]]
     words = r["trans_words"]
     assert all(w & 0x0B00 == 0x0800 and w & 0x10FF == 0 for w in words), [hex(w) for w in words]
     muted = sum(1 for w in words if w & 0x4000)
     assert 8 <= muted <= 32, [hex(w) for w in words]               # both phases seen, about half each
-    assert r["trans_src"] == 3                                      # no grid, no BPM: the free clock
+    assert r["trans_src"] == 3                                      # held: the CDJ-400's free clock
     frames, ms, st = r["trans_touched"]
-    assert st == 3 and ms > 500 and 0.8 < frames * 1000 / ms / 75 < 1.2, (frames, ms, st)
+    assert st == 3 and ms > 500 and frames * 1000 / ms < 0.25 * 75, (frames, ms, st)  # the stock brake
     edges, sends, ms = r["trans_rate"]
     print("jog_fx live: %d runtime SHI sends in %d ms (%.2f ms apart), %d gate edges" % (sends, ms, ms / max(sends, 1), edges))
     assert sends * 10 >= ms                                         # at least every 10 ms
-    assert 0.6 < edges * JF_FREE_MS / ms < 1.2, (edges, ms)         # 48 ms phases (minus the time before TRANS)
-    assert r["trans_off"] == 0 and r["w0_trans_off"] & 0x5BFF == 0, hex(r["w0_trans_off"])
+    assert 0.7 < edges * JF_FREE_MS / ms < 1.2, (edges, ms)         # 48 ms phases
+    assert r["w0_trans_released"] & 0x4BFF == 0, hex(r["w0_trans_released"])
     # the mod's writes keep stock's bits 15 and 10 as they were (after the brake stock leaves bit 15 clear)
     keep = r["w0_after_brake"] & 0x8400
-    assert all(w & 0x8400 == keep for w in words) and r["w0_trans_off"] & 0x8400 == keep
+    assert all(w & 0x8400 == keep for w in words) and r["w0_trans_released"] & 0x8400 == keep
     # ROLL
     assert r["vinyl_cdj"] == 0 and r["effect5"] == ROLL
     assert r["roll_len0"] == 61                                     # 130.0 BPM, no grid: 78750/1300/4
@@ -804,3 +838,9 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     assert e["w0"] & 0x1BFF == 0 and e["speed"] & 0x400000, e       # ROLL bits gone, Master Tempo kept
     frames, ms = r["roll_slip"]
     assert abs(frames - ms * 75 / 1000) < 8, r["roll_slip"]         # as if the roll never happened
+    # CDJ mode JET, then back to VINYL: JET becomes BUBBLE
+    assert r["effect6"] == JET
+    w = r["w0_jet"]
+    assert w & 0x1B00 == 0x0100 and 0 < w & 0xFF, hex(w)           # JET, forward, some depth
+    assert r["w0_jet_decayed"] & 0x1BFF == 0, hex(r["w0_jet_decayed"])
+    assert r["vinyl_back"] == 1 and r["effect7"] == BUBBLE
