@@ -2,7 +2,7 @@
 
 Status: **partly implemented.** `mods/jog_fx` ([README](../mods/jog_fx/README.md)) has FX mode,
 JET, WAH, BUBBLE, TRANS, ROLL, HOLD and the jog wrapper, tested in the emulator
-(`tests/test_cdj850_jog_fx.py`). The LEDs are still to do. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS runs
+(`tests/test_cdj850_jog_fx.py`), with the BEAT LEDs. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS runs
 the CDJ-400's free clock.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
 run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[emulator]** heard in
@@ -133,10 +133,17 @@ LOOP OUT (`loop_roll`), RELOOP (`hot_cues`), SEARCH and BEAT 1/2/4/8 (`beat_jump
     (TRANS to ROLL turns off on CD, `ROLL: USB ONLY`), and WAH plays the new mode's way.
   - BEAT SELECT + BEAT n stays `beat_jump`'s. The FX filter only takes BEAT presses with BEAT
     SELECT up.
-- **LEDs:** in FX mode the selected effect's BEAT LED is lit, and blinks while depth > 0. BEAT 8
-  is lit while HOLD is on. This uses `hot_cues`' LED technique (inputs faked while playertask
-  waits, pool `0x0C0ED244`). It's a shared hook, so the two mods must agree. Either move it
-  into `c850_ui` as a shared LED override, or have `hot_cues` defer to FX mode.
+- **LEDs: built [emulator].** In FX mode the selected effect's BEAT LED is lit, and blinks
+  (250 ms on, 250 off) while the effect sounds (word-0 bits on). BEAT 8 is lit while HOLD is on;
+  the rest are dark. `hot_cues`' technique (faking `0x0CE6D154`/`0x0C1E1088` while playertask
+  waits) can't do it: the stage lights all four or none from `0x0CE6D154` and blinks every bit
+  set in `0x0C1E1088`, so a steady single LED is impossible **[static]**. Instead `jog_fx_leds`
+  takes pool `0x0C063130` (`display_pack_saved_cues`, read only at `0x0C062FF2`): the first call
+  in `display_stage_status` after `display_stage_navigation_leds`, before
+  `panel_tx_build_status_pages` copies the staging block. It calls the packer and rewrites
+  `S[0x13]` bits 0..3; during ROLL it also clears RELOOP (`S[0x12]` bit 0). The word is in the
+  boot-critical closure, so it is a gated boot pool. Hot-cue mode and FX mode disarm each other,
+  so the two LED hooks never run together.
 - **Display:** flash the effect name on selection with `c850_ui_flash` (`JET`, `BUBBLE`, `WAH`,
   `ROLL`, `TRANS`, `HOLD ON/OFF`). There is no persistent indicator in v1.
 - **Off conditions:** FX mode disarmed, track load or eject, source change, or player state not
@@ -373,7 +380,7 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
    masking, and VINYL mode's held and HOLD depths with the stock brake, all live, plus ROLL's
    touch start and stop in CDJ mode. Still to do: switching effects mid-gesture. On a real deck, check first that CDJ mode reports the touch
    (see ROLL).
-5. **LEDs:** the shared LED override with `hot_cues`.
+5. **LEDs: done** (see Controls), tested on the interpreter and live.
 6. **Live tests** (`tests/`, needs `CDJ_EMULATOR`):
    - The key sequences give the expected `0x0CE6C938` bits.
    - Jog movement in FX mode leaves the stock player's position and speed unchanged.

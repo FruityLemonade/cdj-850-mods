@@ -14,7 +14,10 @@
  *   BEAT 4  TRANS (VINYL) / ROLL (CDJ; USB only, else ROLL: USB ONLY)
  *   BEAT 8  HOLD on / off
  * Pressing the selected effect's key again turns it off; another effect key
- * switches and resets the depth. The name flashes on the dot matrix. Changing
+ * switches and resets the depth. The name flashes on the dot matrix. In FX
+ * mode the BEAT LEDs show the effect instead of the beat loop: the selected
+ * effect's key lit, blinking while it sounds, BEAT 8 lit while HOLD is on, the
+ * rest dark (jog_fx_leds, after display_stage_navigation_leds). Changing
  * the jog mode swaps the effect as the CDJ-400's shared keys do (JET <->
  * BUBBLE, ROLL <-> TRANS; WAH stays WAH and plays the new mode's way).
  *
@@ -123,6 +126,8 @@ enum { RL_IDLE, RL_START, RL_ROLL, RL_LAND, RL_LANDED, RL_EXIT };
 #define JF_TRANS_FREE_MS    48u         /* the CDJ-400's free clock: 48 ms open, 48 ms muted */
 #define JF_TRANS_FAST_MS    37u         /* ... while the jog turns at 200 % or more */
 #define JF_BUILD_SHI        C850_FN(C850_DSP_BUILD_RUNTIME_SHI, u32, (u32, u32, u32, u32))
+#define JF_PACK_SAVED_CUES  C850_FN(C850_DISPLAY_PACK_SAVED_CUES, u32, (u32, u32, u32, u32))
+#define JF_LED_BLINK_MS     250u        /* on and off while the effect sounds */
 
 #define JF_GAIN_Q8          128         /* depth units per jog count x 256 [todo: calibrate] */
 #define JF_DECAY_Q8         285         /* JET/WAH units per ms x 256: the CDJ-400's 1.1134 (229 ms from full) */
@@ -668,6 +673,52 @@ u32 jog_fx_shi_send(u32 a, u32 b, u32 c, u32 d)
         if (C850_DSP_TARGET_SPEED == cleared)
             C850_DSP_TARGET_SPEED = w1;
         c850_irq_restore(sr);
+    }
+    return r;
+}
+
+/* ---- LEDs: pool 0x0C063130, display_pack_saved_cues in display_stage_status ---- */
+
+u8 jog_fx_leds_shown;                   /* the BEAT LED nibble of the last pass */
+u32 jog_fx_led_passes;
+
+/* The BEAT LED nibble for FX mode: BEAT 1 JET/BUBBLE, BEAT 2 WAH, BEAT 4
+ * ROLL/TRANS, lit while selected and blinking while the effect sounds (word-0
+ * bits on), BEAT 8 HOLD. */
+u32 jog_fx_led_bits(u32 now)
+{
+    u32 e = jog_fx_effect, m = 0;
+
+    if (e == JF_JET || e == JF_BUBBLE)
+        m = 1u;
+    else if (e == JF_WAH)
+        m = 2u;
+    else if (e == JF_TRANS || e == JF_ROLL)
+        m = 4u;
+    if (m && jog_fx_w0 && (now / JF_LED_BLINK_MS) & 1u)
+        m = 0;
+    if (jog_fx_hold)
+        m |= 8u;
+    return m;
+}
+
+/* DisplayTask calls display_pack_saved_cues right after
+ * display_stage_navigation_leds staged the beat-loop LEDs (S[0x13] bits 0..3)
+ * and before panel_tx_build_status_pages copies them, so in FX mode this
+ * replaces the stagers' nibble for that pass. While ROLL's stock loop plays,
+ * RELOOP (S[0x12] bit 0) stays dark: the loop is the effect's. The pool word is
+ * in the boot-critical closure: a gated boot pool (players/cdj850.py). */
+u32 jog_fx_leds(u32 a, u32 b, u32 c, u32 d)
+{
+    u32 r = JF_PACK_SAVED_CUES(a, b, c, d), m;
+
+    if (c850_ui_jog_fx_armed()) {
+        m = jog_fx_led_bits(C850_TICK_MS);
+        C850_LEDS_PAGE2_B7 = (u8)((C850_LEDS_PAGE2_B7 & 0xF0u) | m);
+        if (jog_fx_roll_phase != RL_IDLE)
+            C850_LEDS_PAGE2_B6 &= (u8)~1u;
+        jog_fx_leds_shown = (u8)m;
+        jog_fx_led_passes++;
     }
     return r;
 }

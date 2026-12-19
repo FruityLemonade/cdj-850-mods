@@ -23,6 +23,10 @@ the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, w
   - Pressing the lit effect's key again turns it off (`FX OFF`).
   - Pressing another effect key switches to that effect and resets the depth.
   - BEAT SELECT + BEAT n stays `beat_jump`'s jump size.
+- **The BEAT LEDs** show FX mode instead of the beat loop while it is armed: the selected effect's
+  key is lit, and blinks (250 ms on, 250 ms off) while the effect sounds. BEAT 8 is lit while HOLD
+  is on. With no effect and HOLD off all four are dark, so you can see FX mode is armed. During a
+  ROLL the RELOOP LED stays dark (ROLL plays on a stock loop).
 - **The jog** plays the effect the CDJ-400's way for each jog mode, while the deck plays:
   - **CDJ jog mode** (the CDJ-400's Digital Jog Break: JET, WAH, ROLL). Touching the top engages
     the effect, and from then on the jog sets the depth. It never scratches or bends pitch while
@@ -69,8 +73,7 @@ CDJ-400:
 - The touch never brakes. A stock loop already playing, CUE or a jump during the roll ends it.
 
 The effect turns off when FX mode is disarmed and when the source or the track changes. When the deck is not playing (or looping, on USB), the
-effect is suspended: no effect bits, the jog behaves as stock, and the depth is 0. There are no LEDs
-yet.
+effect is suspended: no effect bits, the jog behaves as stock, and the depth is 0.
 
 ## How it works
 - **`jog_fx_keys`:** the shared key filter chain `c850_ui_keys` (pool `0x0C0ED038`) gets jog_fx's
@@ -109,6 +112,12 @@ yet.
   shadow, and stock's own loop-out test never runs while ROLL owns the loop. `jog_fx_send` also
   clears Master Tempo (word 1 bit 22, `0x0CE6C940`) for each send while ROLL's bits are on, and
   puts it back after the send unless the playertask rewrote the word meanwhile.
+- **`jog_fx_leds`:** pool `0x0C063130` (read only at `0x0C062FF2`), `display_stage_status`'s call
+  of `display_pack_saved_cues`, the first call after `display_stage_navigation_leds` staged the
+  BEAT LEDs (`S[0x13]` bits 0..3, `0x0C9D0AEB`) and before `panel_tx_build_status_pages` copies
+  them. In FX mode `jog_fx_leds` calls the stock packer and then replaces the nibble. The word is
+  in the boot-critical closure, so it is a gated boot pool. `hot_cues`' LED trick (pool
+  `0x0C0ED244`) only runs in hot-cue mode, which FX mode disarms, so the two never meet.
 - **`jog_fx_flash`:** the shared `c850_ui_flash_hook` on the tail of `display_stage_bpm`, for the
   messages.
 
@@ -127,19 +136,21 @@ transparent).
 
 ## Knobs
 `CDJ_MAIN_JOG_FX_KEYS`, `CDJ_MAIN_JOG_FX_UNPACK`, `CDJ_MAIN_JOG_FX_SEND`, `CDJ_MAIN_JOG_FX_TICK`,
-`CDJ_MAIN_JOG_FX_ROLL` and `CDJ_MAIN_JOG_FX_FLASH`.
+`CDJ_MAIN_JOG_FX_ROLL`, `CDJ_MAIN_JOG_FX_FLASH` and `CDJ_MAIN_JOG_FX_LEDS`.
 
 ## Tests
 `tests/test_cdj850_jog_fx.py` covers:
 - **Static:** the pool words, their readers, the boot-critical closure, and `validate.py` with the
-  gated send pool.
+  gated send and LED pools.
 - **Interpreter:** `jog_fx_frame` (CDJ mode: the touch engaging, depth, sign, clamp, the decay
   rate, HOLD, masking, no jump on release; VINYL mode: BUBBLE and WAH at their fixed depths only
-  while held or on HOLD, no masking; TRANS without a depth); for ROLL the DSP rate law against the harness measurements, the DSP
+  while held or on HOLD, no masking; TRANS without a depth); the LED nibble (selected, blinking while it
+  sounds, HOLD); for ROLL the DSP rate law against the harness measurements, the DSP
   depth cap at four pitches, the loop length for BPM and depth, and `jog_fx_out_hook` on the
   `block_loops` feeder simulation (wrap length, a shorter length at the next wrap, landing on the
   counted shadow, and on the clock's shadow at three speeds once the DSP rate was on).
-- **Live:** in VINYL jog mode BUBBLE `0x09E0` only while held, with the stock brake, and off on
+- **Live:** the staged BEAT LEDs: BEAT 1 lit with BUBBLE selected, blinking while it is held,
+  WAH blinking with HOLD lit, all dark with no effect. In VINYL jog mode BUBBLE `0x09E0` only while held, with the stock brake, and off on
   release; WAH `0x0A95` held and `0x0A80` on HOLD; TRANS gating on the free clock while held and on HOLD, and not otherwise,
   and the send rate. The jog-mode change turns TRANS into ROLL. ROLL in CDJ jog mode with Master Tempo on: the touch starts the stock loop
   (state 4), the hook wraps 61 blocks (130 BPM) with word 0 `0x0300`; at depth 16 word 0 is
@@ -152,5 +163,5 @@ transparent).
 ## Not yet
 ROLL's forward DSP rate past 1.25× in the full emulator (its DSP feed keeps up to about that only;
 the deck's SSI feeds about 1.8×, and the bench plays `0x40`), ROLL with `quant_loops` built (the patches compose, not run
-live), the BEAT LEDs (shared with `hot_cues`), the jog scale on hardware, and the sound on
+live), the jog scale on hardware, and the sound on
 a real deck.

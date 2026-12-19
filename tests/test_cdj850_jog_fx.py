@@ -39,7 +39,7 @@ from sh2a import Memory, Sh2a  # noqa: E402
 MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
-MODS = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll", "jog_fx_flash"]
+MODS = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll", "jog_fx_flash", "jog_fx_leds"]
 HOT_CUES = ["hot_cues", "hot_cues_tick", "hot_cues_select", "hot_cues_select2", "hot_cues_leds",
             "hot_cues_anlz", "hot_cues_prefill"]
 # (pool word, stock value, the instruction that reads it, payload symbol, inside the boot-critical
@@ -48,7 +48,8 @@ POOLS = [(0x0C0ED038, 0x0C0DD492, 0x0C0ECEFC, "c850_ui_keys", False),
          (0x0C0ED24C, 0x0C0D60BC, 0x0C0ED1D6, "jog_fx_unpack", False),
          (0x0C014EDC, 0x0C005D54, 0x0C014E08, "jog_fx_shi_send", True),
          (0x0C0EC838, 0x0C0EB388, 0x0C0EC73E, "c850_ui_tick", False),
-         (0x0C07730C, 0x0C0158D4, 0x0C07715E, "c850_loop_out_isr", False)]
+         (0x0C07730C, 0x0C0158D4, 0x0C07715E, "c850_loop_out_isr", False),
+         (0x0C063130, 0x0C06664E, 0x0C062FF2, "jog_fx_leds", True)]
 SEND_B = 0x0C0159BC                  # the USB-audio (mode 2) send: left stock
 RX_POOL, RX_RAW, RX_POOL_READER = 0x0C0D62EC, 0x0CE6C960, 0x0C0D610E
 WORD0 = 0x0CE6C938
@@ -132,8 +133,8 @@ def test_composes_with_the_branch_mods():
 def test_payload_has_no_fpu_code_small_frames_and_fits():
     p = payloadbuild.build(["jog_fx"], "cdj850")
     end = p.symbols["__bss_start"] - 0x0DE00020
-    for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits", "jog_fx_shi_send",
-                 "jog_fx_roll_blocks", "jog_fx_out_hook", "jog_fx_roll_rate", "jog_fx_roll_dsp_depth"):
+    for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits", "jog_fx_shi_send", "jog_fx_leds",
+                 "jog_fx_led_bits", "jog_fx_roll_blocks", "jog_fx_out_hook", "jog_fx_roll_rate", "jog_fx_roll_dsp_depth"):
         at = payloadbuild.lookup(p.symbols, name) - 0x0DE00020
         assert at < end and not [w for w in struct.unpack(">24H", p.blob[at:at + 48]) if w >> 12 == 0xF], name
     assert payloadbuild.lookup(p.symbols, "jog_fx_frame_buf") % 4 == 0
@@ -296,6 +297,28 @@ def test_trans_leaves_the_platter_to_stock_and_sets_no_depth():
     assert r["bits"] == 0 and r["acc"] == 0                       # the gate bits come from the send
     assert r["shown"] == f.pos and r["period"] == 556 and r["btn"] & 0x2000
     assert f.mem.read(f.sym("jog_fx_vinyl_on"), 1)[0] == 1
+
+
+# ---- the BEAT LEDs ----
+
+@needs_toolchain
+def test_beat_leds_show_the_selected_effect_blinking_while_it_sounds_and_hold():
+    fn = Fn()
+    sym = lambda n: payloadbuild.lookup(fn.p.symbols, n)  # noqa: E731
+
+    def leds(effect, w0=0, hold=0, now=0):
+        fn.mem.write(sym("jog_fx_effect"), bytes([effect]))
+        fn.mem.write(sym("jog_fx_hold"), bytes([hold]))
+        fn.mem.write(sym("jog_fx_w0"), struct.pack(">H", w0))
+        return fn("jog_fx_led_bits", now)
+
+    assert leds(0) == 0                                           # FX mode, nothing selected: dark
+    assert leds(0, hold=1) == 8                                   # BEAT 8: HOLD
+    for effect, bit in ((JET, 1), (BUBBLE, 1), (WAH, 2), (TRANS, 4), (ROLL, 4)):
+        assert leds(effect) == bit == leds(effect, now=250)       # selected, silent: lit
+        assert leds(effect, w0=0x0164, now=100) == bit            # sounding: 250 ms on ...
+        assert leds(effect, w0=0x0164, now=300) == 0              # ... 250 ms off
+        assert leds(effect, w0=0x0164, hold=1, now=300) == 8      # HOLD stays lit
 
 
 # ---- ROLL on the interpreter ----
@@ -474,6 +497,7 @@ def test_a_rated_roll_lands_on_the_clocks_shadow(speed):
 
 PLAY_FRAME, STATE_USB = 0x0C7F647C, 0x0CE6D25F     # play frame: 75 a second
 GUEST_MS = 0x0CE49F54                                # the deck's 1 ms tick counter
+LEDS_B7 = 0x0C9D0AEB                                 # staged TX page 2 byte 7: BEAT 1/2/4/8 LEDs
 JOG_MODE_VINYL = 0x0CE6D0DE
 MASTER_TEMPO, SPEED = 0x0CE6D0E0, 0x0CE6C940                # word 1: 0x080000 = 1x, bit 22 Master Tempo
 LOAD = "6000:usb:200,9000:enter:200,13000:enter:200"
@@ -543,6 +567,8 @@ def drive(stick, flash, syms):
         out["state_after_beat1"] = d.rb(STATE_USB)                      # no stock beat loop
         time.sleep(0.3)
         out["w0_bubble_idle"] = d.rh(WORD0)                             # not held: no effect
+        out["leds_idle"] = (d.rb(sym("jog_fx_leds_shown")), d.rw(sym("jog_fx_led_passes")),
+                            [d.rb(LEDS_B7) & 0xF for _ in range(8)])
         # held and scratched: BUBBLE at its fixed depth, the stock brake stops the track
         d.hold("jog_touch")
         time.sleep(0.3)
@@ -550,6 +576,11 @@ def drive(stick, flash, syms):
         f0, ms0 = d.rw(PLAY_FRAME), d.rw(GUEST_MS)
         time.sleep(1.0)
         out["play_while_touched"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - ms0, d.rb(STATE_USB))
+        lit = []
+        for _ in range(40):                                             # 1.2 s: about five blinks
+            lit.append(d.rb(sym("jog_fx_leds_shown")))
+            time.sleep(0.03)
+        out["leds_held"] = lit
         jog.turn(240)
         out["w0_turn"] = d.rh(WORD0)
         d.release("jog_touch")
@@ -567,6 +598,7 @@ def drive(stick, flash, syms):
         time.sleep(1.0)
         out["w0_hold"] = d.rh(WORD0)
         out["hold"] = d.rb(sym("jog_fx_hold"))
+        out["leds_hold"] = sorted({d.rb(sym("jog_fx_leds_shown")) for _ in range(20) if not time.sleep(0.03)})
         d.key("beat_8", dur=120)                                        # HOLD off: the effect stops
         out["w0_hold_off"] = _wait(lambda: d.rb(sym("jog_fx_hold")) == 0 and (d.rh(WORD0) & 0x1BFF) == 0
                                    and d.rh(WORD0) | 0x10000, 10) & 0xFFFF
@@ -582,6 +614,7 @@ def drive(stick, flash, syms):
         f0, ms0 = d.rw(PLAY_FRAME), d.rw(GUEST_MS)
         time.sleep(1.0)
         out["play_touched_stock"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - ms0)
+        out["leds_none"] = [d.rb(LEDS_B7) & 0xF for _ in range(8)]       # FX mode, no effect: dark
         out["flashes"] = d.rw(sym("c850_ui_flashes"))
         d.release("jog_touch")
         time.sleep(0.5)
@@ -708,6 +741,10 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     assert r["vinyl"] == 1 and r["vinyl_after_arm"] == 1          # BEAT SELECT + VINYL did not toggle the jog mode
     assert r["effect1"] == BUBBLE and r["state_after_beat1"] == 3
     assert r["w0_bubble_idle"] & 0x1BFF == 0, hex(r["w0_bubble_idle"])  # VINYL: only while held
+    shown, passes, staged = r["leds_idle"]
+    assert passes > 0 and shown == 1 and staged.count(1) >= 6, r["leds_idle"]   # BEAT 1 lit, rest dark
+    lit = r["leds_held"]
+    assert set(lit) == {0, 1} and 10 <= lit.count(1) <= 30, lit     # BUBBLE sounds: BEAT 1 blinks
     # BUBBLE at the CDJ-400's fixed held depth, unmoved by the scratch
     assert r["w0_bubble_held"] & 0x1BFF == 0x09E0 and r["w0_turn"] & 0x1BFF == 0x09E0, (
         hex(r["w0_bubble_held"]), hex(r["w0_turn"]))
@@ -717,12 +754,14 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     assert r["effect2"] == WAH
     assert r["w0_wah"] & 0x1BFF == 0x0A95, hex(r["w0_wah"])          # VINYL WAH, held
     assert r["hold"] == 1 and r["w0_hold"] & 0x1BFF == 0x0A80, hex(r["w0_hold"])  # on HOLD
+    assert r["leds_hold"] == [8, 10], r["leds_hold"]                # HOLD lit, WAH blinking
     assert r["w0_hold_off"] & 0x1BFF == 0, hex(r["w0_hold_off"])
     assert r["effect_off"] == 0 and r["w0_off"] & 0x5BFF == 0, hex(r["w0_off"])
     assert r["state_end"] == 3
     frames, ms = r["play_touched_stock"]
     assert ms > 500 and frames * 1000 / ms < 0.25 * 75, (frames, ms)   # stock: touching the top stops the track
     assert r["flashes"] >= 5
+    assert r["leds_none"].count(0) >= 6, r["leds_none"]
     # TRANS
     assert r["effect4"] == TRANS
     assert all(w & 0x4BFF == 0 for w in r["trans_idle"]), [hex(w) for w in r["trans_idle"]]

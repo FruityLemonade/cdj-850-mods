@@ -77,6 +77,13 @@ MODS = {
         'jog fx: ROLL owns the loop wrap and lands on the shadow (IRQ7 loop-out test)',
         [0x6471, 0xE600, 0xDD6B, 0x4D0B, 0x55F4, 0x6E0C], 2,
         0x0C0158D4, 'c850_loop_out_isr'),
+    # 0x0C062FEE: bsr display_stage_navigation_leds; nop; mov.l @(0x0C063130),r3; jsr/n @r3
+    # (display_pack_saved_cues); mov.l @(0x0C063134),r3; jmp @r3. In the boot-critical
+    # closure: players/cdj850.GATED_BOOT_POOLS.
+    'jog_fx_leds': _redirect(
+        'jog fx: the BEAT LEDs show the effect and HOLD in FX mode (display_stage_status, gated)',
+        [0xB005, 0x0009, 0xD34F, 0x434B, 0xD34F, 0x432B], 2,
+        0x0C06664E, 'jog_fx_leds'),
     'jog_fx_flash': Mod(
         what='jog fx: JOG FX ON / OFF and the effect names on the dot matrix',
         target='main',
