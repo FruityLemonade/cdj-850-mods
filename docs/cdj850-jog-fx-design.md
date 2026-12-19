@@ -1,8 +1,8 @@
-# CDJ-850 jog effects (JET, WAH, BUBBLE, TRANS) from the CDJ-400
+# CDJ-850 jog effects (JET, WAH, BUBBLE, TRANS, ROLL) from the CDJ-400
 
 Status: **partly implemented.** `mods/jog_fx` ([README](../mods/jog_fx/README.md)) has FX mode,
-JET, WAH, BUBBLE, TRANS, HOLD and the jog wrapper, tested in the emulator
-(`tests/test_cdj850_jog_fx.py`). ROLL and the LEDs are still to do. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
+JET, WAH, BUBBLE, TRANS, ROLL (MAIN-only), HOLD and the jog wrapper, tested in the emulator
+(`tests/test_cdj850_jog_fx.py`). ROLL's DSP rate and the LEDs are still to do. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
 locked to the beat grid.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
 run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[emulator]** heard in
@@ -80,8 +80,8 @@ the full CDJ-850 emulator, **[todo]** still to check.
   | TRANS | `0x0800`, bit 14 toggled every 125 ms | 41% of 10 ms windows silent, about half as expected (the toggles came from the gdb script, so their timing is rough) |
 
   No dropouts and no extra host-audio underruns; 49 s of audio took 56 s on a 4-core host.
-  Not compared sample for sample with the bench. ROLL was not tried: on the CDJ-850 nothing
-  feeds the DSP a loop yet (see ROLL).
+  Not compared sample for sample with the bench. ROLL was not tried: nothing fed the DSP a loop
+  then (the MAIN-only ROLL came later, see ROLL, Built).
 
 ## What the CDJ-400 does (the behaviour to copy)
 
@@ -251,7 +251,7 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
   budget of 1024 and chirps instead of rolling. The emulator raises the budget to 2048 while an
   effect is selected (`fx_slot_budget` in `hw/cdj/common/dsp56300.c`, override `CDJ_DSP_FX_IPS`,
   on its `main` since [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82)). The CDJ-850 machine plays JET, WAH, BUBBLE and TRANS with it
-  (see Resolved findings); ROLL there waits for the MAIN loop.
+  (see Resolved findings). ROLL with the DSP rate is not tried yet (see Built).
 - **For the mod:**
   - **Loop:** on ROLL start, play a quarter-beat loop from the play position with the
     existing `loop_roll` machinery (a block-precise loop with slip). Use `quant_loops` for a
@@ -286,6 +286,39 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
     fall back to starting the loop on the BEAT 4 press and taking the depth from any jog turn.
 - **[todo]:** check on real CDJ-850 hardware that the DSP keeps up at the clamped depth.
 
+### Built: the MAIN-only version [emulator]
+
+- **No `loop_roll`:** `jog_fx` starts a stock loop and wraps it itself. In CDJ jog mode, with
+  ROLL selected, a touch while USB plays forward (state 3) makes the shared tick (`c850_ui_tick`)
+  press BEAT 1 once, so stock starts its auto beat loop (state 4) and `c850_loop_out_isr` runs
+  once per 84-sample block.
+- **The wrap:** `jog_fx_out_hook`, the dispatcher's first hook (before `loop_roll` and
+  `quant_loops`), loops `roll_len` blocks from the first block it sees with `c850_ring_jump` and
+  counts the shadow position. While ROLL owns the loop it returns 0, so stock's out test never
+  runs.
+- **Length:** a quarter beat, `78750 / base tenths` blocks (`0x0C9D23EC`; 1300 if 0, the
+  CDJ-400's default), scaled by the depth from 1/16 beat (+255, `2^(-2d/255)`) to 1/2 beat (−255,
+  `2^(|d|/255)`), at least 4 blocks. The depth counts only while touched and clears on release.
+  A new length takes effect at the next wrap. The real deck's 1/4 → 1/16 beat range (see Real
+  deck) is covered without the DSP rate. The CDJ-400's "grow back to 289 ms" (120 BPM) is near
+  the 1/2-beat end (250 ms).
+- **Release:** the hook jumps to the shadow (slip), then the tick presses RELOOP/EXIT once and
+  stock leaves the loop (state 3). A loop that ends another way (EXIT, CUE, a jump) ends the
+  roll; no loop within 60 playertask cycles gives up.
+- **Word 0 stays 0:** no DSP rate yet, so no Master Tempo or send-path change.
+- **Emulator run** (`test_live_bubble_wah_trans_and_roll_from_the_jog`, 60 s stick without a
+  grid or BPM):
+  - The touch started the stock loop (state 4) within the first poll, and the hook wrapped every
+    61 blocks (116 ms, 130 BPM): 12–13 wraps in 1.5 s.
+  - A forward turn of 300 counts took it to 27 blocks.
+  - The release landed on the shadow (`last_to` = `shadow`, no misses), and state went back to
+    3 with the loop flag clear.
+  - Word 0 stayed 0 throughout.
+- **Still to do:** the DSP rate on top (word 0 `0x0300 | depth`, clamped to about `0x50`, and
+  word-1 bit 22 clear), a run with `quant_loops` built (the patches compose; its block loop is
+  never asked while ROLL owns the dispatcher), and ROLL on CD (left out: on CD state 4 is a
+  pause, and `c850_loop_out_isr` is the USB feeder's).
+
 ## Plan
 
 1. **Pre-checks: done [static]** (see Resolved findings). There is no checksum after the ISR. The
@@ -294,10 +327,10 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
 2. **Bit poke only:** skipped. The mod's own live test checks the word-0 bits it writes.
 3. **Keys, mode and messages: done** for JET, WAH, BUBBLE and HOLD (`c850_ui` key filter;
    `c850_ui_set_jog_fx_armed` and `c850_ui_set_hot_cues_armed` disarm each other; `loop_roll`
-   ignores the BEAT keys in FX mode). BEAT 4 only says `ROLL NOT YET` / `TRANS NOT YET`.
+   ignores the BEAT keys in FX mode). BEAT 4 is TRANS (VINYL) or ROLL (CDJ, USB only).
 4. **Jog wrapper: done** for depth, decay, HOLD and masking, with the VINYL touch tested live and
-   the CDJ turn tested on the interpreter. Still to do: CDJ mode live, ROLL's touch start and stop,
-   and switching effects mid-gesture. On a real deck, check first that CDJ mode reports the touch
+   the CDJ turn tested on the interpreter, and ROLL's touch start and stop live in CDJ mode. Still
+   to do: a CDJ-mode JET turn live, and switching effects mid-gesture. On a real deck, check first that CDJ mode reports the touch
    (see ROLL).
 5. **LEDs:** the shared LED override with `hot_cues`.
 6. **Live tests** (`tests/`, needs `CDJ_EMULATOR`):
@@ -306,8 +339,8 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
    - The DSP output differs from clean while an effect is on and matches it after release.
 7. **TRANS: done** (see TRANS above). The send wrapper is in, and the send rate is measured
    (about 9 ms). Still to do: a grid-locked run in the full emulator.
-8. **ROLL** (see ROLL above): last, since it also needs the `loop_roll` loop. Start with the
-   MAIN-only version, then add the clamped DSP depth.
+8. **ROLL: MAIN-only version done** (see ROLL, Built). It uses its own wrap on a stock loop
+   instead of the `loop_roll` loop. Still to do: the clamped DSP depth.
 
 ## Risks
 

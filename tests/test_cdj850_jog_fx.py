@@ -41,18 +41,20 @@ from sh2a import Memory, Sh2a  # noqa: E402
 MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 BASE = 0x0C000000
-MODS = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_flash"]
+MODS = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll", "jog_fx_flash"]
 HOT_CUES = ["hot_cues", "hot_cues_tick", "hot_cues_select", "hot_cues_select2", "hot_cues_leds",
             "hot_cues_anlz", "hot_cues_prefill"]
 # (pool word, stock value, the instruction that reads it, payload symbol, inside the boot-critical
 # closure -> a gated boot pool: the service-mode gate sends the call to the stock function)
 POOLS = [(0x0C0ED038, 0x0C0DD492, 0x0C0ECEFC, "c850_ui_keys", False),
          (0x0C0ED24C, 0x0C0D60BC, 0x0C0ED1D6, "jog_fx_unpack", False),
-         (0x0C014EDC, 0x0C005D54, 0x0C014E08, "jog_fx_shi_send", True)]
+         (0x0C014EDC, 0x0C005D54, 0x0C014E08, "jog_fx_shi_send", True),
+         (0x0C0EC838, 0x0C0EB388, 0x0C0EC73E, "c850_ui_tick", False),
+         (0x0C07730C, 0x0C0158D4, 0x0C07715E, "c850_loop_out_isr", False)]
 SEND_B = 0x0C0159BC                  # the USB-audio (mode 2) send: left stock
 RX_POOL, RX_RAW, RX_POOL_READER = 0x0C0D62EC, 0x0CE6C960, 0x0C0D610E
 WORD0 = 0x0CE6C938
-JET, WAH, BUBBLE, TRANS = 1, 2, 3, 4
+JET, WAH, BUBBLE, TRANS, ROLL = 1, 2, 3, 4, 5
 GAIN_Q8, DECAY_Q8 = 128, 256
 JF_FREE_MS = 48
 
@@ -132,19 +134,21 @@ def test_composes_with_the_branch_mods():
 def test_payload_has_no_fpu_code_small_frames_and_fits():
     p = payloadbuild.build(["jog_fx"], "cdj850")
     end = p.symbols["__bss_start"] - 0x0DE00020
-    for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits", "jog_fx_shi_send", "jog_fx_trans_grid"):
+    for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits", "jog_fx_shi_send", "jog_fx_trans_grid",
+                 "jog_fx_roll_blocks", "jog_fx_out_hook"):
         at = payloadbuild.lookup(p.symbols, name) - 0x0DE00020
         assert at < end and not [w for w in struct.unpack(">24H", p.blob[at:at + 48]) if w >> 12 == 0xF], name
     assert payloadbuild.lookup(p.symbols, "jog_fx_frame_buf") % 4 == 0
     assert max(p.stack.values()) <= 64
     for msg in (b"JOG FX ON\0", b"JOG FX OFF\0", b"JET\0", b"BUBBLE\0", b"WAH\0", b"HOLD ON\0",
-                b"HOLD OFF\0", b"FX OFF\0", b"TRANS\0", b"ROLL NOT YET\0"):
+                b"HOLD OFF\0", b"FX OFF\0", b"TRANS\0", b"ROLL\0",
+                b"ROLL: USB ONLY\0"):
         assert msg in p.blob, msg
     alone = payloadbuild.build(["hot_cues"], "cdj850")
     both = payloadbuild.build(["hot_cues", "jog_fx"], "cdj850")
     grown = len(both.blob) - len(alone.blob)
     print("jog_fx grows the payload by", grown, "bytes")
-    assert 0 < grown < 3072
+    assert 0 < grown < 6144                 # ROLL took it past 3 KiB; the loader checks the region
 
 
 # ---- jog_fx_frame on the interpreter ----
@@ -357,6 +361,81 @@ def test_trans_gate_gives_up_where_the_grid_cannot_say():
     assert _gate(p, _grid_mem(p, e), e[-1][2] + 10) in (0, 1)      # past the last beat: its BPM
 
 
+# ---- ROLL on the interpreter ----
+
+RL_IDLE, RL_START, RL_ROLL, RL_LAND, RL_LANDED = 0, 1, 2, 3, 4
+
+
+def ref_roll_blocks(tenths, depth):
+    """A quarter beat in 84-sample blocks (525 a second), 1/16 beat at +255, 1/2 beat at -255."""
+    q = 78750 / (tenths or 1300)
+    l = q * 2 ** (-2 * depth / 255) if depth >= 0 else q * 2 ** (-depth / 255)
+    return max(4, l)
+
+
+@needs_toolchain
+@pytest.mark.parametrize("tenths", [0, 900, 1280, 1400, 1800, 9990])
+def test_roll_length_follows_the_bpm_and_the_depth(tenths):
+    p = payloadbuild.build(["jog_fx"], "cdj850")
+    mem = Memory()
+    mem.add(0x0DE00020, p.blob)
+    mem.add(0x0DDFF000, bytes(0x1000))
+    prev = None
+    for depth in range(-255, 256, 15):
+        cpu = Sh2a(mem)
+        cpu.r[15] = 0x0DDFFF00
+        cpu.r[4], cpu.r[5] = tenths, depth & 0xFFFFFFFF
+        cpu.run(payloadbuild.lookup(p.symbols, "jog_fx_roll_blocks"), Sh2a.RET)
+        got, want = cpu.r[0], ref_roll_blocks(tenths, depth)
+        # the table steps 1/16 octave (4.4 %) negative and 1/32 octave positive, plus rounding
+        assert abs(got - want) <= max(1.0, 0.05 * want), (tenths, depth, got, want)
+        assert prev is None or got <= prev, (tenths, depth)       # more depth, shorter, never longer
+        prev = got
+    if tenths == 1280:
+        assert prev == round(78750 / 1280 / 4)                    # 1/16 beat: 15 blocks
+
+
+@needs_toolchain
+def test_roll_wraps_its_length_and_lands_on_the_shadow():
+    """The out hook on the block_loops feeder simulation: from the first block it loops roll_len
+    blocks; the release jumps to the counted shadow, the place a plain playback would be."""
+    import test_cdj850_block_loops as tb
+    d = tb.Deck(tb.const_grid(128.0), mods=("jog_fx",))
+    d.records(0, 2000)                                    # a stock loop far ahead: never reached
+    sym = lambda n: payloadbuild.lookup(d.p.symbols, "jog_fx_" + n)  # noqa: E731
+    u32 = lambda n: d.mem.u32(sym(n))                     # noqa: E731
+    d.put_pos(700)
+    d.mem.put32(sym("roll_len"), 15)
+    d.mem.write(sym("roll_phase"), bytes([RL_START]))
+    d.block()                                             # the first block: start = here
+    start = u32("roll_start")
+    assert d.mem.read(sym("roll_phase"), 1)[0] == RL_ROLL and start == d.pos()
+    seen = []
+    for _ in range(100):
+        d.block()
+        seen.append(d.pos())
+    assert d.stock_wraps == 0
+    assert min(seen) == start and max(seen) < start + 15, (start, min(seen), max(seen))
+    assert u32("roll_wraps") == 100 // 15
+    d.mem.put32(sym("roll_len"), 4)                       # the jog turned: the next wrap is shorter
+    for _ in range(40):
+        d.block()
+    assert start <= d.pos() < start + 15
+    d.mem.write(sym("roll_phase"), bytes([RL_LAND]))
+    d.block()
+    assert d.mem.read(sym("roll_phase"), 1)[0] == RL_LANDED
+    assert u32("roll_lands") == 1 and u32("roll_misses") == 0
+    assert d.pos() == start + 100 + 40 + 1 == u32("roll_shadow"), (d.pos(), start, u32("roll_shadow"))
+    p0 = d.pos()
+    for _ in range(10):                                   # LANDED: still no stock wrap until RELOOP
+        d.block()
+    assert d.pos() == p0 + 10 and d.stock_wraps == 0
+    d.mem.write(sym("roll_phase"), bytes([RL_IDLE]))      # not ROLL: the next hook / stock decides
+    d.records(0, 0)
+    d.block()
+    assert d.stock_wraps == 1
+
+
 # ---- live ----
 
 PLAY_FRAME, STATE_USB = 0x0C7F647C, 0x0CE6D25F     # play frame: 75 a second
@@ -490,13 +569,43 @@ def drive(stick, flash, syms):
         out["trans_off"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == 0 and 1, 10) and d.rb(sym("jog_fx_effect"))
         time.sleep(0.5)
         out["w0_trans_off"] = d.rh(WORD0)
+        # ROLL (BEAT 4, CDJ jog mode): the touch loops a quarter beat, release lands on the shadow
+        d.key("vinyl", dur=120)
+        out["vinyl_cdj"] = _wait(lambda: d.rb(JOG_MODE_VINYL) == 0 and 1, 10) and d.rb(JOG_MODE_VINYL)
+        d.key("beat_4", dur=120)
+        out["effect5"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == ROLL and ROLL, 10)
+        time.sleep(0.5)
+        rs = lambda n: d.rw(sym("jog_fx_roll_" + n))  # noqa: E731
+        out["roll_len0"] = rs("len")
+        d.hold("jog_touch")
+        out["roll_started"] = _wait(lambda: d.rw(sym("jog_fx_rolls")) == 1 and 1, 10)
+        time.sleep(1.5)
+        out["roll_state"] = d.rb(STATE_USB)
+        out["roll_held"] = (rs("wraps"), rs("isr"), rs("start"), rs("shadow"), d.rw(GUEST_MS))
+        jog.turn(300, steps=6)
+        time.sleep(0.6)
+        out["roll_len1"] = rs("len")
+        w1 = rs("wraps")
+        time.sleep(0.6)
+        out["roll_wraps_short"] = (rs("wraps") - w1, rs("len"))
+        out["w0_roll"] = d.rh(WORD0)
+        d.release("jog_touch")
+        out["roll_landed"] = _wait(lambda: rs("lands") + rs("misses") and d.rb(STATE_USB) == 3 and 1, 10)
+        time.sleep(0.5)
+        out["roll_end"] = {n: rs(n) for n in ("lands", "misses", "aborts", "shadow", "last_to", "len")}
+        out["roll_end"]["phase"] = d.rb(sym("jog_fx_roll_phase"))
+        out["roll_end"]["state"] = d.rb(STATE_USB)
+        out["roll_end"]["loop"] = d.rb(0x0CE6D0ED)
+        out["roll_end"]["rolls"] = d.rw(sym("jog_fx_rolls"))
+        out["roll_end"]["tenths"] = d.rh(0x0C9D23EC)
+        out["roll_end"]["acc"] = d.rw(sym("jog_fx_acc"))
     return out
 
 
 @needs_main
 @needs_toolchain
 @pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
-def test_live_bubble_wah_and_trans_from_the_jog(tmp_path):
+def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     binary = qemu_eb()
@@ -546,3 +655,19 @@ def test_live_bubble_wah_and_trans_from_the_jog(tmp_path):
     # the mod's writes keep stock's bits 15 and 10 as they were (after the brake stock leaves bit 15 clear)
     keep = r["w0_after_brake"] & 0x8400
     assert all(w & 0x8400 == keep for w in words) and r["w0_trans_off"] & 0x8400 == keep
+    # ROLL
+    assert r["vinyl_cdj"] == 0 and r["effect5"] == ROLL
+    assert r["roll_len0"] == 61                                     # 130.0 BPM, no grid: 78750/1300/4
+    assert r["roll_started"] == 1 and r["roll_state"] == 4          # BEAT 1 started the stock loop
+    wraps, isr, start, shadow, _ = r["roll_held"]
+    # about 9 wraps a second; the shadow counts every block after the first (separate reads: the
+    # ISR can run between them)
+    assert wraps >= 8 and abs((shadow - start) - (isr - 1)) <= 4, r["roll_held"]
+    assert r["roll_len1"] < 61 / 1.5, r["roll_len1"]                # turned forward: shorter
+    n, ln = r["roll_wraps_short"]
+    assert n * ln > 0.6 * 0.6 * 525 * 0.8, r["roll_wraps_short"]    # the shorter length is what wraps
+    assert r["w0_roll"] & 0x5BFF == 0, hex(r["w0_roll"])            # word 0 untouched
+    e = r["roll_end"]
+    assert r["roll_landed"] == 1 and e["lands"] == 1 and e["misses"] == 0 and e["aborts"] == 0, e
+    assert e["last_to"] == e["shadow"] and e["phase"] == RL_IDLE and e["state"] == 3 and e["loop"] == 0, e
+    assert e["rolls"] == 1
