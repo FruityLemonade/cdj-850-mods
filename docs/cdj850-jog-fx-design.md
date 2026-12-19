@@ -230,7 +230,7 @@ free clock, and so does the mod. (A first build locked it to the beat grid on HO
   `0x0C9D23EC` anchored where TRANS started, muting the second half of each quarter-beat slice.
   The bench kept every edge in one 1/32-beat bin. It was removed to match the CDJ-400, which never
   reads the BPM for TRANS; `jog_fx_trans_grid` and its interpreter tests are in the history
-  (cdj-850-mods `4890898`).
+  (the #37 merge, `dbe6f75`).
 - **Send rate [emulator]:** in deck playback the send at `0x0C014E08` runs every 9.3 ms on
   average (290 sends in 2690 ms of deck time; 306 in 2843 ms). So each gate edge is up to about
   9 ms late, about a fifth of a 48 ms phase.
