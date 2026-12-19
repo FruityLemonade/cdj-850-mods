@@ -1,7 +1,8 @@
 # CDJ-850 jog effects (JET, WAH, BUBBLE) from the CDJ-400
 
 Status: **design, not implemented.** Target: CDJ-850 MAIN 1.13, as a payload mod
-`mods/jog_fx`. TRANS was worked out separately (cdj-850-emulator branch `claude/cdj400-trans-gate`).
+`mods/jog_fx`. TRANS was worked out separately (cdj-850-emulator branch `claude/cdj400-trans-gate`) and is
+locked to the beat grid.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
 run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, branch `claude/peaceful-davinci-caq2us`), **[todo]** still to check.
 
@@ -113,22 +114,47 @@ touching the platter must not brake or scratch; in CDJ mode, turning it must not
 
 ## TRANS
 
-TRANS isn't a DSP effect type, and it isn't synced to the beat. It's a mute gate whose timing
-comes from MAIN (branch `claude/cdj400-trans-gate`, commit `15ae859`).
+TRANS isn't a DSP effect type. It's a mute gate whose timing comes from MAIN (cdj-850-emulator
+branch `claude/cdj400-trans-gate`, commits `15ae859` and `af567e9`). The CDJ-400 runs it from a
+free clock. On the CDJ-850 the mod should lock it to the beat grid when one is available.
 
-- **On the CDJ-400:** `FUN_31067A8C` case 2 writes word 0 = `0x0800` (bits 9:8 clear). It adds
+- **On the CDJ-400 [static]:** `FUN_31067A8C` case 2 writes word 0 = `0x0800` (bits 9:8 clear). It adds
   `0x4000` while `0x311155C0` = 1, which the timer at `0x3101C88E` toggles from the 1 ms tick:
   48 ms open, 48 ms muted (10.4 Hz). Each phase is 37 ms while the jog speed is at least
   200 %, and HOLD forces 48 ms. BPM isn't read.
 - **[bench]:** `0x4800` silences both DSP programs (re-checked on the CDJ-850 program), and
   `0x0800` or `0x4000` alone change nothing.
-- **For the mod:** while TRANS is on, write `0x0800` and toggle `0x4000` every 48 ms (37 ms
-  while `0x0CE6C940` is at least `0x100000`) from a ms clock. The jog doesn't set a depth for
-  TRANS, but it still has to be masked so it doesn't scratch. Leave Master Tempo alone. The
-  CDJ-850 packer passes bit 14 through.
-- **[todo]:** how often the CDJ-850 sends the runtime SHI command, which sets how sharp the
-  gate edges can be. Also whether a beat-synced gate (from the grid, as `beat_jump` reads it)
-  would be the better CDJ-850 option.
+- **Bits:** while TRANS is on, set `0x0800` in the low 16 bits of `0x0CE6C938`, plus `0x4000`
+  during each muted half-slice. Clear both when TRANS turns off. Leave bits 15 and 10 (HOLD,
+  reverse) and Master Tempo (word-1 bit 22) alone. The CDJ-850 packer passes bit 14 through.
+  The jog doesn't set a depth for TRANS, but it still has to be masked so it doesn't scratch.
+- **Where [static]:** redirect the pool words `0x0C014EDC` (read only at `0x0C014E08`) and
+  `0x0C0159BC` (read only at `0x0C01589A`) to a wrapper. These are DjControlTask's two runtime
+  SHI sends. The wrapper updates the two bits, then calls `dsp_build_runtime_shi_command`
+  (`0x0C005D54`). The task wakes at least every `audio_task_wait_ticks` (`0x0C7F6638`, 3 or 10)
+  ticks, so the gate is re-evaluated every 3–10 ms (assumes a 1 ms tick; not measured). Check
+  both pools against the boot-critical closure.
+- **Phase:** `pos = c850_read_pos()` (units of 84 samples, 525 a second), so track time is
+  `t_ms = pos * 40 / 21`, the grid's `time_ms` timebase. The gate then follows pitch, Master
+  Tempo, reverse and jog moves by itself. No latency compensation is needed: the DSP mutes
+  samples on their way in, so the mute reaches the output 46 ms later with the audio fed about
+  5 ms before the command **[bench]**.
+- **With a grid** (the USB track's grid set the tempo, as `quant_loops_grid_ok` checks):
+  - Find beat `i` with `t[i] <= t_ms` by a read-only search of the window in RAM
+    (`quant_loops_beat_at_or_before`). Don't call `grid_find_beat` from the audio task: it can
+    page the window from the file.
+  - `T = t[i+1] - t[i]`; at the end of the window use `6,000,000 / BPMx100` of beat `i`.
+  - With `div` slices per beat, mute when `floor((t_ms - t[i]) * 2 * div / T)` is odd. The
+    first half of every slice plays, so the downbeat always sounds.
+  - `div = 4` by default (117 ms slices at 128 BPM, closest to the CDJ-400's 96 ms). 1/2 and
+    1 beat also work. Finer than 1/8 beat, the 3–10 ms send jitter becomes audible.
+- **Without a grid** (CD, unanalysed track, position outside the window): if `0x0C9D23EC` is not
+  0, use `T = 600,000 / tenths` ms of track time, anchored at the `t_ms` where TRANS was turned
+  on. Otherwise fall back to the CDJ-400's free 48/48 ms clock.
+- **[bench]:** with the CDJ-850 program and the `850` feed (`FX_GATE_BEAT_MS=500`,
+  `FX_GATE_DIV` 1, 2 and 4), the mute stays locked to the second half of each slice; every
+  transition falls in one 1/32-beat bin.
+- **[todo]:** measure the runtime SHI send rate in the full emulator.
 
 ## Plan
 
@@ -151,8 +177,8 @@ comes from MAIN (branch `claude/cdj400-trans-gate`, commit `15ae859`).
    - The key sequences give the expected `0x0CE6C938` bits.
    - Jog movement in FX mode leaves the stock player's position and speed unchanged.
    - The DSP output differs from clean while an effect is on and matches it after release.
-7. **TRANS** (see below): add it once JET and WAH work, then measure how often the runtime
-   SHI command goes out. That rate limits the gate edges.
+7. **TRANS** (see TRANS above): add the send wrapper once JET and WAH work, then measure how
+   often the runtime SHI command goes out. That rate limits the gate edges.
 
 ## Risks
 
