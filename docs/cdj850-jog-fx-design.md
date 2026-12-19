@@ -118,7 +118,9 @@ touching the platter must not brake or scratch; in CDJ mode, turning it must not
   1. Read RX1 bytes 9..10 (`jog_pos`, a rolling u16) and 13..14 (touch `0x2000`, moving
      `0x8000`) from `0x0CE6C960`. Take `delta = (s16)(pos - prev_pos)` and update the
      accumulator: it's clamped to ±255 and decays on release unless HOLD, as on the CDJ-400. In
-     VINYL mode count the delta only while touched; in CDJ mode count any turn.
+     VINYL mode count the delta only while touched; in CDJ mode count any turn, except for ROLL,
+     which counts only while touched (see ROLL). Read the touch from the raw frame before step 2
+     clears it.
   2. If an effect is selected, rewrite the frame. Set `jog_pos` back to the value frozen when the effect
      started, set `jog_period` (bytes 11..12) to 0 (stopped), and clear the touch/move/forward bits.
      The stock jog code then sees a still, untouched platter.
@@ -229,15 +231,20 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
     beat). A MAIN-only version, which keeps word 0 at 0 and only shortens the loop, also
     works.
   - **Key:** BEAT 4 in CDJ jog mode, in FX mode (see Controls). In VINYL jog mode BEAT 4 is TRANS.
-  - **Start:** the CDJ-400 starts the roll on platter touch. On the CDJ-850, stock MAIN drops
-    the touch in CDJ jog mode **[static]**: `panel_keys_to_internal_words` tests the raw RX1 bit
-    (`0x2000`, bit 5 of `0x0CE6C98C`) at `0x0C0ECCC0`, but the touch handler
-    (`0x0C0ED0B4`) stores `jog_touched` (`0x0CE6D0F3`) = 0 unless `jog_mode_vinyl` is 1. So
-    `jog_touched` can't start the roll. The raw bit is read before the mode check, so the mod
-    could read it from the RX frame. Whether the panel CPU sends it in CDJ mode is not known: its
-    firmware isn't available, and the emulator's panel is a model that reports whatever is
-    pressed. Start the loop when BEAT 4 is pressed and take the depth from jog turns; use the raw
-    touch bit only if a hardware check shows the panel sends it **[todo: hardware]**.
+  - **Start:** as on the CDJ-400, touching the platter starts the roll and releasing it stops
+    the roll. Turning the jog while touched sets the depth. BEAT 4 only selects ROLL.
+  - **Touch source:** the raw RX1 touch bit (`0x2000`, bit 5 of `0x0CE6C98C` in the copy; read
+    it from the raw frame `0x0CE6C960` before masking, `C850_RX_JOG_TOUCH`). Stock MAIN can't be
+    used: `panel_keys_to_internal_words` tests the bit at `0x0C0ECCC0` before any mode check, but
+    the touch handler (`0x0C0ED0B4`) stores `jog_touched` (`0x0CE6D0F3`) = 0 unless
+    `jog_mode_vinyl` is 1 **[static]**.
+  - **Assumption [todo: hardware]:** the design assumes the panel CPU sends the touch bit in CDJ
+    jog mode too. The service manual has the touch as a plain sheet switch on the panel CPU
+    (JOG_SW, pin 27), and MAIN's handler has a CDJ-mode case, both of which suggest it does. But
+    MAIN tells the panel the jog mode (TX byte 2 `0x08`/`0x10`), so the panel could hold the bit
+    back, and neither its firmware nor a capture is available. The emulator's panel reports
+    whatever is pressed, so it can't show this. If a real deck never sends the touch in CDJ mode,
+    fall back to starting the loop on the BEAT 4 press and taking the depth from any jog turn.
 - **[todo]:** check on real CDJ-850 hardware that the DSP keeps up at the clamped depth.
 
 ## Plan
@@ -256,7 +263,8 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
 3. **Keys, mode and messages** through `c850_ui` (key filter + tick). Arming FX mode must
    disarm hot-cue mode.
 4. **Jog wrapper:** depth, decay, HOLD and masking. Test VINYL touch and CDJ turn, release,
-   and switching effects mid-gesture.
+   ROLL's touch start and stop in CDJ mode, and switching effects mid-gesture. On a real deck,
+   check first that CDJ mode reports the touch (see ROLL).
 5. **LEDs:** the shared LED override with `hot_cues`.
 6. **Live tests** (`tests/`, needs `CDJ_EMULATOR`):
    - The key sequences give the expected `0x0CE6C938` bits.
