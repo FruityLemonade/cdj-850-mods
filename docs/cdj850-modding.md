@@ -639,7 +639,7 @@ Every few milliseconds, MAIN's `0x0C077570` exchanges a 6-byte full-duplex frame
 - **MAIN → DSP TX (`0x0C7F671B`)**:
   - **Word 0** (`bytes 0..2`, `bit 23 == 1` always):
     - `byte 0`: `0x80` (sync) | `0x40` (audio mode 0/2) | `0x20` (if `0x0C7F672A` != 0) | mode/track flags (`0xE2` during active playback, `0xC2` idle).
-    - `bytes 1..2`: `u16` from `0x0CE6C938` (`bit 15` `0x8000` = `HOLD`; `bit 10` `0x0400` = Reverse direction; `bits 11,9,8` = mode bits).
+    - `bytes 1..2`: `u16` from `0x0CE6C938` (`bit 15` `0x8000` = `HOLD`; `bit 14` `0x4000` = mute when bits 9:8 are 0 and bit 11 is set (the CDJ-400's TRANS gate); `bit 13` masked off; `bit 12` = effect sign; `bit 11` = effect variant (BUBBLE with effect 1); `bit 10` `0x0400` = Reverse direction; `bits 9:8` = jog effect, 1 JET, 2 WAH, 3 ROLL; `bits 7:0` = effect depth). Stock MAIN only sets bits 15 and 10; the effect fields are unused CDJ-400 features of the shared DSP program, see [cdj850-jog-fx-design.md](cdj850-jog-fx-design.md).
   - **Word 1** (`bytes 3..5`, `bit 23 == 0` always):
     - 24-bit playback speed from `0x0CE6C940` (`0x080000` = `1.0x`, `0x100000` = `2.0x` / +100% WIDE; `bit 22` `0x400000` = Master Tempo time-stretch active).
 - **DSP → MAIN RX (`0x0C7F6721`, built at DSP `P:0xC44..0xCBA`)**:

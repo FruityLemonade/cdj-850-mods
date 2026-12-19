@@ -1,0 +1,165 @@
+# CDJ-850 jog effects (JET, WAH, BUBBLE) from the CDJ-400
+
+Status: **design, not implemented.** Target: CDJ-850 MAIN 1.13, as a payload mod
+`mods/jog_fx`. TRANS was worked out separately (cdj-850-emulator branch `claude/cdj400-trans-gate`).
+Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
+run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, branch `claude/peaceful-davinci-caq2us`), **[todo]** still to check.
+
+### Resolved findings
+- **The DSP already has the effects [static + bench].** The CDJ-850 and CDJ-400 DSP56371
+  programs share the SHI command parser and the whole renderer (CDJ-850 seg 4 `P:$44F..$E3F`;
+  segment 3 tables byte-identical). With the effect bits set, the CDJ-850 program's output
+  matches the CDJ-400 program's sample for sample for JET, WAH and BUBBLE, at every depth tried.
+  No DSP patch is needed.
+- **The control word [static].** SHI word 0 bits 15:0 (the CDJ-400's `0x311188B0`, the
+  CDJ-850's `dsp_shi_word0_flags` `0x0CE6C938`):
+
+  | Bits | Meaning |
+  | --- | --- |
+  | 15 | HOLD (stock) |
+  | 14 | with bit 11 and bits 9:8 = 0: mute (the TRANS gate) |
+  | 13 | masked off by both packers |
+  | 12 | sign: jog turned backwards |
+  | 11 | variant: with effect 1 gives BUBBLE (CDJ-400 VINYL mode) |
+  | 10 | reverse (stock) |
+  | 9:8 | effect: 1 JET, 2 WAH, 3 ROLL (DSP-side roll) |
+  | 7:0 | depth, the absolute value of the signed jog accumulator |
+
+  `docs/cdj850-modding.md` §6 calls bits 11, 9 and 8 "mode bits"; update it with this table.
+- **MAIN passes the bits through [static].** `dsp_build_runtime_shi_command` (`0x0C005D54`)
+  copies `0x0CE6C938 & ~0x2000` into word 0. The only writer, `player_compute_dsp_speed_and_hold`
+  (`0x0C0D59B8`), does a read-modify-write of bits 15 and 10 only (`0x0C0D59EA..0x0C0D5B56`). So
+  bits a mod puts there survive the player tick.
+- **Depth 0 is not transparent [bench].** With an effect selected at depth 0, the output
+  differs from clean by −31 dB (WAH) to −39 dB (BUBBLE). So clear bits 12:8 and 7:0
+  whenever the depth is 0, as the CDJ-400 does (`andl #0xA400`, `0x310670A6`).
+- **The sign matters [bench].** At depth 0x80, negative WAH comes out 5.7 dB louder than
+  positive (JET's level is the same either way). So turning the jog backwards gives a different
+  sound, as on the CDJ-400.
+- **DSP headroom [bench].** Every effect needs at least about 768 DSP instructions per ESAI slot. The
+  emulator gives the CDJ-850 1024, and a real DSP56371 at 180 MHz has about 2000. So effects plus
+  Master Tempo fit. (The CDJ-400 board's 384 starves the DSP as soon as an effect is on; that
+  is an emulator setting, tracked separately.)
+
+## What the CDJ-400 does (the behaviour to copy)
+
+- **Keys:** JET/BUBBLE, WAH and ROLL/TRANS select an effect, and pressing the lit one again turns it off. HOLD
+  keeps the current depth after the hand leaves the jog. VINYL mode picks BUBBLE/TRANS, CDJ mode
+  JET/ROLL (`panel_effect_btn_22fc4` `0x31022FC4`).
+- **Depth (`effect_jog_update_3f4f8` `0x3103F4F8`):**
+  - While the jog moves, each tick adds the signed jog delta (`0x31115694`) to a per-effect
+    accumulator, clamped to ±255 (JET `0x3111569E`, WAH `0x311156A0`, ROLL `0x311156B2`).
+    `FUN_31067924` then sends bit 12 = sign and the low byte = |acc|.
+  - When the jog stops and HOLD is off, JET decays back to 0 at about 1.11 units per timer unit,
+    roughly a quarter second from full **[todo: confirm the timer unit]**. WAH and ROLL clear.
+- **Lamps:** the selected effect's lamp blinks while the effect is on.
+
+## Controls on the CDJ-850
+
+The CDJ-850 has no effect keys, and most BEAT SELECT combos are taken: LOOP IN (`quant_loops`),
+LOOP OUT (`loop_roll`), RELOOP (`hot_cues`), SEARCH and BEAT 1/2/4/8 (`beat_jump`), TEMPO and INFO
+(`usbb_link`). So the effects get a mode, the way `hot_cues` arms its pads:
+
+- **BEAT SELECT + VINYL** arms or disarms **FX mode** in RAM, with the flash message `JOG FX ON` / `JOG FX OFF`.
+  - VINYL is free as a combo key, and `c850_ui_shift_k1` hides it, so the jog mode does not toggle.
+  - Arming FX mode disarms hot-cue mode, and the other way round: both want the BEAT keys.
+- **In FX mode** the four BEAT keys become the CDJ-400's four effect keys:
+
+  | Key | CDJ jog mode | VINYL jog mode |
+  | --- | --- | --- |
+  | BEAT 1 | JET | BUBBLE |
+  | BEAT 2 | WAH | WAH |
+  | BEAT 4 | TRANS | TRANS |
+  | BEAT 8 | HOLD toggle | HOLD toggle |
+
+  - Pressing a lit effect key turns it off. Pressing another one switches effect and resets the depth.
+  - BEAT SELECT + BEAT n stays `beat_jump`'s. The FX filter only takes BEAT presses with BEAT
+    SELECT up.
+- **LEDs:** in FX mode the selected effect's BEAT LED is lit, and blinks while depth > 0. BEAT 8
+  is lit while HOLD is on. This uses `hot_cues`' LED technique (inputs faked while playertask
+  waits, pool `0x0C0ED244`). It's a shared hook, so the two mods must agree. Either move it
+  into `c850_ui` as a shared LED override, or have `hot_cues` defer to FX mode.
+- **Display:** flash the effect name on selection (`JET`, `BUBBLE`, `WAH`, `HOLD ON/OFF`)
+  with `c850_ui_flash`. There is no persistent indicator in v1.
+- **Off conditions:** FX mode disarmed, track load or eject, source change, or player state not
+  playing (3) or looping (4). Each one clears the effect bits and the accumulators.
+
+## The jog: depth instead of scratch or bend
+
+While an effect is selected, the jog must drive the depth and nothing else. In VINYL mode,
+touching the platter must not brake or scratch; in CDJ mode, turning it must not bend pitch.
+
+- **Hook:** redirect the pool word **`0x0C0ED24C`**, which `jsr`s `FUN_0C0D60BC` at `0x0C0ED1D6`
+  in the playertask loop, to `jog_fx_unpack`. No other mod owns it.
+  `FUN_0C0D60BC` (`0x0C0D60BC..0x0C0D6842`) copies the raw RX frame `0x0CE6C960` into
+  `0x0CE6C980..` and itself reads the jog fields (`0x0C0D64E4`, `0x0C0D6726`). So the masking
+  has to happen in the raw frame, before the call.
+- **`jog_fx_unpack`:**
+  1. Read RX1 bytes 9..10 (`jog_pos`, a rolling u16) and 13..14 (touch `0x2000`, moving
+     `0x8000`) from `0x0CE6C960`. Take `delta = (s16)(pos - prev_pos)` and update the
+     accumulator: it's clamped to ±255 and decays on release unless HOLD, as on the CDJ-400. In
+     VINYL mode count the delta only while touched; in CDJ mode count any turn.
+  2. If an effect is selected, rewrite the frame. Set `jog_pos` back to the value frozen when the effect
+     started, set `jog_period` (bytes 11..12) to 0 (stopped), and clear the touch/move/forward bits.
+     The stock jog code then sees a still, untouched platter.
+  3. Call the stock `FUN_0C0D60BC`.
+  4. Write bits 12:8 and 7:0 of `0x0CE6C938` with one read-modify-write that keeps bits 15, 13
+     and 10, or clear them at depth 0. This runs in the same task as the stock writer, so the
+     two read-modify-writes can't interleave.
+- **Scale [todo]:** the CDJ-850's `jog_pos` counts per revolution are not known. Calibrate in the
+  emulator so that about a quarter turn gives full depth (255), then check it on hardware.
+- **Release:** when the effect turns off, re-seed `prev_pos` and the frozen position from the live
+  frame, so the stock code does not see one big jump.
+
+## TRANS
+
+TRANS isn't a DSP effect type, and it isn't synced to the beat. It's a mute gate whose timing
+comes from MAIN (branch `claude/cdj400-trans-gate`, commit `15ae859`).
+
+- **On the CDJ-400:** `FUN_31067A8C` case 2 writes word 0 = `0x0800` (bits 9:8 clear). It adds
+  `0x4000` while `0x311155C0` = 1, which the timer at `0x3101C88E` toggles from the 1 ms tick:
+  48 ms open, 48 ms muted (10.4 Hz). Each phase is 37 ms while the jog speed is at least
+  200 %, and HOLD forces 48 ms. BPM isn't read.
+- **[bench]:** `0x4800` silences both DSP programs (re-checked on the CDJ-850 program), and
+  `0x0800` or `0x4000` alone change nothing.
+- **For the mod:** while TRANS is on, write `0x0800` and toggle `0x4000` every 48 ms (37 ms
+  while `0x0CE6C940` is at least `0x100000`) from a ms clock. The jog doesn't set a depth for
+  TRANS, but it still has to be masked so it doesn't scratch. Leave Master Tempo alone. The
+  CDJ-850 packer passes bit 14 through.
+- **[todo]:** how often the CDJ-850 sends the runtime SHI command, which sets how sharp the
+  gate edges can be. Also whether a beat-synced gate (from the grid, as `beat_jump` reads it)
+  would be the better CDJ-850 option.
+
+## Plan
+
+1. **[todo] Pre-checks in the emulator.**
+   - Watchpoint on `0x0CE6C938`: confirm no other writer.
+   - Check whether `FUN_0C0D60BC` verifies the RX1 checksum (byte 15) after the copy
+     (`0x0C102B22` is called first). If it does, recompute it in step 2.
+   - Check whether the SCIF1 RX ISR can rewrite `0x0CE6C960` between our edit and the copy. If
+     so, mask the copy instead, by editing `0x0CE6C980+8..+0xD` after the call and then
+     re-running the jog readers' inputs, or find the ISR's buffer swap.
+   - Confirm that `validate.py` accepts the redirect of `0x0C0ED24C`.
+2. **Bit poke only.** A debug build that ORs a fixed `0x0180` into `0x0CE6C938` when armed. Hear
+   JET in the full emulator (CDJ-850 board, default DSP budget 1024) and check `CDJ_DSP_RTSTAT=1`.
+3. **Keys, mode and messages** through `c850_ui` (key filter + tick). Arming FX mode must
+   disarm hot-cue mode.
+4. **Jog wrapper:** depth, decay, HOLD and masking. Test VINYL touch and CDJ turn, release,
+   and switching effects mid-gesture.
+5. **LEDs:** the shared LED override with `hot_cues`.
+6. **Live tests** (`tests/`, needs `CDJ_EMULATOR`):
+   - The key sequences give the expected `0x0CE6C938` bits.
+   - Jog movement in FX mode leaves the stock player's position and speed unchanged.
+   - The DSP output differs from clean while an effect is on and matches it after release.
+7. **TRANS** (see below): add it once JET and WAH work, then measure how often the runtime
+   SHI command goes out. That rate limits the gate edges.
+
+## Risks
+
+- **Jog masking is the fragile part:** the raw-frame edit, the ISR timing and the checksum.
+  If it can't be made safe, a fallback is to accept the stock jog behaviour and take depth
+  from the rotary selector instead. That's worse to play, but needs no masking.
+- **Hardware:** everything so far is static or the standalone DSP bench. The full emulator
+  and a real deck still have to confirm the sound, the CPU load and the LED look.
+- **Shared BEAT keys** with `hot_cues`, `loop_roll` and `beat_jump`: the filter order and the
+  mutual exclusion need tests.
