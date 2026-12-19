@@ -15,7 +15,7 @@ CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). L
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod offered by this patcher, including the USB link, has been tested on a CDJ-850, except exFAT support in the Experimental build, which has run in the emulator only. The Experimental build adds features that still have kinks to iron out. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod offered by this patcher, including the USB link, has been tested on a CDJ-850, except four in the Experimental build (exFAT support, the two USB decode-buffer changes and the shorter MEMORY CALL prefill), which have run in the emulator only. The Experimental build adds features that still have kinks to iron out. Keep the original update for recovery.
 
 ## How to use it
 
@@ -32,7 +32,7 @@ Your firmware file never leaves your computer. All the patching happens in the b
 | Build | What you get |
 |---|---|
 | **Standard** | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump and exFAT USB sticks. All but exFAT are tested on a CDJ-850 (exFAT has run in the emulator only), and they still have kinks to iron out. |
+| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
 | **Restore stock** | The unmodified Pioneer v1.13 firmware with a new version number, to roll back over a modded build. |
 
 ### Switching mods on the deck
@@ -80,6 +80,9 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Faster USB WAV decode** | Byte-swaps only the PCM the USB WAV decoder produced, and decodes each block in one pass. Decoded audio is unchanged. | Nothing to do. |
 | **Beat Jump (prototype)** | **BEAT SELECT + SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **SEARCH**. |
 | **exFAT USB sticks (emulator tested only)** | Mounts exFAT sticks (MBR, GPT or unpartitioned) for browsing, the rekordbox database, playback and the deck's own writes (hot cues, settings), as on FAT. Not yet run on a real deck. See [exFAT USB support](#exfat-usb-support). | Insert the stick. Firmware updates still need FAT32. |
+| **Faster USB decode buffering (emulator tested only)** | The USB decoders write their output through the cached address of the decode buffer, and at 44.1 kHz the decoded block goes straight into the PCM ring (one copy less). Decoded audio is unchanged. See [cached_decode_buf](mods/cached_decode_buf/README.md) and [pcm_zero_copy](mods/pcm_zero_copy/README.md). | Nothing to do. |
+| **Shorter MEMORY CALL prefill (emulator tested only)** | After a USB MEMORY CALL (and hot-cue or Beat Jump restarts) playback resumes once 2.4 s are buffered instead of 5.3 s. See the [mod README](mods/fast_prefill/README.md). | Nothing to do. |
+| **Loop cleared on track load** | Stock fix: loading a track clears the previous track's loop, so RELOOP/EXIT and the BEAT LEDs start clean. See the [mod README](mods/loop_load_reset/README.md). | Nothing to do. |
 
 ## Play from a computer: USBdjLink
 
