@@ -14,17 +14,32 @@
  *   BEAT 4  TRANS (VINYL) / ROLL (CDJ; USB only, else ROLL: USB ONLY)
  *   BEAT 8  HOLD on / off
  * Pressing the selected effect's key again turns it off; another effect key
- * switches and resets the depth. The name flashes on the dot matrix.
+ * switches and resets the depth. HOLD stays across effect keys, and goes off
+ * with FX mode and with the off conditions below. The name flashes on the dot matrix. In FX
+ * mode the BEAT LEDs show the effect instead of the beat loop: the selected
+ * effect's key lit, blinking while it sounds, BEAT 8 lit while HOLD is on, the
+ * rest dark (jog_fx_leds, after display_stage_navigation_leds). Changing
+ * the jog mode swaps the effect as the CDJ-400's shared keys do (JET <->
+ * BUBBLE, ROLL <-> TRANS; WAH stays WAH and plays the new mode's way).
  *
- * Depth. While an effect is selected and the deck plays (state 3 or 4), the
- * jog sets the depth and nothing else: each panel frame adds the signed
- * jog_pos delta (x JF_GAIN_Q8 / 256) to an accumulator clamped to +-255. In
- * VINYL jog mode only turns while the top is touched count; in CDJ jog mode
- * every turn does. When the hand leaves (VINYL: touch released; CDJ: the jog
- * stopped) and HOLD is off, JET and BUBBLE decay back to 0 at
- * JF_DECAY_Q8 / 256 units a millisecond and WAH clears, as on the CDJ-400.
- * Word 0 then carries effect | sign (0x1000, turned backwards) | |depth|, and
- * nothing at depth 0 (an effect at depth 0 is not transparent, [bench]).
+ * The two jog modes play the effects as the CDJ-400 does (its manual:
+ * "Digital Jog Break" in CDJ mode, "Scratch Jog Effect" in VINYL mode):
+ *
+ * CDJ mode, JET and WAH (effect_jog_update_3f4f8). While the deck plays
+ * (state 3 or 4) a touch on the platter arms the depth; from then each panel
+ * frame adds the signed jog_pos delta (x JF_GAIN_Q8 / 256) to an accumulator
+ * clamped to +-255, and the jog does nothing else. Once the hand is off and
+ * the jog stopped, HOLD off, the depth falls back to 0 at the CDJ-400's 1.1134
+ * units a millisecond (JF_DECAY_Q8) and a new touch is needed to arm it. An
+ * unarmed jog is stock's: turns bend the pitch, also while the depth falls. Word
+ * 0 carries JET 0x0100 or WAH 0x0200 | sign (0x1000, turned backwards) |
+ * |depth|, and nothing at depth 0 (not transparent, [bench]).
+ *
+ * VINYL mode, BUBBLE, WAH and TRANS (build_dsp_fx_word_vinyl_67a8c). The
+ * platter is left to stock: touching it brakes and turning it scratches. The
+ * effect sounds while the platter is held, or all the time with HOLD, at a
+ * fixed depth (turns set none): BUBBLE 0x0900 | 0xE0 held, 0xC0 on HOLD; WAH
+ * 0x0A00 (WAH plus the variant bit) | 0x95 held, 0x80 on HOLD; TRANS's gate.
  *
  * The jog itself. jog_fx_unpack replaces FUN_0C0D60BC on pool 0x0C0ED24C
  * (read only at 0x0C0ED1D6 in the playertask loop). That function copies the
@@ -35,9 +50,10 @@
  * at it for the call and puts the pool word back. No checksum is checked
  * after the ISR (0x0C0FA1DE checks it before the copy). The jog position the
  * stock code sees is live - offset, where offset grows by every delta taken
- * for the depth: the stock code sees a still platter while an effect plays
- * and no jump when it stops. While masked the jog period reads 0 (stopped)
- * and the touch, forward and moving bits are clear.
+ * for the depth: the stock code sees a still platter while a CDJ-mode effect
+ * is armed (JET, WAH) or held (ROLL) and no jump when it stops. While masked
+ * the jog period reads 0 (stopped) and the touch, forward and moving bits are
+ * clear.
  *
  * Word 0 (0x0CE6C938): one read-modify-write after the stock call, IRQs
  * masked, keeping bits 15, 13 and 10 (HOLD, the masked bit, reverse; the
@@ -47,14 +63,10 @@
  * muted ([bench]: 0x4800 silences the DSP program). jog_fx_shi_send, on pool
  * 0x0C014EDC (DjControlTask's runtime SHI send, read only at 0x0C014E08), sets
  * the gate before each send, so it follows the send rate (the task waits 3 or
- * 10 ticks). The gate is locked to the track: each slice of JF_TRANS_DIV per
- * beat plays its first half and mutes its second, so the downbeat sounds.
- * The beat comes, in order of preference, from the rekordbox grid in RAM at
- * the read position (USB, the deck's tempo grid), the base BPM anchored at
- * the track time TRANS started, or the CDJ-400's free 48/48 ms clock. Track
- * time is the read position (c850_read_pos, 525 blocks a second), so pitch,
- * Master Tempo, reverse and jumps need nothing more. The jog is masked as for
- * the other effects but sets no depth.
+ * 10 ticks). As on the CDJ-400 (0x3101C88E) it runs only while the platter is
+ * held or with HOLD, on a free clock: 48 ms open and 48 muted, 37 ms each
+ * while the held jog turns at 200 % or more (HOLD forces 48), restarting after
+ * each pair. It does not follow the BPM.
  *
  * Both tasks write word 0 through jf_w0_apply (IRQs masked): the jog bits of
  * the playertask and the gate bits of DjControlTask, never one without the
@@ -82,9 +94,9 @@
  * other effects.
  *
  * Off: FX mode disarmed (also by hot-cue mode), the source or the track
- * (length) changes, BEAT 1's effect or TRANS after the jog mode changed. Not playing
- * or looping (state 3, or 4 on USB: on CD 4 is a pause) suspends the effect:
- * no bits, no masking, depth 0.
+ * (length) changes; TRANS on CD when the jog mode goes to CDJ (ROLL is USB
+ * only). Not playing or looping (state 3, or 4 on USB: on CD 4 is a pause)
+ * suspends the effect: no bits, no masking, depth 0.
  *
  * Integer only (no FPU).
  */
@@ -114,15 +126,14 @@
 #define JF_MT_BIT           0x00400000u /* word 1 (C850_DSP_TARGET_SPEED): Master Tempo */
 enum { RL_IDLE, RL_START, RL_ROLL, RL_LAND, RL_LANDED, RL_EXIT };
 
-#define JF_TRANS_DIV        4u          /* slices per beat: 1/4 beat (117 ms at 128 BPM) */
 #define JF_TRANS_FREE_MS    48u         /* the CDJ-400's free clock: 48 ms open, 48 ms muted */
-#define JF_BPM_CLAMP_STOCK  1800u       /* base BPM clamp (180.0), as quant_loops */
-#define JF_BPM_CLAMP_BPM999 9990u       /* with mods/bpm999 */
-#define JF_GRID_WINDOW_OK   C850_U32(C850_GRID_CTX + 0x70)
+#define JF_TRANS_FAST_MS    37u         /* ... while the jog turns at 200 % or more */
 #define JF_BUILD_SHI        C850_FN(C850_DSP_BUILD_RUNTIME_SHI, u32, (u32, u32, u32, u32))
+#define JF_PACK_SAVED_CUES  C850_FN(C850_DISPLAY_PACK_SAVED_CUES, u32, (u32, u32, u32, u32))
+#define JF_LED_BLINK_MS     250u        /* on and off while the effect sounds */
 
 #define JF_GAIN_Q8          128         /* depth units per jog count x 256 [todo: calibrate] */
-#define JF_DECAY_Q8         256         /* JET/BUBBLE units per ms x 256: full to 0 in ~255 ms */
+#define JF_DECAY_Q8         285         /* JET/WAH units per ms x 256: the CDJ-400's 1.1134 (229 ms from full) */
 #define JF_MAX_Q8           (255 << 8)
 #define JF_W0_KEEP          (C850_W0_HOLD | 0x2000u | C850_W0_REVERSE)
 #define JF_BEATS            (C850_K1_BEAT1 | C850_K1_BEAT2 | C850_K1_BEAT4 | C850_K1_BEAT8)
@@ -137,13 +148,16 @@ s32 jog_fx_acc;                         /* Q8, +-JF_MAX_Q8 */
 u16 jog_fx_w0;                          /* the bits last written to word 0 */
 u16 jog_fx_jog_bits;                    /* depth bits from the jog (playertask) */
 u16 jog_fx_trans_bits;                  /* TRANS gate bits (DjControlTask) */
-u8 jog_fx_trans_src;                    /* 1 grid, 2 base BPM, 3 free clock */
 u32 jog_fx_sends;                       /* runtime SHI sends seen (pool 0x0C014EDC) */
 u32 jog_fx_trans_edges;                 /* gate changes */
 u16 jog_fx_offset;                      /* stock sees jog_pos - offset */
 u32 jog_fx_calls;
 u32 jog_fx_selects;
 u8 jog_fx_touched;                      /* the raw jog touch of the last frame */
+u8 jog_fx_vinyl_mode;                   /* the jog mode of the last frame (1 VINYL) */
+u8 jog_fx_engaged;                      /* CDJ mode: a touch armed the depth (0x31ED6408/640A) */
+u8 jog_fx_vinyl_on;                     /* VINYL mode: the scratch effect sounds (held or HOLD) */
+u8 jog_fx_jog_fast;                     /* the jog turns at 200 % or more */
 volatile u8 jog_fx_roll_phase;          /* RL_* */
 volatile u32 jog_fx_roll_len;           /* loop length now, blocks */
 volatile u32 jog_fx_roll_start;         /* first block of the roll loop */
@@ -170,7 +184,6 @@ static u32 jf_length_at;
 static u32 jf_last_ms;
 static u8 jf_trans_on;                  /* TRANS was running at the last send */
 static u8 jf_trans_mute;
-static u32 jf_trans_t0;                 /* track ms at TRANS start (base BPM clock) */
 static u32 jf_trans_tick0;              /* tick at TRANS start (free clock) */
 static u8 jf_roll_counting;
 static u8 jf_roll_wait;
@@ -181,29 +194,64 @@ static u32 jf_u16(const u8 *f, u32 o)
     return ((u32)f[o] << 8) | f[o + 1];
 }
 
-/* Word-0 bits of the current effect and accumulator. */
+/* VINYL mode's scratch effects (build_dsp_fx_word_vinyl_67a8c): BUBBLE and
+ * WAH at a fixed depth, higher while the platter is held than on HOLD. */
+#define JF_BUBBLE_HELD      0xE0u
+#define JF_BUBBLE_HOLD      0xC0u
+#define JF_WAH_HELD         0x95u
+#define JF_WAH_HOLD         0x80u
+#define JF_JOG_FAST_PERIOD  278u        /* period at 200 % (556 = 100 %): TRANS's 37 ms phases */
+
+/* The effect is one of VINYL mode's scratch effects (BUBBLE, VINYL WAH, TRANS). */
+static int jf_scratch_fx(void)
+{
+    u32 e = jog_fx_effect;
+
+    return e == JF_BUBBLE || e == JF_TRANS || (e == JF_WAH && jog_fx_vinyl_mode);
+}
+
+/* Word-0 bits of the current effect. CDJ mode (Digital Jog Break): JET or WAH
+ * | sign | the jog depth. VINYL mode (Scratch Jog Effect): BUBBLE 0x0900 or
+ * WAH 0x0A00 at a fixed depth while the platter is held or on HOLD; TRANS's
+ * bits come from the send. */
 u32 jog_fx_bits(void)
 {
-    static const u16 kind[4] = { 0, C850_W0_JET, C850_W0_WAH, C850_W0_JET | C850_W0_VARIANT };
     s32 a = jog_fx_acc;
-    u32 depth;
+    u32 e = jog_fx_effect, depth;
 
-    if (!jog_fx_running || jog_fx_effect == JF_NONE || jog_fx_effect > JF_BUBBLE)
+    if (!jog_fx_running)
+        return 0;
+    if (e == JF_BUBBLE || (e == JF_WAH && jog_fx_vinyl_mode)) {
+        if (!jog_fx_vinyl_on)
+            return 0;
+        if (e == JF_BUBBLE)
+            return C850_W0_JET | C850_W0_VARIANT | (jog_fx_touched ? JF_BUBBLE_HELD : JF_BUBBLE_HOLD);
+        return C850_W0_WAH | C850_W0_VARIANT | (jog_fx_touched ? JF_WAH_HELD : JF_WAH_HOLD);
+    }
+    if (e != JF_JET && e != JF_WAH)
         return 0;
     depth = (u32)(a < 0 ? -a : a) >> 8;
     if (depth == 0)
         return 0;
-    return kind[jog_fx_effect] | (a < 0 ? C850_W0_SIGN : 0u) | (depth > 255u ? 255u : depth);
+    return (e == JF_JET ? C850_W0_JET : C850_W0_WAH) | (a < 0 ? C850_W0_SIGN : 0u) |
+           (depth > 255u ? 255u : depth);
 }
 
-/* One panel frame: update the depth from the jog and edit the frame the stock
- * code will read. `vinyl`: 1 in VINYL jog mode. Returns the word-0 bits. */
+static s32 jf_add(s32 delta)
+{
+    s32 a = jog_fx_acc + delta * JF_GAIN_Q8;
+
+    return a > JF_MAX_Q8 ? JF_MAX_Q8 : a < -JF_MAX_Q8 ? -JF_MAX_Q8 : a;
+}
+
+/* One panel frame: update the effect from the jog and edit the frame the
+ * stock code will read. `vinyl`: 1 in VINYL jog mode. Returns the word-0 bits. */
 u32 jog_fx_frame(u8 *f, u32 now_ms, u32 vinyl)
 {
-    u32 live = jf_u16(f, C850_RX1_JOG_POS), shown, el;
+    u32 live = jf_u16(f, C850_RX1_JOG_POS), shown, el, period = jf_u16(f, C850_RX1_JOG_PERIOD);
     u32 btn = f[C850_RX1_BTN_HI];
     s32 delta;
-    int touched, held;
+    int touched, moving, mask = 0;
 
     if (!jf_seeded) {
         jf_prev = (u16)live;
@@ -217,35 +265,48 @@ u32 jog_fx_frame(u8 *f, u32 now_ms, u32 vinyl)
     if (el > 100u)
         el = 100u;
     touched = (btn & C850_RX1_BTN_TOUCH) != 0;
+    moving = delta != 0 || (btn & C850_RX1_BTN_MOVE) != 0;
 
     jog_fx_touched = (u8)touched;
-    if (jog_fx_running && jog_fx_effect == JF_TRANS) {
-        jog_fx_acc = 0;                 /* no depth: the jog is only kept from scratching */
-    } else if (jog_fx_running && jog_fx_effect == JF_ROLL) {
-        if (touched) {                  /* ROLL: only turns while touched count; release clears */
-            s32 a = jog_fx_acc + delta * JF_GAIN_Q8;
-            jog_fx_acc = a > JF_MAX_Q8 ? JF_MAX_Q8 : a < -JF_MAX_Q8 ? -JF_MAX_Q8 : a;
-        } else {
-            jog_fx_acc = 0;
-        }
-    } else if (jog_fx_running) {
-        if (!vinyl || touched) {
-            s32 a = jog_fx_acc + delta * JF_GAIN_Q8;
-            jog_fx_acc = a > JF_MAX_Q8 ? JF_MAX_Q8 : a < -JF_MAX_Q8 ? -JF_MAX_Q8 : a;
-        }
-        held = vinyl ? touched : (delta != 0 || (btn & C850_RX1_BTN_MOVE));
-        if (!held && !jog_fx_hold) {
-            if (jog_fx_effect == JF_WAH) {
-                jog_fx_acc = 0;
-            } else {
-                s32 d = (s32)el * JF_DECAY_Q8, a = jog_fx_acc;
-                jog_fx_acc = a > d ? a - d : a < -d ? a + d : 0;
-            }
-        }
-    } else {
+    jog_fx_vinyl_mode = (u8)(vinyl != 0);
+    jog_fx_jog_fast = (u8)(moving && period != 0u && period <= JF_JOG_FAST_PERIOD);
+    if (!jog_fx_running) {
         jog_fx_acc = 0;
+        jog_fx_engaged = 0;
+        jog_fx_vinyl_on = 0;
+    } else if (jf_scratch_fx()) {
+        /* VINYL mode: the platter scratches as stock; the effect sounds while
+         * it is held, or all the time with HOLD; turns set no depth */
+        jog_fx_acc = 0;
+        jog_fx_engaged = 0;
+        jog_fx_vinyl_on = (u8)(touched || jog_fx_hold);
+    } else if (jog_fx_effect == JF_ROLL) {
+        /* only turns while touched count (and are hidden); release clears,
+         * and untouched turns bend as stock */
+        mask = touched;
+        jog_fx_acc = touched ? jf_add(delta) : 0;
+    } else {
+        /* CDJ mode JET, WAH (effect_jog_update_3f4f8): a touch arms the
+         * depth, turns move it, and once the hand is off and the jog stopped
+         * it falls back to 0 unless HOLD. Only an armed jog is hidden from
+         * stock: before the touch and after the release turns bend as stock
+         * (and the depth goes on falling while they do). */
+        jog_fx_vinyl_on = 0;
+        if (touched)
+            jog_fx_engaged = 1;
+        if (jog_fx_engaged) {
+            mask = 1;
+            jog_fx_acc = jf_add(delta);
+        }
+        if (!touched && !moving && !jog_fx_hold)
+            jog_fx_engaged = 0;
+        if (!jog_fx_engaged && !jog_fx_hold) {
+            s32 d = (s32)el * JF_DECAY_Q8, a = jog_fx_acc;
+
+            jog_fx_acc = a > d ? a - d : a < -d ? a + d : 0;
+        }
     }
-    if (jog_fx_running) {
+    if (mask) {
         jog_fx_offset = (u16)(jog_fx_offset + delta);
         f[C850_RX1_JOG_PERIOD] = 0;
         f[C850_RX1_JOG_PERIOD + 1] = 0;
@@ -272,10 +333,32 @@ static void jf_off_conditions(void)
     if (jog_fx_effect == JF_NONE)
         return;
     if (!c850_ui_jog_fx_armed() || C850_SOURCE_INDEX != jf_source_at ||
-        C850_TRACK_LENGTH != jf_length_at ||
-        (jog_fx_effect != JF_WAH && C850_JOG_MODE_VINYL != jf_vinyl_at)) {
+        C850_TRACK_LENGTH != jf_length_at) {
         jog_fx_effect = JF_NONE;
         jog_fx_acc = 0;
+        jog_fx_hold = 0;                /* a new start: HOLD does not carry over */
+        return;
+    }
+    if (C850_JOG_MODE_VINYL != jf_vinyl_at) {
+        /* the CDJ-400's keys are shared: JET/BUBBLE and ROLL/TRANS follow the
+         * jog mode, WAH stays WAH (and plays the other mode's way) */
+        u32 v = C850_JOG_MODE_VINYL == 1u, e = jog_fx_effect;
+        const char *name = 0;
+
+        if (e == JF_JET && v)
+            e = JF_BUBBLE, name = "BUBBLE";
+        else if (e == JF_BUBBLE && !v)
+            e = JF_JET, name = "JET";
+        else if (e == JF_ROLL && v)
+            e = JF_TRANS, name = "TRANS";
+        else if (e == JF_TRANS && !v)
+            e = C850_IS_USB_MODE == 1u ? JF_ROLL : JF_NONE, name = e ? "ROLL" : "ROLL: USB ONLY";
+        jog_fx_effect = (u8)e;
+        jog_fx_acc = 0;
+        jog_fx_engaged = 0;
+        jf_vinyl_at = (u8)C850_JOG_MODE_VINYL;
+        if (name)
+            c850_ui_flash(name);
     }
 }
 
@@ -539,107 +622,29 @@ u32 jog_fx_unpack(void)
 
 /* ---- TRANS: the mute gate, from DjControlTask's runtime SHI send ---- */
 
-static u32 jf_window_n(void)
-{
-    u32 total = C850_GRID_BEAT_COUNT, first = (u32)C850_GRID_WINDOW_INDEX * 500u, n;
-
-    if (total <= first)
-        return 0;
-    n = total - first;
-    return n > 1000u ? 1000u : n;
-}
-
-/* Did this grid give the deck's tempo (quant_loops_grid_ok's proof): the base
- * BPM word holds (BPMx100 + 5) / 10 of a beat near `i`, or its clamp. */
-static int jf_grid_ok(int i, u32 n)
-{
-    u32 base = C850_BPM_BASE_TENTHS;
-    int j;
-
-    if (JF_GRID_WINDOW_OK == 0 || base == 0)
-        return 0;
-    for (j = i - 8; j <= i + 8; j++) {
-        u32 t;
-        if (j < 0 || (u32)j >= n)
-            continue;
-        t = (C850_GRID_BPM100(j) + 5u) / 10u;
-        if (t == base || (t > base && (base == JF_BPM_CLAMP_STOCK || base == JF_BPM_CLAMP_BPM999)))
-            return 1;
-    }
-    return 0;
-}
-
-/* The gate at track time t_ms from the beat grid in RAM: 1 muted, 0 open, -1
- * the grid cannot say (no USB grid, not the deck's tempo grid, before the first
- * beat, past the window). `div` slices a beat, each open first, then muted.
- * Read-only: never pages the window. */
-int jog_fx_trans_grid(u32 t_ms, u32 div)
-{
-    u32 n = jf_window_n(), lo, hi, len, t0;
-
-    if (C850_IS_USB_MODE != 1u || n < 2u || t_ms < C850_GRID_TIME_MS(0))
-        return -1;
-    if (t_ms >= C850_GRID_TIME_MS(n - 1u)) {
-        if ((u32)C850_GRID_WINDOW_INDEX * 500u + n < C850_GRID_BEAT_COUNT)
-            return -1;                  /* another window holds the beat */
-        lo = n - 1u;
-    } else {
-        lo = 0;
-        hi = n - 1u;                    /* t[lo] <= t_ms < t[hi] */
-        while (hi - lo > 1u) {
-            u32 mid = (lo + hi) >> 1;
-            if (C850_GRID_TIME_MS(mid) <= t_ms)
-                lo = mid;
-            else
-                hi = mid;
-        }
-    }
-    if (!jf_grid_ok((int)lo, n))
-        return -1;
-    t0 = C850_GRID_TIME_MS(lo);
-    if (lo + 1u < n)
-        len = C850_GRID_TIME_MS(lo + 1u) - t0;
-    else
-        len = C850_GRID_BPM100(lo) ? 6000000u / C850_GRID_BPM100(lo) : 0u;
-    if (len == 0)
-        return -1;
-    return (int)(((t_ms - t0) * 2u * div / len) & 1u);
-}
-
 /* The TRANS bits for this send (0 when TRANS is not running). */
 static u32 jf_trans_gate(void)
 {
-    u32 now = C850_TICK_MS, usb = C850_IS_USB_MODE == 1u, t = 0, base = C850_BPM_BASE_TENTHS;
-    int m = -1;
+    u32 now = C850_TICK_MS, ph, el, m;
 
-    if (!jog_fx_running || jog_fx_effect != JF_TRANS) {
+    if (!jog_fx_running || jog_fx_effect != JF_TRANS || !jog_fx_vinyl_on) {
         jf_trans_on = 0;
         return 0;
     }
-    if (usb)
-        t = c850_read_pos() * 40u / 21u;            /* blocks (525 a second) to track ms */
     if (!jf_trans_on) {
         jf_trans_on = 1;
-        jf_trans_t0 = t;
         jf_trans_tick0 = now;
     }
-    if (usb)
-        m = jog_fx_trans_grid(t, JF_TRANS_DIV);
-    if (m >= 0) {
-        jog_fx_trans_src = 1;
-    } else if (usb && base) {
-        u32 len = 600000u / base, d;                /* one beat of track ms at the base BPM */
-        s32 sd = (s32)(t - jf_trans_t0);
-
-        d = (u32)(sd < 0 ? -sd : sd) % len;
-        if (sd < 0 && d)
-            d = len - d;                            /* played backwards past the anchor */
-        m = (int)((d * 2u * JF_TRANS_DIV / len) & 1u);
-        jog_fx_trans_src = 2;
-    } else {
-        m = (int)(((now - jf_trans_tick0) / JF_TRANS_FREE_MS) & 1u);
-        jog_fx_trans_src = 3;
+    /* the CDJ-400's free clock (0x3101C88E): phases of 48 ms, 37 ms while the
+     * jog turns at 200 % or more (HOLD forces 48), restarting after each open
+     * and muted pair */
+    ph = jog_fx_jog_fast && !jog_fx_hold ? JF_TRANS_FAST_MS : JF_TRANS_FREE_MS;
+    el = now - jf_trans_tick0;
+    if (el >= 2u * ph) {
+        jf_trans_tick0 = now;
+        el = 0;
     }
+    m = el >= ph;
     if ((u8)m != jf_trans_mute) {
         jf_trans_mute = (u8)m;
         jog_fx_trans_edges++;
@@ -682,6 +687,52 @@ u32 jog_fx_shi_send(u32 a, u32 b, u32 c, u32 d)
     return r;
 }
 
+/* ---- LEDs: pool 0x0C063130, display_pack_saved_cues in display_stage_status ---- */
+
+u8 jog_fx_leds_shown;                   /* the BEAT LED nibble of the last pass */
+u32 jog_fx_led_passes;
+
+/* The BEAT LED nibble for FX mode: BEAT 1 JET/BUBBLE, BEAT 2 WAH, BEAT 4
+ * ROLL/TRANS, lit while selected and blinking while the effect sounds (word-0
+ * bits on), BEAT 8 HOLD. */
+u32 jog_fx_led_bits(u32 now)
+{
+    u32 e = jog_fx_effect, m = 0;
+
+    if (e == JF_JET || e == JF_BUBBLE)
+        m = 1u;
+    else if (e == JF_WAH)
+        m = 2u;
+    else if (e == JF_TRANS || e == JF_ROLL)
+        m = 4u;
+    if (m && jog_fx_w0 && (now / JF_LED_BLINK_MS) & 1u)
+        m = 0;
+    if (jog_fx_hold)
+        m |= 8u;
+    return m;
+}
+
+/* DisplayTask calls display_pack_saved_cues right after
+ * display_stage_navigation_leds staged the beat-loop LEDs (S[0x13] bits 0..3)
+ * and before panel_tx_build_status_pages copies them, so in FX mode this
+ * replaces the stagers' nibble for that pass. While ROLL's stock loop plays,
+ * RELOOP (S[0x12] bit 0) stays dark: the loop is the effect's. The pool word is
+ * in the boot-critical closure: a gated boot pool (players/cdj850.py). */
+u32 jog_fx_leds(u32 a, u32 b, u32 c, u32 d)
+{
+    u32 r = JF_PACK_SAVED_CUES(a, b, c, d), m;
+
+    if (c850_ui_jog_fx_armed()) {
+        m = jog_fx_led_bits(C850_TICK_MS);
+        C850_LEDS_PAGE2_B7 = (u8)((C850_LEDS_PAGE2_B7 & 0xF0u) | m);
+        if (jog_fx_roll_phase != RL_IDLE)
+            C850_LEDS_PAGE2_B6 &= (u8)~1u;
+        jog_fx_leds_shown = (u8)m;
+        jog_fx_led_passes++;
+    }
+    return r;
+}
+
 /* ---- keys: the shared filter chain c850_ui_keys (pool 0x0C0ED038) ---- */
 
 static void jf_effect_key(u32 effect, const char *name)
@@ -708,6 +759,7 @@ static void jog_fx_key_filter(const u16 *k, const u16 *p, u16 *own)
         if (!on) {
             jog_fx_effect = JF_NONE;
             jog_fx_acc = 0;
+            jog_fx_hold = 0;
         }
         c850_ui_flash(on ? "JOG FX ON" : "JOG FX OFF");
         return;

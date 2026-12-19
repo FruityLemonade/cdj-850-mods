@@ -258,6 +258,11 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
 #define C850_LEDS_PAGE2_B5      C850_U8(0x0C9D0AE9)  /* LOOP IN 0x20, LOOP OUT 0x40 */
 #define C850_LEDS_PAGE2_B6      C850_U8(0x0C9D0AEA)  /* bit 0 RELOOP */
 #define C850_LEDS_PAGE2_B7      C850_U8(0x0C9D0AEB)  /* bits 0..3 beat-loop 1/2/4/8 */
+/* display_pack_saved_cues, called by display_stage_status right after
+ * display_stage_navigation_leds and before panel_tx_build_status_pages: its
+ * pool word is the override point for S[0x12]/S[0x13] (a gated boot pool) */
+#define C850_DISPLAY_PACK_SAVED_CUES 0x0C06664Eu
+#define C850_POOL_DISPLAY_PACK_SAVED_CUES 0x0C063130u  /* read only at 0x0C062FF2 [static] */
 
 /* ---- Settings record (section 4b.6) ---- */
 #define C850_SETTINGS           0x0C9DA23C           /* 0x58 bytes, flash log at 0x3F8000; never set
