@@ -11,12 +11,11 @@
   the frame the stock code reads shows a still platter, and on release both decay at 1.1134 a
   millisecond unless HOLD keeps them; in VINYL mode (Scratch Jog Effect) BUBBLE and WAH sound
   only while the platter is held or on HOLD, at the CDJ-400's fixed depths (0x09E0/0x09C0,
-  0x0A95/0x0A80), and the platter stays stock's; TRANS sets no depth and its grid gate
-  (jog_fx_trans_grid) mutes the second half of each quarter-beat slice; ROLL's loop length and
+  0x0A95/0x0A80), and the platter stays stock's; TRANS sets no depth; ROLL's loop length and
   DSP rate;
 * live (QEMU + a FAT16 stick): BEAT SELECT + VINYL arms FX mode; in VINYL jog mode BEAT 1 BUBBLE
   sounds 0x09E0 only while held, with the stock brake, BEAT 2 WAH 0x0A95 held and 0x0A80 on HOLD,
-  BEAT 4 TRANS gates on the free 48/48 ms clock only while held; the jog-mode change turns TRANS
+  BEAT 4 TRANS gates on the free 48/48 ms clock only while held or on HOLD; the jog-mode change turns TRANS
   into ROLL, whose touch loops a quarter beat at the DSP rate and lands on the shadow; BEAT 1 in
   CDJ mode is JET, which decays after the touch, and back in VINYL mode it is BUBBLE again.
 """
@@ -133,7 +132,7 @@ def test_composes_with_the_branch_mods():
 def test_payload_has_no_fpu_code_small_frames_and_fits():
     p = payloadbuild.build(["jog_fx"], "cdj850")
     end = p.symbols["__bss_start"] - 0x0DE00020
-    for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits", "jog_fx_shi_send", "jog_fx_trans_grid",
+    for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits", "jog_fx_shi_send",
                  "jog_fx_roll_blocks", "jog_fx_out_hook", "jog_fx_roll_rate", "jog_fx_roll_dsp_depth"):
         at = payloadbuild.lookup(p.symbols, name) - 0x0DE00020
         assert at < end and not [w for w in struct.unpack(">24H", p.blob[at:at + 48]) if w >> 12 == 0xF], name
@@ -297,84 +296,6 @@ def test_trans_leaves_the_platter_to_stock_and_sets_no_depth():
     assert r["bits"] == 0 and r["acc"] == 0                       # the gate bits come from the send
     assert r["shown"] == f.pos and r["period"] == 556 and r["btn"] & 0x2000
     assert f.mem.read(f.sym("jog_fx_vinyl_on"), 1)[0] == 1
-
-
-# ---- the TRANS grid gate ----
-
-GRID_CTX, BASE_TENTHS, USB_MODE = 0x0C9D24FC, 0x0C9D23EC, 0x0CE6D25A
-
-
-def _grid_mem(p, entries, usb=1, window_ok=1, base=None, total=None):
-    mem = Memory()
-    mem.add(0x0DE00020, p.blob)
-    mem.add(0x0DDFF000, bytes(0x1000))
-    ctx = bytearray(0x7C + 8 * 1000)
-    struct.pack_into(">I", ctx, 0x70, window_ok)
-    struct.pack_into(">I", ctx, 0x74, len(entries) if total is None else total)
-    for i, e in enumerate(entries):
-        struct.pack_into(">HHI", ctx, 0x7C + 8 * i, *e)
-    mem.add(GRID_CTX, ctx)
-    mem.add(BASE_TENTHS, struct.pack(">H", (entries[0][1] + 5) // 10 if base is None else base))
-    mem.add(USB_MODE, bytes([usb]))
-    return mem
-
-
-def _gate(p, mem, t_ms, div=4):
-    cpu = Sh2a(mem)
-    cpu.r[15] = 0x0DDFFF00
-    cpu.r[4], cpu.r[5] = t_ms, div
-    cpu.run(payloadbuild.lookup(p.symbols, "jog_fx_trans_grid"), Sh2a.RET)
-    return cpu.r[0] - (1 << 32) if cpu.r[0] >> 31 else cpu.r[0]
-
-
-def ref_gate(entries, t, base, div=4):
-    times = [e[2] for e in entries]
-    if t < times[0]:
-        return -1
-    i = max(k for k in range(len(times)) if times[k] <= t)
-    if not any((entries[j][1] + 5) // 10 == base for j in range(max(0, i - 8), min(len(entries), i + 9))):
-        return -1                                                 # not the deck's tempo grid here
-    T = times[i + 1] - times[i] if i + 1 < len(times) else 6000000 // entries[i][1]
-    return ((t - times[i]) * 2 * div // T) & 1
-
-
-def _const(bpm100, first, n):
-    return [(k % 4 + 1, bpm100, first + round(k * 6000000 / bpm100)) for k in range(n)]
-
-
-@needs_toolchain
-@pytest.mark.parametrize("name", ["128.00", "127.96", "120->133.33"])
-def test_trans_gate_follows_the_grid(name):
-    p = payloadbuild.build(["jog_fx"], "cdj850")
-    if name == "120->133.33":
-        e = _const(12000, 350, 40)
-        t = e[-1][2]
-        e += [(k % 4 + 1, 13333, t + round((k + 1) * 6000000 / 13333)) for k in range(40)]
-        base = 1200
-    else:
-        e = _const(int(round(float(name) * 100)), 350, 80)
-        base = (e[0][1] + 5) // 10
-    mem = _grid_mem(p, e, base=base)
-    for t in range(350, e[-1][2] + 400, 7):
-        assert _gate(p, mem, t) == ref_gate(e, t, base), (name, t)
-    # the first half of every slice plays: the beat itself is open, the slice's second half muted
-    b = e[10][2]
-    T = e[11][2] - b
-    assert _gate(p, mem, b) == 0 and _gate(p, mem, b + T // 8 + 1) == 1 and _gate(p, mem, b + T // 4 + 1) == 0
-    assert _gate(p, mem, b, div=1) == 0 and _gate(p, mem, b + T // 2 + 1, div=1) == 1
-
-
-@needs_toolchain
-def test_trans_gate_gives_up_where_the_grid_cannot_say():
-    p = payloadbuild.build(["jog_fx"], "cdj850")
-    e = _const(12800, 350, 80)
-    assert _gate(p, _grid_mem(p, e), 100) == -1                   # before the first beat
-    assert _gate(p, _grid_mem(p, e, usb=0), 5000) == -1            # not USB
-    assert _gate(p, _grid_mem(p, e, window_ok=0), 5000) == -1      # no window
-    assert _gate(p, _grid_mem(p, e, base=1000), 5000) == -1        # not the deck's tempo grid
-    assert _gate(p, _grid_mem(p, e, base=0), 5000) == -1           # no base BPM
-    assert _gate(p, _grid_mem(p, e, total=1500), e[-1][2] + 10) == -1   # past the window, more after
-    assert _gate(p, _grid_mem(p, e), e[-1][2] + 10) in (0, 1)      # past the last beat: its BPM
 
 
 # ---- ROLL on the interpreter ----
@@ -679,11 +600,23 @@ def drive(stick, flash, syms):
             words.append(d.rh(WORD0))
             time.sleep(0.03)
         out["trans_words"] = words
-        out["trans_src"] = d.rb(sym("jog_fx_trans_src"))
         out["trans_touched"] = (d.rw(PLAY_FRAME) - f0, d.rw(GUEST_MS) - ms0, d.rb(STATE_USB))
         out["trans_rate"] = (d.rw(sym("jog_fx_trans_edges")) - e0, d.rw(sym("jog_fx_sends")) - s0,
                              d.rw(GUEST_MS) - ms0)
+        # HOLD on, then release: the same free clock goes on
+        d.key("beat_8", dur=120)
+        time.sleep(0.4)
         d.release("jog_touch")
+        time.sleep(0.4)
+        e0, ms0 = d.rw(sym("jog_fx_trans_edges")), d.rw(GUEST_MS)
+        hw = []
+        for _ in range(40):
+            hw.append(d.rh(WORD0))
+            time.sleep(0.03)
+        out["trans_hold_words"] = hw
+        out["trans_hold_rate"] = (d.rw(sym("jog_fx_trans_edges")) - e0, d.rw(GUEST_MS) - ms0)
+        d.key("beat_8", dur=120)                                        # HOLD off: the gate stops
+        _wait(lambda: d.rb(sym("jog_fx_hold")) == 0 and 1, 10)
         time.sleep(0.5)
         out["w0_trans_released"] = d.rh(WORD0)
         # CDJ jog mode: TRANS becomes ROLL (the CDJ-400's shared key)
@@ -797,17 +730,21 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     assert all(w & 0x0B00 == 0x0800 and w & 0x10FF == 0 for w in words), [hex(w) for w in words]
     muted = sum(1 for w in words if w & 0x4000)
     assert 8 <= muted <= 32, [hex(w) for w in words]               # both phases seen, about half each
-    assert r["trans_src"] == 3                                      # held: the CDJ-400's free clock
     frames, ms, st = r["trans_touched"]
     assert st == 3 and ms > 500 and frames * 1000 / ms < 0.25 * 75, (frames, ms, st)  # the stock brake
     edges, sends, ms = r["trans_rate"]
     print("jog_fx live: %d runtime SHI sends in %d ms (%.2f ms apart), %d gate edges" % (sends, ms, ms / max(sends, 1), edges))
     assert sends * 10 >= ms                                         # at least every 10 ms
     assert 0.7 < edges * JF_FREE_MS / ms < 1.2, (edges, ms)         # 48 ms phases
+    hw = r["trans_hold_words"]                                      # on HOLD, the platter free
+    assert all(w & 0x0B00 == 0x0800 and w & 0x10FF == 0 for w in hw), [hex(w) for w in hw]
+    assert 8 <= sum(1 for w in hw if w & 0x4000) <= 32, [hex(w) for w in hw]
+    edges, ms = r["trans_hold_rate"]
+    assert 0.7 < edges * JF_FREE_MS / ms < 1.2, (edges, ms)         # still 48 ms phases, no BPM
     assert r["w0_trans_released"] & 0x4BFF == 0, hex(r["w0_trans_released"])
     # the mod's writes keep stock's bits 15 and 10 as they were (after the brake stock leaves bit 15 clear)
     keep = r["w0_after_brake"] & 0x8400
-    assert all(w & 0x8400 == keep for w in words) and r["w0_trans_released"] & 0x8400 == keep
+    assert all(w & 0x8400 == keep for w in words + hw) and r["w0_trans_released"] & 0x8400 == keep
     # ROLL
     assert r["vinyl_cdj"] == 0 and r["effect5"] == ROLL
     assert r["roll_len0"] == 61                                     # 130.0 BPM, no grid: 78750/1300/4

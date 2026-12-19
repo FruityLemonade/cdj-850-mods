@@ -2,8 +2,8 @@
 
 Status: **partly implemented.** `mods/jog_fx` ([README](../mods/jog_fx/README.md)) has FX mode,
 JET, WAH, BUBBLE, TRANS, ROLL, HOLD and the jog wrapper, tested in the emulator
-(`tests/test_cdj850_jog_fx.py`). The LEDs are still to do. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
-locked to the beat grid.
+(`tests/test_cdj850_jog_fx.py`). The LEDs are still to do. Target: CDJ-850 MAIN 1.13. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS runs
+the CDJ-400's free clock.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
 run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[emulator]** heard in
 the full CDJ-850 emulator, **[todo]** still to check.
@@ -180,7 +180,7 @@ else: turning it must not bend pitch. VINYL mode's effects leave the platter to 
 
 TRANS isn't a DSP effect type. It's a mute gate whose timing comes from MAIN (cdj-850-emulator
 [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82); details in its `docs/cdj400.md`). The CDJ-400 runs it from a
-free clock. On the CDJ-850 the mod should lock it to the beat grid when one is available.
+free clock, and so does the mod. (A first build locked it to the beat grid on HOLD; see Dropped.)
 
 - **On the CDJ-400 [static]:** `FUN_31067A8C` case 2 writes word 0 = `0x0800` (bits 9:8 clear). It adds
   `0x4000` while `0x311155C0` = 1, which the timer at `0x3101C88E` toggles from the 1 ms tick:
@@ -193,15 +193,15 @@ free clock. On the CDJ-850 the mod should lock it to the beat grid when one is a
   during each muted half-slice. Clear both when TRANS turns off. Leave bits 15 and 10 (HOLD,
   reverse) and Master Tempo (word-1 bit 22) alone. The CDJ-850 packer passes bit 14 through.
   The jog doesn't set a depth for TRANS and stays stock's (it scratches, as on the CDJ-400).
-- **As built:** while the top is held the gate runs the CDJ-400's free clock (37 ms phases at
-  200 % or more, period ≤ 278). On HOLD with the top free it uses the grid or the BPM, else the
-  free clock: the one place the mod differs from the CDJ-400.
+- **As built:** while the top is held or HOLD is on, the gate runs the CDJ-400's free clock: 48 ms
+  phases, 37 ms while the held jog turns at 200 % or more (period ≤ 278), 48 forced with HOLD.
+  Live: 28 edges in 1439 ms held and 21 in 1044 ms on HOLD with the top free.
 - **Built:** `jog_fx_send` redirects `0x0C014EDC` to `jog_fx_shi_send`, which sets the gate and
   calls the builder with the caller's r4..r7 (the `jsr/n` at `0x0C014E0A` sets no argument and
   the builder reads none from the stack) **[static]**. The pool word is inside the boot-critical
   closure, so it is a gated boot pool (`mods/players/cdj850.py` `GATED_BOOT_POOLS`, checked by
   `validate.py`). Both tasks write word 0 through one IRQ-masked routine that combines the jog's
-  bits and the gate's. On CD there is no track position, so TRANS uses the free clock there.
+  bits and the gate's.
 - **Where [static]:** redirect the pool words `0x0C014EDC` (read only at `0x0C014E08`) and
   `0x0C0159BC` (read only at `0x0C01589A`) to a wrapper. These are DjControlTask's two runtime
   SHI sends. The wrapper updates the two bits, then calls `dsp_build_runtime_shi_command`
@@ -214,33 +214,17 @@ free clock. On the CDJ-850 the mod should lock it to the beat grid when one is a
     §6), not deck playback, which runs in mode 1. So only the first send matters for the jog
     effects; the wrapper can leave the second pool alone, or keep it so the gate does nothing
     there.
-- **Phase:** `pos = c850_read_pos()` (units of 84 samples, 525 a second), so track time is
-  `t_ms = pos * 40 / 21`, the grid's `time_ms` timebase. The gate then follows pitch, Master
-  Tempo, reverse and jog moves by itself. No latency compensation is needed: the DSP mutes
-  samples on their way in, so the mute reaches the output 46 ms later with the audio fed about
-  5 ms before the command **[bench]**.
-- **With a grid** (the USB track's grid set the tempo, as `quant_loops_grid_ok` checks):
-  - Find beat `i` with `t[i] <= t_ms` by a read-only search of the window in RAM
-    (`quant_loops_beat_at_or_before`). Don't call `grid_find_beat` from the audio task: it can
-    page the window from the file.
-  - `T = t[i+1] - t[i]`; at the end of the window use `6,000,000 / BPMx100` of beat `i`.
-  - With `div` slices per beat, mute when `floor((t_ms - t[i]) * 2 * div / T)` is odd. The
-    first half of every slice plays, so the downbeat always sounds.
-  - `div = 4` by default (117 ms slices at 128 BPM, closest to the CDJ-400's 96 ms). 1/2 and
-    1 beat also work. Finer than 1/8 beat, the 3–10 ms send jitter becomes audible.
-- **Without a grid** (CD, unanalysed track, position outside the window): if `0x0C9D23EC` is not
-  0, use `T = 600,000 / tenths` ms of track time, anchored at the `t_ms` where TRANS was turned
-  on. Otherwise fall back to the CDJ-400's free 48/48 ms clock.
-- **[bench]:** with the CDJ-850 program and the `850` feed (`FX_GATE_BEAT_MS=500`,
-  `FX_GATE_DIV` 1, 2 and 4), the mute stays locked to the second half of each slice; every
-  transition falls in one 1/32-beat bin.
+- **Dropped: a grid-locked gate.** The first build, on HOLD with the top free, took the gate from
+  the track instead: the read position as `t_ms = pos * 40 / 21`, the beat from a read-only search
+  of the rekordbox grid in RAM (when `quant_loops_grid_ok`'s proof held), else the base BPM
+  `0x0C9D23EC` anchored where TRANS started, muting the second half of each quarter-beat slice.
+  The bench kept every edge in one 1/32-beat bin. It was removed to match the CDJ-400, which never
+  reads the BPM for TRANS; `jog_fx_trans_grid` and its interpreter tests are in the history
+  (cdj-850-mods `4890898`).
 - **Send rate [emulator]:** in deck playback the send at `0x0C014E08` runs every 9.3 ms on
   average (290 sends in 2690 ms of deck time; 306 in 2843 ms). So each gate edge is up to about
-  9 ms late. That is 16 % of a half-slice at 1/4 beat and 128 BPM, and more at finer divisions.
+  9 ms late, about a fifth of a 48 ms phase.
   Measured on the free clock: 55 edges in 2690 ms, about 48 ms apart as expected.
-- **[todo]:** TRANS on a real beat grid in the full emulator (needs a grid stick from `baken`).
-  The interpreter covers `jog_fx_trans_grid` on constant and variable grids.
-
 ## ROLL
 
 ROLL is mostly MAIN's work: a quarter-beat loop, which the DSP then plays faster as the jog
@@ -394,8 +378,8 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
    - The key sequences give the expected `0x0CE6C938` bits.
    - Jog movement in FX mode leaves the stock player's position and speed unchanged.
    - The DSP output differs from clean while an effect is on and matches it after release.
-7. **TRANS: done** (see TRANS above). The send wrapper is in, and the send rate is measured
-   (about 9 ms). Still to do: a grid-locked run in the full emulator.
+7. **TRANS: done** (see TRANS above), on the CDJ-400's free clock. The send wrapper is in, and
+   the send rate is measured (about 9 ms).
 8. **ROLL: done** (see ROLL, Built), with its own wrap on a stock loop instead of the
    `loop_roll` loop and the DSP rate capped at `0x38` forward. Still to do: the cap on a deck.
 

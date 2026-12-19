@@ -57,18 +57,10 @@
  * muted ([bench]: 0x4800 silences the DSP program). jog_fx_shi_send, on pool
  * 0x0C014EDC (DjControlTask's runtime SHI send, read only at 0x0C014E08), sets
  * the gate before each send, so it follows the send rate (the task waits 3 or
- * 10 ticks). The gate is locked to the track: each slice of JF_TRANS_DIV per
- * beat plays its first half and mutes its second, so the downbeat sounds.
- * It runs while the platter is held or with HOLD. While it is held (the
- * scratch) the gate is the CDJ-400's free clock, 48 ms open and 48 muted, 37
- * ms each while the jog turns at 200 % or more. With HOLD on and the platter
- * free the track plays on, and the gate is locked to it instead (the CDJ-400
- * keeps its free clock): each slice of JF_TRANS_DIV per beat plays its first
- * half and mutes its second, so the downbeat sounds. That beat comes from the
- * rekordbox grid in RAM at the read position (USB, the deck's tempo grid), else
- * the base BPM anchored at the track time TRANS started, else the free 48/48 ms
- * clock. Track time is the read position (c850_read_pos, 525 blocks a second),
- * so pitch, Master Tempo, reverse and jumps need nothing more.
+ * 10 ticks). As on the CDJ-400 (0x3101C88E) it runs only while the platter is
+ * held or with HOLD, on a free clock: 48 ms open and 48 muted, 37 ms each
+ * while the held jog turns at 200 % or more (HOLD forces 48), restarting after
+ * each pair. It does not follow the BPM.
  *
  * Both tasks write word 0 through jf_w0_apply (IRQs masked): the jog bits of
  * the playertask and the gate bits of DjControlTask, never one without the
@@ -128,12 +120,8 @@
 #define JF_MT_BIT           0x00400000u /* word 1 (C850_DSP_TARGET_SPEED): Master Tempo */
 enum { RL_IDLE, RL_START, RL_ROLL, RL_LAND, RL_LANDED, RL_EXIT };
 
-#define JF_TRANS_DIV        4u          /* slices per beat: 1/4 beat (117 ms at 128 BPM) */
 #define JF_TRANS_FREE_MS    48u         /* the CDJ-400's free clock: 48 ms open, 48 ms muted */
 #define JF_TRANS_FAST_MS    37u         /* ... while the jog turns at 200 % or more */
-#define JF_BPM_CLAMP_STOCK  1800u       /* base BPM clamp (180.0), as quant_loops */
-#define JF_BPM_CLAMP_BPM999 9990u       /* with mods/bpm999 */
-#define JF_GRID_WINDOW_OK   C850_U32(C850_GRID_CTX + 0x70)
 #define JF_BUILD_SHI        C850_FN(C850_DSP_BUILD_RUNTIME_SHI, u32, (u32, u32, u32, u32))
 
 #define JF_GAIN_Q8          128         /* depth units per jog count x 256 [todo: calibrate] */
@@ -152,7 +140,6 @@ s32 jog_fx_acc;                         /* Q8, +-JF_MAX_Q8 */
 u16 jog_fx_w0;                          /* the bits last written to word 0 */
 u16 jog_fx_jog_bits;                    /* depth bits from the jog (playertask) */
 u16 jog_fx_trans_bits;                  /* TRANS gate bits (DjControlTask) */
-u8 jog_fx_trans_src;                    /* 1 grid, 2 base BPM, 3 free clock */
 u32 jog_fx_sends;                       /* runtime SHI sends seen (pool 0x0C014EDC) */
 u32 jog_fx_trans_edges;                 /* gate changes */
 u16 jog_fx_offset;                      /* stock sees jog_pos - offset */
@@ -189,7 +176,6 @@ static u32 jf_length_at;
 static u32 jf_last_ms;
 static u8 jf_trans_on;                  /* TRANS was running at the last send */
 static u8 jf_trans_mute;
-static u32 jf_trans_t0;                 /* track ms at TRANS start (base BPM clock) */
 static u32 jf_trans_tick0;              /* tick at TRANS start (free clock) */
 static u8 jf_roll_counting;
 static u8 jf_roll_wait;
@@ -621,118 +607,29 @@ u32 jog_fx_unpack(void)
 
 /* ---- TRANS: the mute gate, from DjControlTask's runtime SHI send ---- */
 
-static u32 jf_window_n(void)
-{
-    u32 total = C850_GRID_BEAT_COUNT, first = (u32)C850_GRID_WINDOW_INDEX * 500u, n;
-
-    if (total <= first)
-        return 0;
-    n = total - first;
-    return n > 1000u ? 1000u : n;
-}
-
-/* Did this grid give the deck's tempo (quant_loops_grid_ok's proof): the base
- * BPM word holds (BPMx100 + 5) / 10 of a beat near `i`, or its clamp. */
-static int jf_grid_ok(int i, u32 n)
-{
-    u32 base = C850_BPM_BASE_TENTHS;
-    int j;
-
-    if (JF_GRID_WINDOW_OK == 0 || base == 0)
-        return 0;
-    for (j = i - 8; j <= i + 8; j++) {
-        u32 t;
-        if (j < 0 || (u32)j >= n)
-            continue;
-        t = (C850_GRID_BPM100(j) + 5u) / 10u;
-        if (t == base || (t > base && (base == JF_BPM_CLAMP_STOCK || base == JF_BPM_CLAMP_BPM999)))
-            return 1;
-    }
-    return 0;
-}
-
-/* The gate at track time t_ms from the beat grid in RAM: 1 muted, 0 open, -1
- * the grid cannot say (no USB grid, not the deck's tempo grid, before the first
- * beat, past the window). `div` slices a beat, each open first, then muted.
- * Read-only: never pages the window. */
-int jog_fx_trans_grid(u32 t_ms, u32 div)
-{
-    u32 n = jf_window_n(), lo, hi, len, t0;
-
-    if (C850_IS_USB_MODE != 1u || n < 2u || t_ms < C850_GRID_TIME_MS(0))
-        return -1;
-    if (t_ms >= C850_GRID_TIME_MS(n - 1u)) {
-        if ((u32)C850_GRID_WINDOW_INDEX * 500u + n < C850_GRID_BEAT_COUNT)
-            return -1;                  /* another window holds the beat */
-        lo = n - 1u;
-    } else {
-        lo = 0;
-        hi = n - 1u;                    /* t[lo] <= t_ms < t[hi] */
-        while (hi - lo > 1u) {
-            u32 mid = (lo + hi) >> 1;
-            if (C850_GRID_TIME_MS(mid) <= t_ms)
-                lo = mid;
-            else
-                hi = mid;
-        }
-    }
-    if (!jf_grid_ok((int)lo, n))
-        return -1;
-    t0 = C850_GRID_TIME_MS(lo);
-    if (lo + 1u < n)
-        len = C850_GRID_TIME_MS(lo + 1u) - t0;
-    else
-        len = C850_GRID_BPM100(lo) ? 6000000u / C850_GRID_BPM100(lo) : 0u;
-    if (len == 0)
-        return -1;
-    return (int)(((t_ms - t0) * 2u * div / len) & 1u);
-}
-
 /* The TRANS bits for this send (0 when TRANS is not running). */
 static u32 jf_trans_gate(void)
 {
-    u32 now = C850_TICK_MS, usb = C850_IS_USB_MODE == 1u, t = 0, base = C850_BPM_BASE_TENTHS;
-    int m = -1;
+    u32 now = C850_TICK_MS, ph, el, m;
 
     if (!jog_fx_running || jog_fx_effect != JF_TRANS || !jog_fx_vinyl_on) {
         jf_trans_on = 0;
         return 0;
     }
-    if (usb)
-        t = c850_read_pos() * 40u / 21u;            /* blocks (525 a second) to track ms */
     if (!jf_trans_on) {
         jf_trans_on = 1;
-        jf_trans_t0 = t;
         jf_trans_tick0 = now;
     }
-    if (jog_fx_touched) {
-        /* held or scratched: the CDJ-400's free clock (0x3101C88E), phases of
-         * 48 ms, 37 ms while the jog turns at 200 % or more, restarting
-         * after each open and muted pair */
-        u32 ph = jog_fx_jog_fast && !jog_fx_hold ? JF_TRANS_FAST_MS : JF_TRANS_FREE_MS;
-        u32 el = now - jf_trans_tick0;
-
-        if (el >= 2u * ph) {
-            jf_trans_tick0 = now;
-            el = 0;
-        }
-        m = el >= ph;
-        jog_fx_trans_src = 3;
-    } else if (usb && (m = jog_fx_trans_grid(t, JF_TRANS_DIV)) >= 0) {
-        jog_fx_trans_src = 1;
-    } else if (usb && base) {
-        u32 len = 600000u / base, d;                /* one beat of track ms at the base BPM */
-        s32 sd = (s32)(t - jf_trans_t0);
-
-        d = (u32)(sd < 0 ? -sd : sd) % len;
-        if (sd < 0 && d)
-            d = len - d;                            /* played backwards past the anchor */
-        m = (int)((d * 2u * JF_TRANS_DIV / len) & 1u);
-        jog_fx_trans_src = 2;
-    } else {
-        m = (int)(((now - jf_trans_tick0) / JF_TRANS_FREE_MS) & 1u);
-        jog_fx_trans_src = 3;
+    /* the CDJ-400's free clock (0x3101C88E): phases of 48 ms, 37 ms while the
+     * jog turns at 200 % or more (HOLD forces 48), restarting after each open
+     * and muted pair */
+    ph = jog_fx_jog_fast && !jog_fx_hold ? JF_TRANS_FAST_MS : JF_TRANS_FREE_MS;
+    el = now - jf_trans_tick0;
+    if (el >= 2u * ph) {
+        jf_trans_tick0 = now;
+        el = 0;
     }
+    m = el >= ph;
     if ((u8)m != jf_trans_mute) {
         jf_trans_mute = (u8)m;
         jog_fx_trans_edges++;
