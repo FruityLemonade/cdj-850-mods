@@ -262,6 +262,7 @@ Traced on MAIN 1.13 (USB source, rekordbox export built by `tools/baken/baken`, 
 | Stage | Address | What |
 |---|---|---|
 | RX raw | `0x0CE6C960` | SCIF1 RX bytes (RX1 at +0, RX2 at +0x10). |
+| RX copy | `0x0CE6C980` | Copy made by `FUN_0C0D60BC` (pool `0x0C0ED24C`, read at `0x0C0ED1D6`), one byte lower than the frame. The jog-touch bit (RX1 `btn_word0` `0x2000`) is bit 5 of `0x0CE6C98C`, tested at `0x0C0ECCC0` before any jog-mode check; `jog_touch_on_update` (`0x0C0ED0B4`) then clears `jog_touched` unless VINYL is on **[static]**. |
 | Unpack | `panel_unpack_buttons` `0x0C0D610C` (also inlined in `FUN_0C0D60BC`) | Copies RX1 bytes 1..14 to `0x0CE6C980+0..0xD` and RX2 bytes 1..12 to `+0xE..+0x19`. Words: `+0xC` word0 (RX1 13..14), `+0xE` word1, `+0x10` word2, `+0x12` word3, `+0x14` word4 (§5 masks). `FUN_0C10284C` is only a 100-entry debug key log. |
 | Accepted | `0x0CE6C9F2` (+0xE/+0x10/+0x12 = words 1..3, +0xC = word0 & 0x20) | Debounced copy, written when the state changed and the player gates allow it; sets **new-keys flag `u8 0x0CE6D132` = 1**. |
 | Remap | `panel_keys_to_internal_words` `0x0C0ECCB4`, called only by `bsr` at **`0x0C0ED1FA`** (delay slot `mov r0,r4`) in the DjControlTask loop when `0x0CE6D132` is set, directly before `FUN_0C0EC73C` (state tick, `bsr` at `0x0C0ED274`) | Builds the **internal "held" words K0/K1/K2** from `0x0CE6C980` (table below). Also copies pitch/jog fields. |
@@ -642,6 +643,7 @@ Every few milliseconds, MAIN's `0x0C077570` exchanges a 6-byte full-duplex frame
     - `bytes 1..2`: `u16` from `0x0CE6C938` (`bit 15` `0x8000` = `HOLD`; `bit 14` `0x4000` = mute when bits 9:8 are 0 and bit 11 is set (the CDJ-400's TRANS gate); `bit 13` masked off; `bit 12` = effect sign; `bit 11` = effect variant (BUBBLE with effect 1); `bit 10` `0x0400` = Reverse direction; `bits 9:8` = jog effect, 1 JET, 2 WAH, 3 ROLL; `bits 7:0` = effect depth). Stock MAIN only sets bits 15 and 10; the effect fields are unused CDJ-400 features of the shared DSP program, see [cdj850-jog-fx-design.md](cdj850-jog-fx-design.md).
   - **Word 1** (`bytes 3..5`, `bit 23 == 0` always):
     - 24-bit playback speed from `0x0CE6C940` (`0x080000` = `1.0x`, `0x100000` = `2.0x` / +100% WIDE; `bit 22` `0x400000` = Master Tempo time-stretch active).
+- **Builder and senders [static]:** `FUN_0C005D54` reads the flags as a `u16`. While `0x0C7F66C8` is 2 it sends `0x8000` and the speed from `0x0C7F6764` instead, so effect bits pass only outside that mode. DjControlTask calls it through two pool words, `0x0C014EDC` (read only at `0x0C014E08`) and `0x0C0159BC` (read only at `0x0C01589A`), with `jsr/n`. The task waits at most `audio_task_wait_ticks` (`u32 0x0C7F6638`, 3 or 10) between passes. The jog-fx design wraps these two pools (`C850_POOL_DSP_SHI_SEND_A/B`); only the first reaches the flags, see above.
 - **DSP → MAIN RX (`0x0C7F6721`, built at DSP `P:0xC44..0xCBA`)**:
   - **Word 1** (`bytes 3..5`): `0xC00000 | current_dsp_speed` (with `0x200000` set if reverse). MAIN copies this to `0x0C0D5C18` to track the DSP's actual ramped platter velocity.
 
