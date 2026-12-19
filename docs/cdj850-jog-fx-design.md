@@ -136,10 +136,12 @@ free clock. On the CDJ-850 the mod should lock it to the beat grid when one is a
   (`0x0C005D54`). The task wakes at least every `audio_task_wait_ticks` (`0x0C7F6638`, 3 or 10)
   ticks, so the gate is re-evaluated every 3–10 ms (assumes a 1 ms tick; not measured). Check
   both pools against the boot-critical closure.
-  - **Caveat [static]:** the second send is DjControlTask's path while `0x0C7F66C8` is 2, and
-    in that mode the builder sends word 0 = `0x8000` and ignores the flags. So effect bits set
-    there don't reach the DSP. Find out what mode 2 is (when it occurs during play) before
-    relying on that send; the wrapper may have to patch word 0 after the builder instead.
+  - **Mode 2 is USB audio [static]:** the second send is DjControlTask's path while `0x0C7F66C8`
+    is 2, and in that mode the builder sends word 0 = `0x8000` and ignores the flags. Mode 2 is
+    PC mode's USB audio stream (see the SHI mode row in [cdj850-modding.md](cdj850-modding.md)
+    §6), not deck playback, which runs in mode 1. So only the first send matters for the jog
+    effects; the wrapper can leave the second pool alone, or keep it so the gate does nothing
+    there.
 - **Phase:** `pos = c850_read_pos()` (units of 84 samples, 525 a second), so track time is
   `t_ms = pos * 40 / 21`, the grid's `time_ms` timebase. The gate then follows pitch, Master
   Tempo, reverse and jog moves by itself. No latency compensation is needed: the DSP mutes

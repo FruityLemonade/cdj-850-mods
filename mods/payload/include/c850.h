@@ -282,10 +282,15 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
  * Word 0's low 16 bits are C850_DSP_WORD0_FLAGS with bit 13 cleared. Stock MAIN
  * only writes HOLD and REVERSE (player_compute_dsp_speed_and_hold, 0x0C0D59B8);
  * the effect fields are the CDJ-400's, rendered by the shared DSP program.
- * While C850_DSP_SHI_MODE is 2 the builder sends 0x8000 instead of the flags
- * [static]. */
+ * C850_DSP_SHI_MODE is 0 idle, 1 deck playback, 2 USB audio (PC mode); in mode
+ * 2 the builder sends 0x8000 instead of the flags [static]. */
 #define C850_DSP_WORD0_FLAGS    C850_U16(0x0CE6C938)
-#define C850_DSP_SHI_MODE       C850_U8(0x0C7F66C8)  /* 2: word 0 = 0x8000, flags ignored [static] */
+#define C850_DSP_SHI_MODE       C850_U8(0x0C7F66C8)  /* 0 idle, 1 play, 2 USB audio [static] */
+#define C850_SHI_MODE_IDLE      0u
+#define C850_SHI_MODE_PLAY      1u
+#define C850_SHI_MODE_USB_AUDIO 2u
+#define C850_USB_AUDIO_48K      C850_U8(0x0C7F6761)  /* 0 44.1 kHz, 1 48 kHz, 0xFF other [static] */
+#define C850_USB_AUDIO_SPEED    C850_U32(0x0C7F6764) /* mode-2 speed: 0x080000 or 0x08B51D [static] */
 #define C850_W0_HOLD            0x8000u              /* stock */
 #define C850_W0_MUTE            0x4000u              /* with C850_W0_VARIANT and no effect: TRANS mute */
 #define C850_W0_SIGN            0x1000u              /* jog turned backwards */

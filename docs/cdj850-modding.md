@@ -644,6 +644,14 @@ Every few milliseconds, MAIN's `0x0C077570` exchanges a 6-byte full-duplex frame
   - **Word 1** (`bytes 3..5`, `bit 23 == 0` always):
     - 24-bit playback speed from `0x0CE6C940` (`0x080000` = `1.0x`, `0x100000` = `2.0x` / +100% WIDE; `bit 22` `0x400000` = Master Tempo time-stretch active).
 - **Builder and senders [static]:** `FUN_0C005D54` reads the flags as a `u16`. While `0x0C7F66C8` is 2 it sends `0x8000` and the speed from `0x0C7F6764` instead, so effect bits pass only outside that mode. DjControlTask calls it through two pool words, `0x0C014EDC` (read only at `0x0C014E08`) and `0x0C0159BC` (read only at `0x0C01589A`), with `jsr/n`. The task waits at most `audio_task_wait_ticks` (`u32 0x0C7F6638`, 3 or 10) between passes. The jog-fx design wraps these two pools (`C850_POOL_DSP_SHI_SEND_A/B`); only the first reaches the flags, see above.
+- **SHI mode `0x0C7F66C8` [static]:** set by the play-command handler `FUN_0C006494`, which DjControlTask's message handler `FUN_0C01475E` reaches for message type 8 (the 32-byte command is copied to `0x0C7F6600`).
+  - **0, idle:** command byte `+16` = 15 with bit 0 of `+17` clear. Calls `dsp_stream_stop` and clears `0x0C7F6760`. The byte is also written at `0x0C006616` (0) and `0x0C0098AC`/`0x0C0098C2` (0 or 1).
+  - **1, deck playback** (disc or USB stick): any other command byte. Sets `audio_task_wait_ticks` = 3.
+  - **2, USB audio** (PC mode, the USB-B *USB Audio Device*): command byte 15 with bit 0 of `+17` set. Resets `pcm_read_ptr`/`pcm_write_ptr` to the ring at `0x0C1E8E5C`, sets `0x0C7F6760` = 16, calls `FUN_0C0154B8` and sets the wait to 10.
+    - `FUN_0C0154B8` stores the fixed speed in `0x0C7F6764`: `0x080000` (1x) at 44.1 kHz, `0x08B51D` (48000/44100) at 48 kHz.
+    - The rate flag `0x0C7F6761` (0 = 44.1 kHz, 1 = 48 kHz, 0xFF other) is set by `FUN_0C10B700` from the audio-class SET_CUR sampling-frequency request (`bmRequestType` 0x22, `wValue` 0x0100, endpoint 1, data at `0x0CE64584`), handled at `FUN_0C0D054A`. `FUN_0C0154F6` uses it for the 40 ms threshold (1764 or 1920 frames).
+    - In mode 2 `irq7_dspdreq_isr` feeds the DSP from that ring, and stops the stream and rewinds the ring when fewer than 84 frames are buffered (`FUN_0C015258`, at `0x0C0766AA`).
+  - So the effect flags are ignored only while the deck is a PC sound card, where pitch and jog don't apply anyway.
 - **DSP → MAIN RX (`0x0C7F6721`, built at DSP `P:0xC44..0xCBA`)**:
   - **Word 1** (`bytes 3..5`): `0xC00000 | current_dsp_speed` (with `0x200000` set if reverse). MAIN copies this to `0x0C0D5C18` to track the DSP's actual ramped platter velocity.
 
