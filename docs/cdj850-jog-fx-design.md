@@ -4,7 +4,8 @@ Status: **design, not implemented.** Target: CDJ-850 MAIN 1.13, as a payload mod
 `mods/jog_fx`. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
 locked to the beat grid.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
-run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[todo]** still to check.
+run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[emulator]** heard in
+the full CDJ-850 emulator, **[todo]** still to check.
 
 ### Resolved findings
 - **The DSP already has the effects [static + bench].** The CDJ-850 and CDJ-400 DSP56371
@@ -41,6 +42,22 @@ run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https
   emulator gives the CDJ-850 1024, and a real DSP56371 at 180 MHz has about 2000. So effects plus
   Master Tempo fit. (The CDJ-400 board's 384 starves the DSP as soon as an effect is on; that
   is an emulator setting, tracked separately.)
+- **The full CDJ-850 emulator plays them [emulator].** Stock MAIN 1.13 on the `cdj850` machine
+  (`-icount shift=2,sleep=off`, audio to a `wav` backend, `fx_slot_budget` 2048), a generated
+  120 BPM test track (kick, 220/330 Hz chord, light noise) from a FAT16 stick, loaded and
+  playing. Word 0 was set over the gdb stub, 3 s per setting; stock MAIN kept the
+  bits, as the read-modify-write above predicts. Against the clean segments:
+
+  | Effect | Word 0 | Measured |
+  | --- | --- | --- |
+  | JET | `0x0140`, `0x01C0` | a delayed copy is mixed in (autocorrelation peak 0.58, clean 0.08); the delay follows the depth, 0.91 ms at 0x40 and 2.72 ms at 0xC0 |
+  | WAH | `0x0240`, `0x02C0` | lows cut harder as depth rises: RMS 0.147 → 0.065 → 0.025, energy below 400 Hz 17% → 4% → 0% |
+  | BUBBLE | `0x0940` | a short moving delay (0.2–0.45 ms) and more low end (29% below 400 Hz) |
+  | TRANS | `0x0800`, bit 14 toggled every 125 ms | 41% of 10 ms windows silent, about half as expected (the toggles came from the gdb script, so their timing is rough) |
+
+  No dropouts and no extra host-audio underruns; 49 s of audio took 56 s on a 4-core host.
+  Not compared sample for sample with the bench. ROLL was not tried: on the CDJ-850 nothing
+  feeds the DSP a loop yet (see ROLL).
 
 ## What the CDJ-400 does (the behaviour to copy)
 
@@ -192,7 +209,8 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
 - **Emulator budget:** the DSP needs about `rate` times the input, so it starves at a slot
   budget of 1024 and chirps instead of rolling. The emulator raises the budget to 2048 while an
   effect is selected (`fx_slot_budget` in `hw/cdj/common/dsp56300.c`, override `CDJ_DSP_FX_IPS`,
-  on its `main` since [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82)). The CDJ-850 machine hasn't been re-checked with it yet.
+  on its `main` since [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82)). The CDJ-850 machine plays JET, WAH, BUBBLE and TRANS with it
+  (see Resolved findings); ROLL there waits for the MAIN loop.
 - **For the mod:**
   - **Loop:** on ROLL start, play a quarter-beat loop from the play position with the
     existing `loop_roll` machinery (a block-precise loop with slip). Use `quant_loops` for a
@@ -233,7 +251,8 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
      re-running the jog readers' inputs, or find the ISR's buffer swap.
    - Confirm that `validate.py` accepts the redirect of `0x0C0ED24C`.
 2. **Bit poke only.** A debug build that ORs a fixed `0x0180` into `0x0CE6C938` when armed. Hear
-   JET in the full emulator (CDJ-850 board, default DSP budget 1024) and check `CDJ_DSP_RTSTAT=1`.
+   JET in the full emulator and check `CDJ_DSP_RTSTAT=1`. (Poking the bits over the gdb stub
+   already works, see Resolved findings; this step checks the payload does the same.)
 3. **Keys, mode and messages** through `c850_ui` (key filter + tick). Arming FX mode must
    disarm hot-cue mode.
 4. **Jog wrapper:** depth, decay, HOLD and masking. Test VINYL touch and CDJ turn, release,
@@ -253,7 +272,8 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
 - **Jog masking is the fragile part:** the raw-frame edit, the ISR timing and the checksum.
   If it can't be made safe, a fallback is to accept the stock jog behaviour and take depth
   from the rotary selector instead. That's worse to play, but needs no masking.
-- **Hardware:** everything so far is static or the standalone DSP bench. The full emulator
-  and a real deck still have to confirm the sound, the CPU load and the LED look.
+- **Hardware:** everything so far is static, the standalone DSP bench, or the full emulator
+  with the bits poked from outside. A real deck still has to confirm the sound and the DSP
+  load, and the emulator has to check the mod's own controls and LEDs.
 - **Shared BEAT keys** with `hot_cues`, `loop_roll` and `beat_jump`: the filter order and the
   mutual exclusion need tests.
