@@ -1,10 +1,10 @@
 # CDJ-850 jog effects (JET, WAH, BUBBLE) from the CDJ-400
 
 Status: **design, not implemented.** Target: CDJ-850 MAIN 1.13, as a payload mod
-`mods/jog_fx`. TRANS was worked out separately (cdj-850-emulator branch `claude/cdj400-trans-gate`) and is
+`mods/jog_fx`. TRANS and ROLL were worked out separately (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), now on its `main`); TRANS is
 locked to the beat grid.
 Tags: **[static]** read from the firmware, **[bench]** measured with the emulator's DSP core
-run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, branch `claude/peaceful-davinci-caq2us`), **[todo]** still to check.
+run standalone (`scripts/dsp/fx_harness.c` in cdj-850-emulator, from [#81](https://github.com/FruityLemonade/cdj-850-emulator/pull/81)), **[todo]** still to check.
 
 ### Resolved findings
 - **The DSP already has the effects [static + bench].** The CDJ-850 and CDJ-400 DSP56371
@@ -117,7 +117,7 @@ touching the platter must not brake or scratch; in CDJ mode, turning it must not
 ## TRANS
 
 TRANS isn't a DSP effect type. It's a mute gate whose timing comes from MAIN (cdj-850-emulator
-branch `claude/cdj400-trans-gate`, commits `15ae859` and `af567e9`). The CDJ-400 runs it from a
+[#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82); details in its `docs/cdj400.md`). The CDJ-400 runs it from a
 free clock. On the CDJ-850 the mod should lock it to the beat grid when one is available.
 
 - **On the CDJ-400 [static]:** `FUN_31067A8C` case 2 writes word 0 = `0x0800` (bits 9:8 clear). It adds
@@ -161,8 +161,7 @@ free clock. On the CDJ-850 the mod should lock it to the beat grid when one is a
 ## ROLL
 
 ROLL is mostly MAIN's work: a quarter-beat loop, which the DSP then plays faster as the jog
-turns (cdj-850-emulator branch `claude/cdj400-trans-gate`, commits `d835226`, `135175d` and
-`ff4ef1d`, recipe in `docs/cdj400.md`).
+turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82), recipe in its `docs/cdj400.md`).
 
 - **On the CDJ-400 [static, emu]:**
   1. Touching the platter reaches `roll_start_stop_3bda0`, which posts audio command 6 with
@@ -185,9 +184,9 @@ turns (cdj-850-emulator branch `claude/cdj400-trans-gate`, commits `d835226`, `1
   turns the other way. The grains match the dry audio sped up 1.75–2×, as the DSP's rate
   predicts.
 - **Emulator budget:** the DSP needs about `rate` times the input, so it starves at a slot
-  budget of 1024 and chirps instead of rolling. The emulator branch raises the budget to 2048
-  while an effect is selected (`fx_slot_budget`, override `CDJ_DSP_FX_IPS`). That isn't on
-  the emulator's main branch yet, and the CDJ-850 build wasn't re-checked with it.
+  budget of 1024 and chirps instead of rolling. The emulator raises the budget to 2048 while an
+  effect is selected (`fx_slot_budget` in `hw/cdj/common/dsp56300.c`, override `CDJ_DSP_FX_IPS`,
+  on its `main` since [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82)). The CDJ-850 machine hasn't been re-checked with it yet.
 - **For the mod:**
   - **Loop:** on ROLL start, play a quarter-beat loop from the play position with the
     existing `loop_roll` machinery (a block-precise loop with slip). Use `quant_loops` for a
