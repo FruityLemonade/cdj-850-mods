@@ -206,9 +206,15 @@ turns (cdj-850-emulator branch `claude/cdj400-trans-gate`, commits `d835226`, `1
     beat). A MAIN-only version, which keeps word 0 at 0 and only shortens the loop, also
     works.
   - **Key:** BEAT 4 in CDJ jog mode, in FX mode (see Controls). In VINYL jog mode BEAT 4 is TRANS.
-  - **Start:** the CDJ-400 starts the roll on platter touch. In CDJ jog mode the CDJ-850 may not
-    report touch, so start the loop when BEAT 4 is pressed and take the depth from jog turns
-    **[todo: check whether RX1 touch `0x2000` is reported in CDJ mode]**.
+  - **Start:** the CDJ-400 starts the roll on platter touch. On the CDJ-850, stock MAIN drops
+    the touch in CDJ jog mode **[static]**: `panel_keys_to_internal_words` tests the raw RX1 bit
+    (`0x2000`, bit 5 of `0x0CE6C98C`) at `0x0C0ECCC0`, but the touch handler
+    (`0x0C0ED0B4`) stores `jog_touched` (`0x0CE6D0F3`) = 0 unless `jog_mode_vinyl` is 1. So
+    `jog_touched` can't start the roll. The raw bit is read before the mode check, so the mod
+    could read it from the RX frame. Whether the panel CPU sends it in CDJ mode is not known: its
+    firmware isn't available, and the emulator's panel is a model that reports whatever is
+    pressed. Start the loop when BEAT 4 is pressed and take the depth from jog turns; use the raw
+    touch bit only if a hardware check shows the panel sends it **[todo: hardware]**.
 - **[todo]:** check on real CDJ-850 hardware that the DSP keeps up at the clamped depth.
 
 ## Plan
