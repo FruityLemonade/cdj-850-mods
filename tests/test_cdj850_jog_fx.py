@@ -135,7 +135,7 @@ def test_payload_has_no_fpu_code_small_frames_and_fits():
     p = payloadbuild.build(["jog_fx"], "cdj850")
     end = p.symbols["__bss_start"] - 0x0DE00020
     for name in ("jog_fx_frame", "jog_fx_unpack", "jog_fx_bits", "jog_fx_shi_send", "jog_fx_trans_grid",
-                 "jog_fx_roll_blocks", "jog_fx_out_hook"):
+                 "jog_fx_roll_blocks", "jog_fx_out_hook", "jog_fx_roll_rate", "jog_fx_roll_dsp_depth"):
         at = payloadbuild.lookup(p.symbols, name) - 0x0DE00020
         assert at < end and not [w for w in struct.unpack(">24H", p.blob[at:at + 48]) if w >> 12 == 0xF], name
     assert payloadbuild.lookup(p.symbols, "jog_fx_frame_buf") % 4 == 0
@@ -366,33 +366,98 @@ def test_trans_gate_gives_up_where_the_grid_cannot_say():
 RL_IDLE, RL_START, RL_ROLL, RL_LAND, RL_LANDED = 0, 1, 2, 3, 4
 
 
-def ref_roll_blocks(tenths, depth):
-    """A quarter beat in 84-sample blocks (525 a second), 1/16 beat at +255, 1/2 beat at -255."""
-    q = 78750 / (tenths or 1300)
-    l = q * 2 ** (-2 * depth / 255) if depth >= 0 else q * 2 ** (-depth / 255)
-    return max(4, l)
+def ref_rate(x):
+    """The DSP's ROLL read rate (P:$15B..$178), Q12: 3|x|/256 = e.f, forward 2^e (1 + f),
+    backwards 2^-e (1 - f/2)."""
+    b = 3 * abs(x)
+    e, f = min(b >> 8, 3), b & 255
+    return ((256 + f) * 16) << e if x >= 0 else (4096 - 8 * f) >> e
+
+
+FWD = 0x38                         # forward DSP depth cap (1.66x)
+
+
+def ref_dsp(d, speed12=4096):
+    if d < 0:
+        return max(d, -0x80)
+    x = min(d, FWD)
+    while x > 0 and ref_rate(x) * speed12 > ref_rate(FWD) * 4096:
+        x -= 1
+    return x
+
+
+def ref_blocks(tenths, d, x):
+    q16 = 1260000 // max(tenths or 1300, 200)
+    t = min(ref_rate(d) if d >= 0 else ref_rate(x), 16384)
+    return max(4, (q16 * ref_rate(x) // t + 8) >> 4)
+
+
+class Fn:
+    def __init__(self):
+        self.p = payloadbuild.build(["jog_fx"], "cdj850")
+        self.mem = Memory()
+        self.mem.add(0x0DE00020, self.p.blob)
+        self.mem.add(0x0DDFF000, bytes(0x1000))
+
+    def __call__(self, name, *args):
+        cpu = Sh2a(self.mem)
+        cpu.r[15] = 0x0DDFFF00
+        for i, a in enumerate(args):
+            cpu.r[4 + i] = a & 0xFFFFFFFF
+        cpu.run(payloadbuild.lookup(self.p.symbols, name), Sh2a.RET)
+        return cpu.r[0] - (1 << 32) if cpu.r[0] >> 31 else cpu.r[0]
+
+
+@needs_toolchain
+def test_roll_rate_matches_the_dsp_measurements():
+    """The rates the harness measured on the CDJ-850 program (input fed per output, 120 ms loop):
+    0x20 1.377, 0x40 1.751, -0x20 0.815, -0x40 0.627, -0x80 0.377, -0xA0 0.283."""
+    fn = Fn()
+    for x, measured in ((0, 1.0), (0x20, 1.377), (0x40, 1.751), (-0x20, 0.815), (-0x40, 0.627),
+                        (-0x80, 0.377), (-0xA0, 0.283)):
+        got = fn("jog_fx_roll_rate", x)
+        assert got == ref_rate(x) and abs(got / 4096 - measured) < 0.01, (x, got / 4096, measured)
+    for d in range(-255, 256, 5):
+        assert fn("jog_fx_roll_rate", d) == ref_rate(d), d
+
+
+@needs_toolchain
+def test_roll_dsp_depth_keeps_the_input_fed():
+    fn = Fn()
+    for speed in (4096 * 94 // 100, 4096, 4096 * 106 // 100, 4096 * 116 // 100, 8192):
+        for d in range(-255, 256, 7):
+            x = fn("jog_fx_roll_dsp_depth", d, speed)
+            assert x == ref_dsp(d, speed), (d, speed, x)
+            if d >= 0:
+                assert 0 <= x <= min(d, FWD) and (x == 0 or ref_rate(x) * speed <= ref_rate(FWD) * 4096), (d, speed, x)
+            else:
+                assert x == max(d, -0x80)
+    assert fn("jog_fx_roll_dsp_depth", 255, 4096) == FWD
+    assert fn("jog_fx_roll_dsp_depth", 255, 4096 * 116 // 100) < FWD       # +16 %: less rate
+    assert fn("jog_fx_roll_dsp_depth", 255, 8192) == 0                     # +100 %: none
 
 
 @needs_toolchain
 @pytest.mark.parametrize("tenths", [0, 900, 1280, 1400, 1800, 9990])
 def test_roll_length_follows_the_bpm_and_the_depth(tenths):
-    p = payloadbuild.build(["jog_fx"], "cdj850")
-    mem = Memory()
-    mem.add(0x0DE00020, p.blob)
-    mem.add(0x0DDFF000, bytes(0x1000))
+    """What is heard repeats quarter / T(d) (T the CDJ-400's rate, at most 4x: 1/16 beat); the
+    loop holds that times the DSP's rate, so the DSP's share stays a quarter beat of input."""
+    fn = Fn()
+    q = 78750 / max(tenths or 1300, 200)                          # a quarter beat, blocks
     prev = None
-    for depth in range(-255, 256, 15):
-        cpu = Sh2a(mem)
-        cpu.r[15] = 0x0DDFFF00
-        cpu.r[4], cpu.r[5] = tenths, depth & 0xFFFFFFFF
-        cpu.run(payloadbuild.lookup(p.symbols, "jog_fx_roll_blocks"), Sh2a.RET)
-        got, want = cpu.r[0], ref_roll_blocks(tenths, depth)
-        # the table steps 1/16 octave (4.4 %) negative and 1/32 octave positive, plus rounding
-        assert abs(got - want) <= max(1.0, 0.05 * want), (tenths, depth, got, want)
-        assert prev is None or got <= prev, (tenths, depth)       # more depth, shorter, never longer
-        prev = got
+    for d in range(-255, 256, 5):
+        x = ref_dsp(d)
+        got = fn("jog_fx_roll_blocks", tenths, d, x)
+        assert got == ref_blocks(tenths, d, x), (tenths, d, got)
+        heard = got / (ref_rate(x) / 4096)                        # block-times per repeat
+        want = q / min(ref_rate(d) if d >= 0 else ref_rate(x), 16384) * 4096
+        assert abs(heard - want) <= max(1.0, 0.03 * want) or got == 4, (tenths, d, heard, want)
+        assert prev is None or heard <= prev + 1, (tenths, d)     # more depth, shorter
+        prev = heard
+        if d <= 0 or ref_rate(d) <= ref_rate(x):
+            assert abs(got - q) <= 1, (tenths, d, got, q)          # the DSP's part: a quarter beat
     if tenths == 1280:
-        assert prev == round(78750 / 1280 / 4)                    # 1/16 beat: 15 blocks
+        assert fn("jog_fx_roll_blocks", 1280, 255, FWD) == round(78750 / 1280 / 4 * ref_rate(FWD) / 4096)
 
 
 @needs_toolchain
@@ -404,6 +469,8 @@ def test_roll_wraps_its_length_and_lands_on_the_shadow():
     d.records(0, 2000)                                    # a stock loop far ahead: never reached
     sym = lambda n: payloadbuild.lookup(d.p.symbols, "jog_fx_" + n)  # noqa: E731
     u32 = lambda n: d.mem.u32(sym(n))                     # noqa: E731
+    d.mem.add(0x0CE6C900, bytes(0x80))                    # word 0, the word-1 speed
+    d.mem.put32(0x0CE6C940, 0x080000)
     d.put_pos(700)
     d.mem.put32(sym("roll_len"), 15)
     d.mem.write(sym("roll_phase"), bytes([RL_START]))
@@ -436,11 +503,42 @@ def test_roll_wraps_its_length_and_lands_on_the_shadow():
     assert d.stock_wraps == 1
 
 
+@needs_toolchain
+@pytest.mark.parametrize("speed", [0x080000, 0x088000, 0x480000])
+def test_a_rated_roll_lands_on_the_clocks_shadow(speed):
+    """With a DSP rate the blocks go by r times as fast, so the counted shadow would run ahead
+    (or behind): the landing is the 1 ms tick's, 21/40 blocks a ms times the word-1 speed (bit 22,
+    Master Tempo, ignored)."""
+    import test_cdj850_block_loops as tb
+    d = tb.Deck(tb.const_grid(128.0), mods=("jog_fx",))
+    d.records(0, 2000)
+    d.mem.add(0x0CE6C900, bytes(0x80))
+    d.mem.put32(0x0CE6C940, speed)
+    sym = lambda n: payloadbuild.lookup(d.p.symbols, "jog_fx_" + n)  # noqa: E731
+    u32 = lambda n: d.mem.u32(sym(n))                     # noqa: E731
+    d.put_pos(700)
+    d.mem.put32(sym("roll_len"), 30)
+    d.mem.write(sym("roll_phase"), bytes([RL_START]))
+    d.block()
+    start, t0 = u32("roll_start"), d.mem.u32(tb.TICK)
+    d.mem.write(sym("roll_rated"), b"\x01")
+    for _ in range(175):                                  # 1.75x: 175 blocks of input in 100 block-times
+        d.block()
+    d.mem.put32(tb.TICK, t0 + 190)                         # 100 block-times of the clock (1.9 ms each)
+    d.mem.write(sym("roll_phase"), bytes([RL_LAND]))
+    d.block()
+    sp = (speed & 0x3FFFFF) >> 7
+    want = start + ((192 * 21 // 40) * sp + 2048) // 4096   # the landing block adds its 2 ms
+    assert u32("roll_tshadow") == want == u32("roll_last_to") == d.pos(), (u32("roll_tshadow"), want, d.pos())
+    assert u32("roll_shadow") == start + 176                # the count went on, for the record
+
+
 # ---- live ----
 
 PLAY_FRAME, STATE_USB = 0x0C7F647C, 0x0CE6D25F     # play frame: 75 a second
 GUEST_MS = 0x0CE49F54                                # the deck's 1 ms tick counter
 JOG_MODE_VINYL = 0x0CE6D0DE
+MASTER_TEMPO, SPEED = 0x0CE6D0E0, 0x0CE6C940                # word 1: 0x080000 = 1x, bit 22 Master Tempo
 LOAD = "6000:usb:200,9000:enter:200,13000:enter:200"
 
 
@@ -574,7 +672,10 @@ def drive(stick, flash, syms):
         out["vinyl_cdj"] = _wait(lambda: d.rb(JOG_MODE_VINYL) == 0 and 1, 10) and d.rb(JOG_MODE_VINYL)
         d.key("beat_4", dur=120)
         out["effect5"] = _wait(lambda: d.rb(sym("jog_fx_effect")) == ROLL and ROLL, 10)
+        d.key("master_tempo", dur=120)                   # ROLL plays without it, and puts it back
+        out["mt_on"] = _wait(lambda: d.rb(MASTER_TEMPO) == 1 and d.rw(SPEED) & 0x400000 and 1, 10)
         time.sleep(0.5)
+        f_before, ms_before = d.rw(PLAY_FRAME), d.rw(GUEST_MS)
         rs = lambda n: d.rw(sym("jog_fx_roll_" + n))  # noqa: E731
         out["roll_len0"] = rs("len")
         d.hold("jog_touch")
@@ -582,13 +683,26 @@ def drive(stick, flash, syms):
         time.sleep(1.5)
         out["roll_state"] = d.rb(STATE_USB)
         out["roll_held"] = (rs("wraps"), rs("isr"), rs("start"), rs("shadow"), d.rw(GUEST_MS))
-        jog.turn(300, steps=6)
+        out["w0_roll0"] = d.rh(WORD0)
+        i0, m0 = rs("isr"), d.rw(GUEST_MS)
+        time.sleep(0.6)
+        out["roll_rate0"] = (rs("isr") - i0, d.rw(GUEST_MS) - m0)
+        jog.turn(32, steps=2)                            # depth 16: the DSP alone, 1.19x
+        time.sleep(0.4)
+        i1, m1 = rs("isr"), d.rw(GUEST_MS)
+        time.sleep(0.8)
+        out["roll_rate1"] = (rs("isr") - i1, d.rw(GUEST_MS) - m1)
+        out["w0_roll1"], out["roll_len_small"] = d.rh(WORD0), rs("len")
+        jog.turn(268, steps=4)                           # depth 150: past the cap, the loop shortens
         time.sleep(0.6)
         out["roll_len1"] = rs("len")
         w1 = rs("wraps")
         time.sleep(0.6)
         out["roll_wraps_short"] = (rs("wraps") - w1, rs("len"))
         out["w0_roll"] = d.rh(WORD0)
+        out["roll_dsp"] = d.rh(sym("jog_fx_roll_dsp"))
+        out["mt_clears"] = rs("mt_clears")
+        out["speed_rolling"] = d.rw(SPEED)
         d.release("jog_touch")
         out["roll_landed"] = _wait(lambda: rs("lands") + rs("misses") and d.rb(STATE_USB) == 3 and 1, 10)
         time.sleep(0.5)
@@ -598,6 +712,11 @@ def drive(stick, flash, syms):
         out["roll_end"]["loop"] = d.rb(0x0CE6D0ED)
         out["roll_end"]["rolls"] = d.rw(sym("jog_fx_rolls"))
         out["roll_end"]["tenths"] = d.rh(0x0C9D23EC)
+        out["roll_end"]["rated"] = d.rb(sym("jog_fx_roll_rated"))
+        out["roll_end"]["tshadow"] = rs("tshadow")
+        out["roll_end"]["w0"] = d.rh(WORD0)
+        out["roll_end"]["speed"] = d.rw(SPEED)
+        out["roll_slip"] = (d.rw(PLAY_FRAME) - f_before, d.rw(GUEST_MS) - ms_before)
         out["roll_end"]["acc"] = d.rw(sym("jog_fx_acc"))
     return out
 
@@ -663,11 +782,25 @@ def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path):
     # about 9 wraps a second; the shadow counts every block after the first (separate reads: the
     # ISR can run between them)
     assert wraps >= 8 and abs((shadow - start) - (isr - 1)) <= 4, r["roll_held"]
-    assert r["roll_len1"] < 61 / 1.5, r["roll_len1"]                # turned forward: shorter
+    assert r["roll_len1"] == ref_blocks(0, 150, FWD), r["roll_len1"]  # turned forward: shorter
     n, ln = r["roll_wraps_short"]
-    assert n * ln > 0.6 * 0.6 * 525 * 0.8, r["roll_wraps_short"]    # the shorter length is what wraps
-    assert r["w0_roll"] & 0x5BFF == 0, hex(r["w0_roll"])            # word 0 untouched
+    assert n >= 3 and ln == r["roll_len1"], r["roll_wraps_short"]   # the shorter length is what wraps
+    assert r["mt_on"] == 1
+    assert r["w0_roll0"] & 0x1BFF == 0x0300, hex(r["w0_roll0"])     # ROLL at depth 0: plays as is
+    n, ms = r["roll_rate0"]
+    assert 0.85 < n / ms / 0.525 < 1.15, r["roll_rate0"]           # one block of input per block-time
+    assert r["w0_roll1"] & 0x1BFF == 0x0310 and r["roll_len_small"] == 61, (hex(r["w0_roll1"]), r["roll_len_small"])
+    n, ms = r["roll_rate1"]
+    assert 1.1 < n / ms / 0.525 < 1.28, r["roll_rate1"]            # the DSP takes in 1.19x of input
+    # at depth 150 the DSP plays its cap (the emulator's feed keeps up to about 1.25x only, so it
+    # starves there; the deck's SSI feeds about 1.8x) and the loop shortens for the rest
+    assert r["roll_dsp"] == FWD and r["w0_roll"] & 0x1BFF == 0x0300 | FWD, (r["roll_dsp"], hex(r["w0_roll"]))
+    assert r["mt_clears"] > 0 and r["speed_rolling"] & 0x400000      # cleared only for the sends
     e = r["roll_end"]
     assert r["roll_landed"] == 1 and e["lands"] == 1 and e["misses"] == 0 and e["aborts"] == 0, e
-    assert e["last_to"] == e["shadow"] and e["phase"] == RL_IDLE and e["state"] == 3 and e["loop"] == 0, e
+    assert e["phase"] == RL_IDLE and e["state"] == 3 and e["loop"] == 0, e
     assert e["rolls"] == 1
+    assert e["rated"] == 1 and e["last_to"] == e["tshadow"], e      # landed on the clock's shadow
+    assert e["w0"] & 0x1BFF == 0 and e["speed"] & 0x400000, e       # ROLL bits gone, Master Tempo kept
+    frames, ms = r["roll_slip"]
+    assert abs(frames - ms * 75 / 1000) < 8, r["roll_slip"]         # as if the roll never happened

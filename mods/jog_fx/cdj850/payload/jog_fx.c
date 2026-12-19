@@ -60,16 +60,21 @@
  * the playertask and the gate bits of DjControlTask, never one without the
  * other.
  *
- * ROLL (CDJ jog mode, USB) is a short stock loop that the mod wraps itself;
- * word 0 stays 0. While the deck plays (state 3, forward), touching the jog
+ * ROLL (CDJ jog mode, USB) is a short stock loop that the mod wraps itself,
+ * played faster or slower by the DSP. While the deck plays (state 3, forward), touching the jog
  * makes the shared tick press BEAT 1 once, so stock starts its auto beat loop
  * (state 4) and c850_loop_out_isr runs once per 84-sample block.
  * jog_fx_out_hook, that ISR's first hook, takes the loop over: from the first
  * block it sees it loops jog_fx_roll_len blocks with c850_ring_jump and
- * counts a shadow position, the place the track would have reached. The length
- * is a quarter beat (78750 / base tenths blocks, 130.0 BPM without one), and
- * the depth, set by turning the jog while touched, scales it from 1/16 beat
- * (+255) to 1/2 beat (-255) as the next wrap comes. Release: the ISR jumps to
+ * counts a shadow position, the place the track would have reached. The
+ * repeat is a quarter beat (78750 / base tenths blocks, 130.0 BPM without
+ * one), shortened or lengthened by the depth (set by turning the jog while
+ * touched) at the CDJ-400's own rate, 2^e (1 + f) forward and 2^-e (1 - f/2)
+ * backwards for 3|d|/256 = e.f, down to 1/16 beat. The DSP plays that rate
+ * as far as it can (word 0 0x0300 | depth, sign 0x1000, Master Tempo off for
+ * the send): forward to 0x38 (1.66x, less at a raised pitch: its input is one
+ * block per DSPDREQ), backwards to -0x80 (0.375x). Past the forward cap the
+ * loop itself gets shorter. A new length or rate takes effect as it comes. Release: the ISR jumps to
  * the shadow position and the tick presses RELOOP/EXIT once, so the track goes
  * on where it would have been, as on the CDJ-400. A loop that ends some other
  * way (EXIT, CUE, a jump) ends the roll; no loop within JF_ROLL_START_WAIT
@@ -95,10 +100,18 @@
 #define JF_TRANS            4u
 #define JF_ROLL             5u
 
-/* ROLL (MAIN only: word 0 stays 0, the loop itself gets shorter) */
+/* ROLL: a stock loop the mod wraps, read faster or slower by the DSP (word 0 0x0300) */
 #define JF_ROLL_BPM0        1300u       /* tenths when the deck has no BPM (the CDJ-400's 130.0) */
 #define JF_ROLL_MIN_BLK     4u          /* shortest loop, blocks (7.6 ms) */
 #define JF_ROLL_START_WAIT  60u         /* playertask cycles for the stock loop to start */
+#define JF_ROLL_DSP_FWD     0x38        /* forward DSP depth cap: rate 1.66 (below the input's ~1.8x) */
+#define JF_ROLL_DSP_BACK    0x80        /* backwards cap: rate 0.375 (slower fades out, [bench]) */
+/* rate x speed the DSP input may need: one 90-word SSI block (1.02 ms) per
+ * DSPDREQ feeds about 1.8x; [bench] 0x40 (1.75x) plays, 0x48 (1.84x) underruns,
+ * and on the deck the IRQ7 and DEI2 handlers add to each block */
+#define JF_ROLL_FEED_Q12    ((256u + 3u * JF_ROLL_DSP_FWD) * 16u)
+#define JF_ROLL_TOTAL_Q12   16384u      /* shortest repeat: 1/16 beat (the CDJ-400 deck's, 3.9x) */
+#define JF_MT_BIT           0x00400000u /* word 1 (C850_DSP_TARGET_SPEED): Master Tempo */
 enum { RL_IDLE, RL_START, RL_ROLL, RL_LAND, RL_LANDED, RL_EXIT };
 
 #define JF_TRANS_DIV        4u          /* slices per beat: 1/4 beat (117 ms at 128 BPM) */
@@ -143,6 +156,11 @@ volatile u32 jog_fx_roll_misses;        /* shadow not in the ring: left the loop
 volatile u32 jog_fx_roll_aborts;        /* the loop ended some other way, or never started */
 volatile u32 jog_fx_roll_isr;           /* hook calls while rolling */
 volatile u32 jog_fx_roll_last_from, jog_fx_roll_last_to;
+volatile s16 jog_fx_roll_dsp;           /* DSP depth now (word 0 0x0300 | |x|, sign 0x1000) */
+volatile u8 jog_fx_roll_rated;          /* this roll used a DSP rate: land on the clock's shadow */
+volatile u32 jog_fx_roll_ms0;           /* tick at the first block */
+volatile u32 jog_fx_roll_tshadow;       /* the clock's shadow at the landing */
+volatile u32 jog_fx_roll_mt_clears;     /* sends with Master Tempo cleared */
 
 static u8 jf_seeded;
 static u8 jf_vinyl_at;                  /* jog mode when the effect was picked */
@@ -276,46 +294,87 @@ static void jf_w0_apply(u32 trans)
 
 /* ---- ROLL: a short loop from the touch, landing on the shadow at release ----
  *
- * MAIN-only version (design doc, ROLL): word 0 stays 0 and the jog sets the
- * loop length instead of the DSP read rate. In CDJ jog mode with ROLL
+ * Design doc, ROLL. In CDJ jog mode with ROLL
  * selected, touching the platter while a USB track plays (state 3) starts
  * it: the state tick injects one BEAT 1 press, so the stock handler starts an
  * auto beat loop (state 4). That loop only makes irq7_dspdreq_isr call the
  * loop-out test once per block; jog_fx_out_hook (first in c850_loop_out_isr)
  * owns the wrap from its first call: it loops from the block it first sees
- * over jog_fx_roll_len blocks (a quarter beat at the base BPM, 1/16 to 1/2
- * beat with the jog) and returns 0 so no stock or quant_loops wrap happens,
- * while counting the un-looped shadow position. Releasing the touch lands on
- * the shadow (c850_ring_jump, in the ISR, at a block boundary), and the tick
- * leaves the stock loop with one RELOOP/EXIT press, as loop_roll does. */
+ * over jog_fx_roll_len blocks and returns 0 so no stock or quant_loops wrap
+ * happens, while counting the un-looped shadow position. Word 0 then carries
+ * 0x0300 | the DSP depth, which reads the loop faster (pitch up) or slower
+ * (pitch down) as on the CDJ-400; the DSP's input on the CDJ-850 keeps up to
+ * about 1.8x only, so the loop itself gets shorter for the rest of the
+ * forward range. Releasing the touch lands on the shadow (c850_ring_jump, in
+ * the ISR, at a block boundary): the counted one, or, once a DSP rate made
+ * the blocks go by faster or slower than the track, the clock's (the 1 ms
+ * tick times the word-1 speed). The tick leaves the stock loop with one
+ * RELOOP/EXIT press, as loop_roll does. */
 
-/* 2^(-k/16) in Q16, k = 0..32 */
-static const u16 jf_exp2_q16[33] = {
-    65535, 62757, 60097, 57549, 55109, 52773, 50535, 48393, 46341, 44376, 42495, 40693,
-    38968, 37316, 35734, 34219, 32768, 31379, 30049, 28774, 27554, 26386, 25268, 24196,
-    23170, 22188, 21247, 20347, 19484, 18658, 17867, 17109, 16384,
-};
-
-/* Loop length in blocks for `depth` (-255..255): a quarter beat at 0, down to
- * 1/16 beat at +255 (2^(-2 d/255)), up to 1/2 beat at -255 (2^(|d|/255)). */
-u32 jog_fx_roll_blocks(u32 tenths, s32 depth)
+/* The DSP's ROLL read rate for word-0 depth x (-255..255), Q12 (4096 = 1x):
+ * 3|x|/256 = e.f, forward 2^e (1 + f), backwards (sign bit) 2^-e (1 - f/2)
+ * (P:$15B..$178; the fed/output ratio of the CDJ-850 program [bench]). */
+u32 jog_fx_roll_rate(s32 x)
 {
-    u32 q4, l;                          /* quarter beat in blocks x 16: 78750 x 16 / tenths */
+    u32 b = 3u * (u32)(x < 0 ? -x : x), e = b >> 8, f = b & 255u;
+
+    if (e > 3u)
+        e = 3u;
+    return x >= 0 ? ((256u + f) * 16u) << e : (4096u - 8u * f) >> e;
+}
+
+/* The DSP depth for jog depth d at word-1 speed `speed12` (Q12): backwards
+ * all of it down to -JF_ROLL_DSP_BACK; forward up to JF_ROLL_DSP_FWD while
+ * rate x speed stays within what the input feeds (one block per DSPDREQ). */
+s32 jog_fx_roll_dsp_depth(s32 d, u32 speed12)
+{
+    s32 x;
+
+    if (d < 0)
+        return d < -JF_ROLL_DSP_BACK ? -JF_ROLL_DSP_BACK : d;
+    if (speed12 == 0u)
+        speed12 = 4096u;
+    x = d > JF_ROLL_DSP_FWD ? JF_ROLL_DSP_FWD : d;
+    while (x > 0 && jog_fx_roll_rate(x) * speed12 > JF_ROLL_FEED_Q12 * 4096u)
+        x--;
+    return x;
+}
+
+/* Loop length in blocks: a quarter beat at the base BPM (130.0 without one)
+ * heard 1/T(d) as long, T the CDJ-400's own rate for the jog depth d (at most
+ * 4x, 1/16 beat; backwards what the DSP gives). The DSP plays x of it, rate
+ * r(x), so the loop holds quarter x r(x) / T(d) blocks of input. */
+u32 jog_fx_roll_blocks(u32 tenths, s32 d, s32 x)
+{
+    u32 q16, t, l;                      /* quarter beat in blocks x 16 */
 
     if (tenths == 0)
         tenths = JF_ROLL_BPM0;
-    q4 = 1260000u / tenths;
-    if (depth >= 0) {
-        u32 k = ((u32)depth * 32u + 127u) / 255u;
-        l = (q4 * jf_exp2_q16[k > 32u ? 32u : k]) >> 16;
-    } else {
-        u32 k = ((u32)-depth * 16u + 127u) / 255u;
-        l = q4 * 65536u / jf_exp2_q16[k > 16u ? 16u : k];
-        if (l > 2u * q4)
-            l = 2u * q4;
-    }
+    if (tenths < 200u)
+        tenths = 200u;
+    q16 = 1260000u / tenths;
+    t = d >= 0 ? jog_fx_roll_rate(d) : jog_fx_roll_rate(x);
+    if (t > JF_ROLL_TOTAL_Q12)
+        t = JF_ROLL_TOTAL_Q12;
+    l = q16 * jog_fx_roll_rate(x) / t;
     l = (l + 8u) >> 4;
     return l < JF_ROLL_MIN_BLK ? JF_ROLL_MIN_BLK : l;
+}
+
+static u32 jf_speed12(void)
+{
+    return (C850_DSP_TARGET_SPEED & 0x3FFFFFu) >> 7;
+}
+
+/* Where the track would be by the clock: blocks since the first block at
+ * 525 a second (21 per 40 ms) times the playback speed. */
+static u32 jf_roll_clock_shadow(void)
+{
+    u32 b = (C850_TICK_MS - jog_fx_roll_ms0) * 21u / 40u, sp = jf_speed12();
+
+    if (sp == 0u)
+        sp = 4096u;
+    return jog_fx_roll_start + (b * sp + 2048u) / 4096u;
 }
 
 static int jf_looping(void)
@@ -340,6 +399,7 @@ int jog_fx_out_hook(int sector, u32 out, int z)
                 return 0;
             }
             jog_fx_roll_start = jog_fx_roll_shadow = c850_read_pos();
+            jog_fx_roll_ms0 = C850_TICK_MS;
             jog_fx_roll_k = 0;
             jf_roll_counting = 1;
             jog_fx_roll_phase = RL_ROLL;
@@ -348,7 +408,12 @@ int jog_fx_out_hook(int sector, u32 out, int z)
         }
         jog_fx_roll_shadow++;
         if (ph == RL_LAND) {
-            u32 from = c850_read_pos(), to = jog_fx_roll_shadow;
+            u32 from = c850_read_pos(), to;
+
+            /* with a DSP rate the blocks went by faster or slower than the
+             * track would have: the clock says where it would be */
+            jog_fx_roll_tshadow = jf_roll_clock_shadow();
+            to = jog_fx_roll_rated ? jog_fx_roll_tshadow : jog_fx_roll_shadow;
 
             if (c850_ring_jump(to)) {
                 jog_fx_roll_last_from = from;
@@ -379,12 +444,18 @@ static void jf_roll_step(void)
     u32 ph = jog_fx_roll_phase;
     int want = jog_fx_running && jog_fx_effect == JF_ROLL && jog_fx_touched;
 
-    jog_fx_roll_len = jog_fx_roll_blocks(C850_BPM_BASE_TENTHS, jog_fx_acc >> 8);
+    s32 d = jog_fx_acc >> 8, x = jog_fx_roll_dsp_depth(d, jf_speed12());
+
+    jog_fx_roll_len = jog_fx_roll_blocks(C850_BPM_BASE_TENTHS, d, x);
+    jog_fx_roll_dsp = (s16)x;
+    if (ph == RL_ROLL && x != 0)
+        jog_fx_roll_rated = 1;
     if (ph == RL_IDLE) {
         if (want && C850_IS_USB_MODE == 1u && C850_PLAYER_STATE == C850_STATE_PLAYING &&
             C850_AUDIO_REVERSE == 0u) {
             jf_roll_counting = 0;
             jf_roll_wait = 0;
+            jog_fx_roll_rated = 0;
             jog_fx_roll_phase = RL_START; /* the tick presses BEAT 1 */
         }
     } else if (ph == RL_START || ph == RL_ROLL) {
@@ -451,6 +522,11 @@ u32 jog_fx_unpack(void)
                        (st == C850_STATE_LOOPING && C850_IS_USB_MODE == 1u))) ? 1u : 0u;
     bits = jog_fx_frame(jog_fx_frame_buf, C850_TICK_MS, C850_JOG_MODE_VINYL == 1u);
     jf_roll_step();
+    if (jog_fx_running && jog_fx_effect == JF_ROLL && jog_fx_roll_phase == RL_ROLL) {
+        s32 x = jog_fx_roll_dsp;        /* the DSP's share of the rate, from the first block */
+
+        bits = C850_W0_ROLL | (x < 0 ? C850_W0_SIGN : 0u) | (u32)(x < 0 ? -x : x);
+    }
 
     C850_U32(C850_POOL_RX_RAW) = (u32)jog_fx_frame_buf;
     r = JF_STOCK_UNPACK();
@@ -576,10 +652,34 @@ static u32 jf_trans_gate(void)
  * flags). Sets the gate, then the stock builder with r4..r7 unchanged. */
 u32 jog_fx_shi_send(u32 a, u32 b, u32 c, u32 d)
 {
+    u32 r, sr, w1 = 0, cleared = 0;
+    int mt = 0;
+
     jog_fx_sends++;
     jog_fx_trans_bits = (u16)jf_trans_gate();
     jf_w0_apply(jog_fx_trans_bits);
-    return JF_BUILD_SHI(a, b, c, d);
+    /* ROLL plays without Master Tempo, as the CDJ-400's packer sends it: the
+     * builder copies word 1 when it starts, so clear bit 22 for this call and
+     * put it back unless the playertask wrote the word meanwhile */
+    if ((jog_fx_w0 & (C850_W0_EFFECT_MASK | C850_W0_VARIANT)) == C850_W0_ROLL) {
+        sr = c850_irq_save();
+        w1 = C850_DSP_TARGET_SPEED;
+        if (w1 & JF_MT_BIT) {
+            cleared = w1 & ~JF_MT_BIT;
+            C850_DSP_TARGET_SPEED = cleared;
+            mt = 1;
+            jog_fx_roll_mt_clears++;
+        }
+        c850_irq_restore(sr);
+    }
+    r = JF_BUILD_SHI(a, b, c, d);
+    if (mt) {
+        sr = c850_irq_save();
+        if (C850_DSP_TARGET_SPEED == cleared)
+            C850_DSP_TARGET_SPEED = w1;
+        c850_irq_restore(sr);
+    }
+    return r;
 }
 
 /* ---- keys: the shared filter chain c850_ui_keys (pool 0x0C0ED038) ---- */

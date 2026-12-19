@@ -48,13 +48,21 @@ so each edge can be up to that late.
 CDJ-400:
 - Touching the jog while the track plays forward starts a loop a quarter beat long at the touch
   point (from the track's BPM, 130 BPM without one; about 117 ms at 128 BPM).
-- Turning the jog while touched changes the length, from 1/16 beat (forward, +255) to 1/2 beat
-  (backwards, -255). The new length starts at the next repeat.
+- Turning the jog while touched changes the repeat as the CDJ-400 does: forward plays the slice
+  faster and higher, down to 1/16 beat; backwards plays it slower and lower, down to 0.375×. The
+  depth follows the CDJ-400's DSP rate, `2^e·(1+f)` forward and `2^-e·(1−f/2)` backwards for
+  `3·|depth|/256 = e.f`.
+- The DSP does the speeding up (word 0 `0x0300 | depth`, `0x1000` backwards), but the CDJ-850
+  feeds its DSP one block per request, about 1.8× real time at most. So forward the DSP stops at
+  depth `0x38` (1.66×, less at a raised pitch) and the loop itself gets shorter for the rest.
+  Backwards the DSP plays it all, to depth `−0x80` (slower than that fades out).
+- Master Tempo is off for the roll (as on the CDJ-400) and comes back after it.
 - Releasing the touch goes on where the track would have been without the roll (slip), then the
-  loop is left.
-- This is the MAIN-only version: the DSP does not speed the slice up (word 0 stays 0), the loop
-  itself gets shorter. The touch never brakes. A stock loop already playing, CUE or a jump during
-  the roll ends it.
+  loop is left. With the DSP rate on, the blocks go by faster or slower than the track, so the
+  slip comes from the deck's 1 ms clock times the playback speed.
+- The slip needs that audio still in the PCM ring, about 15 s ahead (as `loop_roll`). Past that
+  the roll ends where it is.
+- The touch never brakes. A stock loop already playing, CUE or a jump during the roll ends it.
 
 The effect turns off when FX mode is disarmed, when the source or the track changes, and, for
 BEAT 1's effect and TRANS, when the jog mode changes. When the deck is not playing (or looping, on USB), the
@@ -94,7 +102,9 @@ yet.
   `loop_roll` and `quant_loops`), called once per 84-sample block while a loop plays forward. Its
   first hook, `jog_fx_out_hook`, owns ROLL's loop: from the first block it sees it wraps every
   `roll_len` blocks with `c850_ring_jump` and counts a shadow position. On release it jumps to the
-  shadow, and stock's own loop-out test never runs while ROLL owns the loop.
+  shadow, and stock's own loop-out test never runs while ROLL owns the loop. `jog_fx_send` also
+  clears Master Tempo (word 1 bit 22, `0x0CE6C940`) for each send while ROLL's bits are on, and
+  puts it back after the send unless the playertask rewrote the word meanwhile.
 - **`jog_fx_flash`:** the shared `c850_ui_flash_hook` on the tail of `display_stage_bpm`, for the
   messages.
 
@@ -106,6 +116,7 @@ Word 0 values:
 | BUBBLE | `0x0900` \| depth |
 | WAH | `0x0200` \| depth |
 | TRANS | `0x0800`, plus `0x4000` while muted |
+| ROLL | `0x0300` \| DSP depth, while the roll loop plays (`0x0300` alone passes it through) |
 
 A backwards depth adds `0x1000`. At depth 0 no bits are sent (an effect at depth 0 is not
 transparent).
@@ -120,18 +131,22 @@ transparent).
   gated send pool.
 - **Interpreter:** `jog_fx_frame` (depth, sign, clamp, decay, HOLD, VINYL touch, masking, no jump
   on release, TRANS without a depth) and `jog_fx_trans_grid` (constant and variable grids, and
-  where the grid can't say), `jog_fx_roll_blocks` (the ROLL length for BPM and depth) and
-  `jog_fx_out_hook` on the `block_loops` feeder simulation (wrap length, a shorter length at the
-  next wrap, landing on the shadow, no stock wrap until the loop is left).
+  where the grid can't say); for ROLL the DSP rate law against the harness measurements, the DSP
+  depth cap at four pitches, the loop length for BPM and depth, and `jog_fx_out_hook` on the
+  `block_loops` feeder simulation (wrap length, a shorter length at the next wrap, landing on the
+  counted shadow, and on the clock's shadow at three speeds once the DSP rate was on).
 - **Live:** BUBBLE and WAH from a touched jog turn while the track keeps playing; release, HOLD,
   and turning the effect off. TRANS on the free clock (the test stick has no grid), the touch not
-  braking, and the send rate. ROLL in CDJ jog mode: the touch starts the stock loop (state 4), the
-  hook wraps 61 blocks (130 BPM), a forward turn shortens it, and the release lands on the shadow
-  and leaves the loop (state 3).
+  braking, and the send rate. ROLL in CDJ jog mode with Master Tempo on: the touch starts the stock loop
+  (state 4), the hook wraps 61 blocks (130 BPM) with word 0 `0x0300`; at depth 16 word 0 is
+  `0x0310` and the DSP takes in 1.19× the input; at depth 150 the DSP is at its cap and the loop
+  shortens to 29 blocks; Master Tempo is cleared for the sends and kept; the release lands on the
+  clock's shadow (the play frame afterwards is within 8 frames of straight play) and leaves the
+  loop (state 3).
 
 ## Not yet
-ROLL's DSP rate (the CDJ-400 also speeds the slice up; the CDJ-850's DSP input tops out near
-1.87×, so it needs a clamped depth), ROLL with `quant_loops` built (the patches compose, not run
+ROLL's forward DSP rate past 1.25× in the full emulator (its DSP feed keeps up to about that only;
+the deck's SSI feeds about 1.8×, and the bench plays `0x40`), ROLL with `quant_loops` built (the patches compose, not run
 live), TRANS on a real beat grid in the full emulator (the interpreter covers the grid gate; a
 grid stick needs `baken`), the BEAT LEDs (shared with `hot_cues`), the jog scale on hardware, and the sound on
 a real deck.
