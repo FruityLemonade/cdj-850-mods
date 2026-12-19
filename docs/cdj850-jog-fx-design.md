@@ -70,18 +70,20 @@ LOOP OUT (`loop_roll`), RELOOP (`hot_cues`), SEARCH and BEAT 1/2/4/8 (`beat_jump
   | --- | --- | --- |
   | BEAT 1 | JET | BUBBLE |
   | BEAT 2 | WAH | WAH |
-  | BEAT 4 | TRANS | TRANS |
+  | BEAT 4 | ROLL | TRANS |
   | BEAT 8 | HOLD toggle | HOLD toggle |
 
   - Pressing a lit effect key turns it off. Pressing another one switches effect and resets the depth.
+  - BEAT 4 follows the CDJ-400's shared ROLL/TRANS key: ROLL in CDJ jog mode, TRANS in VINYL jog
+    mode. Changing the jog mode while one is on turns it off.
   - BEAT SELECT + BEAT n stays `beat_jump`'s. The FX filter only takes BEAT presses with BEAT
     SELECT up.
 - **LEDs:** in FX mode the selected effect's BEAT LED is lit, and blinks while depth > 0. BEAT 8
   is lit while HOLD is on. This uses `hot_cues`' LED technique (inputs faked while playertask
   waits, pool `0x0C0ED244`). It's a shared hook, so the two mods must agree. Either move it
   into `c850_ui` as a shared LED override, or have `hot_cues` defer to FX mode.
-- **Display:** flash the effect name on selection (`JET`, `BUBBLE`, `WAH`, `HOLD ON/OFF`)
-  with `c850_ui_flash`. There is no persistent indicator in v1.
+- **Display:** flash the effect name on selection with `c850_ui_flash` (`JET`, `BUBBLE`, `WAH`,
+  `ROLL`, `TRANS`, `HOLD ON/OFF`). There is no persistent indicator in v1.
 - **Off conditions:** FX mode disarmed, track load or eject, source change, or player state not
   playing (3) or looping (4). Each one clears the effect bits and the accumulators.
 
@@ -203,8 +205,10 @@ turns (cdj-850-emulator branch `claude/cdj400-trans-gate`, commits `d835226`, `1
     about `0x50` and shorten the MAIN loop itself for the rest of the range (down to 1/16
     beat). A MAIN-only version, which keeps word 0 at 0 and only shortens the loop, also
     works.
-  - **Key:** not assigned yet. The CDJ-400 shares one key between ROLL (CDJ mode) and TRANS
-    (VINYL mode); BEAT 4 could do the same.
+  - **Key:** BEAT 4 in CDJ jog mode, in FX mode (see Controls). In VINYL jog mode BEAT 4 is TRANS.
+  - **Start:** the CDJ-400 starts the roll on platter touch. In CDJ jog mode the CDJ-850 may not
+    report touch, so start the loop when BEAT 4 is pressed and take the depth from jog turns
+    **[todo: check whether RX1 touch `0x2000` is reported in CDJ mode]**.
 - **[todo]:** check on real CDJ-850 hardware that the DSP keeps up at the clamped depth.
 
 ## Plan
