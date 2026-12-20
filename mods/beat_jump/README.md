@@ -1,7 +1,7 @@
-# beat_jump (CDJ-850 MAIN 1.13): Beat Jump on BEAT SELECT + SEARCH
+# beat_jump (CDJ-850 MAIN 1.13): Beat Jump on BEAT SELECT + TRACK SEARCH
 
-Prototype, default off. While a USB track with a rekordbox grid plays, **BEAT SELECT + SEARCH >>**
-jumps forward and **BEAT SELECT + SEARCH <<** back by N beats. The position inside the beat is kept:
+Prototype, default off. While a USB track with a rekordbox grid plays, **BEAT SELECT + TRACK SEARCH >>|**
+jumps forward and **BEAT SELECT + |<< TRACK SEARCH** back by N beats. The position inside the beat is kept:
 a jump from 0.3 of a beat lands 0.3 into the beat N beats away.
 
 N is the jump size. Once a size was selected (see Jump size) that explicit size is used. Until then
@@ -19,9 +19,9 @@ for 8. Pressing BEAT 8 again while the size is 8 steps to 16, then 32, then back
 only (back to following the auto loop size after a restart of the payload) and wins over the auto
 beat-loop size once made. Sizes 16 and 32 go through the same target, range and FAR handling.
 
-The stock SEARCH does not run on the combo: BEAT SELECT and SEARCH are hidden from the stock key
-handlers until released (`c850_ui_shift` also undoes the fraction-mode toggle of the BEAT SELECT
-press), and SEARCH alone is stock.
+The stock TRACK SEARCH does not run on the combo (no track change): BEAT SELECT and TRACK SEARCH are
+hidden from the stock key handlers until released (`c850_ui_shift` also undoes the fraction-mode toggle
+of the BEAT SELECT press), and TRACK SEARCH alone is stock. SEARCH (`<<` / `>>`) is not used by this mod.
 
 ## Target
 The grid window in RAM (`0x0C9D2578`: 1000 beats of `{beat_in_bar, BPM*100, time_ms}`, never paged
@@ -33,7 +33,7 @@ does the jump, so the phase is the phase of that moment.
 
 ## Loop Move
 While a loop plays, the same combo moves the **whole loop** by N beats (N = the jump size, forward
-with SEARCH >>, back with SEARCH <<) and the playhead by the same number of frames: the phase inside
+with TRACK SEARCH >>|, back with |<< TRACK SEARCH) and the playhead by the same number of frames: the phase inside
 the loop and the loop length stay, and the loop stays active. The message is `LOOP MOVE +4` /
 `LOOP MOVE -2` (sizes 1, 2, 4, 8, 16, 32).
 

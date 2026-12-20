@@ -84,7 +84,7 @@ UNTESTED_LABELS = [
     "96/88.2 kHz WAV/AIFF playback",
     "Faster USB WAV decode (byte-swaps only the decoded PCM)",
     "USB WAV decode in one pass",
-    "Beat Jump (prototype): BEAT SELECT + SEARCH ◀◀ / ▶▶ by the beat-loop size",
+    "Beat Jump (prototype): BEAT SELECT + TRACK SEARCH |◀◀ / ▶▶| by the beat-loop size",
     "Jog effects from the CDJ-400 (prototype, emulator tested only): BEAT SELECT + VINYL, then JET/BUBBLE, WAH, TRANS/ROLL and HOLD on BEAT 1/2/4/8",
     "exFAT USB sticks (emulator tested only; firmware updates still need FAT32)",
     "USB decoders write through the cached decode buffer (emulator tested only)",
