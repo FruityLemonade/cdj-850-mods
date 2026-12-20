@@ -54,7 +54,7 @@ SEND_B = 0x0C0159BC                  # the USB-audio (mode 2) send: left stock
 RX_POOL, RX_RAW, RX_POOL_READER = 0x0C0D62EC, 0x0CE6C960, 0x0C0D610E
 WORD0 = 0x0CE6C938
 JET, WAH, BUBBLE, TRANS, ROLL = 1, 2, 3, 4, 5
-GAIN_Q8, DECAY_Q8 = 128, 285
+GAIN_Q8, DECAY_Q8 = 32, 285
 JF_FREE_MS = 48
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
@@ -209,13 +209,13 @@ def test_jet_depth_follows_the_jog_after_a_touch_and_the_platter_looks_still():
     shown0 = r["shown"]
     f.step(0, touch=True)                              # the touch arms it (0x31ED6408)
     r = f.step(40)                                     # the jog still spins: it stays armed
-    assert r["bits"] == 0x0100 | (40 * GAIN_Q8 >> 8)   # JET, forward, depth 20
+    assert r["bits"] == 0x0100 | (40 * GAIN_Q8 >> 8)   # JET, forward, depth 5
     assert r["shown"] == shown0 and r["period"] == 0 and r["btn"] == 0x0100   # still, untouched, ENTER kept
-    r = f.step(600, touch=True)                        # clamped at 255
+    r = f.step(2400, touch=True)                       # clamped at 255 (about one turn from 0)
     assert r["bits"] == 0x01FF and r["acc"] == 255 << 8 and r["shown"] == shown0
-    r = f.step(-1000, touch=True)                      # backwards past 0: 255 - 500, the sign bit
+    r = f.step(-4000, touch=True)                      # backwards past 0: 255 - 500, the sign bit
     assert r["bits"] == 0x1000 | 0x0100 | 245 and r["shown"] == shown0
-    r = f.step(-1000, touch=True)                      # clamped at -255
+    r = f.step(-4000, touch=True)                      # clamped at -255
     assert r["bits"] == 0x1000 | 0x0100 | 0xFF and r["acc"] == -(255 << 8)
 
 
@@ -227,7 +227,7 @@ def test_cdj_mode_jet_and_wah_decay_after_the_jog_stops_and_hold_keeps_it(effect
     f = Frames(effect)
     f.step()
     f.step(0, touch=True)
-    f.step(200, touch=True)                            # depth 100
+    f.step(800, touch=True)                            # depth 100
     r = f.step(0, touch=True, dt=200)                  # held still: no decay
     assert r["bits"] == kind | 100
     r = f.step(0, dt=40)                               # off and stopped: 40 ms at 1.1134 a ms
@@ -239,7 +239,7 @@ def test_cdj_mode_jet_and_wah_decay_after_the_jog_stops_and_hold_keeps_it(effect
     assert r["bits"] == 0 and (r["shown"] - s0) & 0xFFFF == 60 and r["period"] == 556
     f.set("jog_fx_hold", 1)
     f.step(0, touch=True)
-    f.step(200)
+    f.step(800)
     r = f.step(0, dt=100)
     assert r["bits"] == kind | 100                     # HOLD keeps the depth
 
@@ -290,7 +290,7 @@ def test_cdj_mode_bends_as_stock_while_the_released_depth_falls(effect):
     f = Frames(effect)
     f.step()
     f.step(0, touch=True)
-    f.step(200, touch=True)                            # depth 100
+    f.step(800, touch=True)                            # depth 100
     r = f.step(0, dt=8)                                # off and stopped: disarmed, falling
     a0, s0 = r["acc"], r["shown"]
     r = f.step(30, dt=40)                              # the bend
@@ -701,13 +701,13 @@ def drive(stick, flash, syms):
         i0, m0 = rs("isr"), d.rw(GUEST_MS)
         time.sleep(0.6)
         out["roll_rate0"] = (rs("isr") - i0, d.rw(GUEST_MS) - m0)
-        jog.turn(32, steps=2)                            # depth 16: the DSP alone, 1.19x
+        jog.turn(128, steps=2)                           # depth 16: the DSP alone, 1.19x
         time.sleep(0.4)
         i1, m1 = rs("isr"), d.rw(GUEST_MS)
         time.sleep(0.8)
         out["roll_rate1"] = (rs("isr") - i1, d.rw(GUEST_MS) - m1)
         out["w0_roll1"], out["roll_len_small"] = d.rh(WORD0), rs("len")
-        jog.turn(268, steps=4)                           # depth 150: past the cap, the loop shortens
+        jog.turn(1072, steps=4)                         # depth 150: past the cap, the loop shortens
         time.sleep(0.6)
         out["roll_len1"] = rs("len")
         w1 = rs("wraps")
