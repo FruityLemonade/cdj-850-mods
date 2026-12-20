@@ -176,10 +176,12 @@ effect selected, and the depth falls on while it bends. VINYL mode's effects lea
   4. Write bits 12:8 and 7:0 of `0x0CE6C938` with one read-modify-write that keeps bits 15, 13
      and 10, or clear them at depth 0. This runs in the same task as the stock writer, so the
      two read-modify-writes can't interleave.
-- **Scale [todo]:** the CDJ-850's `jog_pos` counts per revolution are not known. The mod adds half
-  a depth unit per count (`JF_GAIN_Q8` 128), so 510 counts give full depth. Calibrate it on
-  hardware so that about a quarter turn gives 255. If the period is in µs, 556 at 100 % (33⅓ rpm)
-  would mean about 3,200 counts a turn, and the gain would be about right.
+- **Scale [todo]:** the CDJ-850's `jog_pos` counts per revolution are not known. The mod adds an
+  eighth of a depth unit per count (`JF_GAIN_Q8` 32), so about 2,040 counts give full depth. The
+  first gain, 128 (half a unit), swung -max to +max in about half a turn, which was too coarse.
+  At 32 it takes about a turn from 0 to full depth and about two from -max to +max, if a turn is
+  roughly 2,040 counts. Calibrate it on hardware. If the period is in µs, 556 at 100 % (33⅓ rpm)
+  would mean about 3,200 counts a turn.
 - **Release, as built:** the mod doesn't freeze the position. The stock code sees `jog_pos −
   offset`, and the offset grows by every delta taken for the depth. So the position it sees stands
   still while an effect is engaged and moves on from there afterwards (a bend in between

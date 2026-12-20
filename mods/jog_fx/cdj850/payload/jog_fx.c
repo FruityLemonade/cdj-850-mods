@@ -132,7 +132,7 @@ enum { RL_IDLE, RL_START, RL_ROLL, RL_LAND, RL_LANDED, RL_EXIT };
 #define JF_PACK_SAVED_CUES  C850_FN(C850_DISPLAY_PACK_SAVED_CUES, u32, (u32, u32, u32, u32))
 #define JF_LED_BLINK_MS     250u        /* on and off while the effect sounds */
 
-#define JF_GAIN_Q8          128         /* depth units per jog count x 256 [todo: calibrate] */
+#define JF_GAIN_Q8          32          /* depth units per jog count x 256: about one turn from 0 to full [todo: calibrate] */
 #define JF_DECAY_Q8         285         /* JET/WAH units per ms x 256: the CDJ-400's 1.1134 (229 ms from full) */
 #define JF_MAX_Q8           (255 << 8)
 #define JF_W0_KEEP          (C850_W0_HOLD | 0x2000u | C850_W0_REVERSE)
