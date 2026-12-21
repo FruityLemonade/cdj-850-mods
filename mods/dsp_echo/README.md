@@ -1,44 +1,82 @@
 # dsp_echo (CDJ-850, MAIN 1.13, prototype)
 
-A stereo echo inside the DSP56371 audio program. MAIN uploads that program at every boot (SHI,
-segment 4 = `P:0000..0EEF`), so it can be patched like MAIN itself. Off by default.
+A stereo echo inside the DSP56371 audio program, in time with the track. MAIN uploads that program at
+every boot (SHI, segment 4 = `P:0000..0EEF`), so it can be patched like MAIN itself. Off by default,
+and **no key or jog control switches the echo on yet**: `dsp_echo_on` (a byte in the payload) is 0 at
+boot and nothing sets it.
 
 ## What it does
 
+    out[n] = in[n] + 0.5 * out[n - delay]      (per channel)
+
+The delay is **half a beat at the tempo heard**: base BPM (`0x0C9D23EC`) times the pitch
+(`0x0CE6CA50`). At 128.0 BPM that is 10336 frames, 234 ms. The buffer holds 16380 frames (371 ms), so
+below 80.8 BPM the echo is a quarter beat (below 40.4 an eighth). Without a BPM it is 130.0, as for
+`jog_fx`'s ROLL. Jog bends and scratching do not change the delay.
+
+A new delay is reached at one frame of delay per 16 output frames: moving the tempo fader by 6 % takes
+about 0.2 s and bends the pitch of the repeats a little on the way, instead of clicking.
+
+## The DSP side (`dspecho`)
+
 `P:0895` is the last stage of the steady-state output path: `CLR a y0,y:(r0)+`, with `y0`/`y1` the
-left and right samples headed for the ESAI TX ring. It becomes `JSR $0090`. The routine at `P:0090`
-(unused vector space; `P:0080..00FD` is free) runs this when enabled:
+left and right samples headed for the ESAI TX ring. It becomes `JSR $0090`; the 106-word routine is at
+`P:0090..00F9` (unused vector space; `P:0080..00FD` is free).
 
-    out[n] = in[n] + 0.5 * out[n - 8192]      (per channel)
+- The left channel is recorded in `X:0xC000..0xFFFF` and the right in `Y:0xC000..0xFFFF`, which the
+  stock program never touches (checked by tracing clean, JET, WAH, BUBBLE and ROLL). The state is at
+  `X:0x1000..0x1005`.
+- `r4` is saved and restored; `a` and `x1` are free at the hook.
+- After switching on, the echo stays silent for the delay plus 2048 frames (46 ms), so nothing recorded
+  before is replayed.
 
-8192 frames = 185.8 ms at 44.1 kHz. The delay line is a 16384-word ring (8192 per channel) at
-`X:0xC000..0xFFFF`, which the stock program never touches (checked by tracing clean, JET, WAH,
-BUBBLE and ROLL). The state (pointer, saved `r4`/`m4`) sits at `X:0x1000..0x1002`. `r4`/`m4` are saved
-and restored; the interrupt handlers do not use them. `a` and `x1` are free at the hook.
+**Control: SHI word 0** (`Y:$22`), low 16 bits. The stock program ignores the depth byte while no jog
+effect is selected, so the echo uses it:
 
-## Control
+| Bits | Meaning |
+|---|---|
+| 11, 9, 8 | any set: a jog effect has the word, no echo |
+| 7 | echo on |
+| 6 | 0: bits 5..0 are the low 6 bits of the delay (kept until the high half comes); 1: the high 6 bits |
+| 5..0 | half of the delay, in units of 4 frames |
 
-Enabled when SHI word 0 (`Y:$22`) has bit 7 set and bits 8, 9 and 11 clear (the stock effect select
-and the depth-byte-only case, which is bit-identical to no effect in stock). So `0x0080` in the low
-16 bits with no effect bits turns it on; `0x0000` is stock. Nothing in MAIN sends it yet: it needs a
-`jog_fx`-style hook.
+## The MAIN side (`dsp_echo_send`)
 
-## Verified (emulator DSP core, interpreter and JIT)
+`payload/dsp_echo.c` runs before each runtime SHI send in deck playback (pool `0x0C014EDC`, about every
+9.3 ms) and sends the low and the high half in turn, both from one calculation, so a new delay is in
+the DSP after two sends. The pool word points at the shared `c850_shi_send`
+(`mods/payload/common/c850_shi_send.c`), which `jog_fx` uses too. While a jog effect is on, the word is
+its own and the echo stops.
 
-- Echo off: output bit-identical to stock.
-- Echo on: L = R, lag exactly 8192 frames, gain 0.494; residual to the model 0.2 LSB after the first
-  0.5 s.
-- Cost estimate 10-20 instructions per slot (about 2040 per slot at 180 MHz is assumed, not
-  confirmed; stock needs 320-640 by emulator sweep). Not measured on hardware.
+## Verified
+
+In the emulator's DSP core alone, white noise in, real 1.13 program:
+
+- Echo off: bit-identical to stock. JET, WAH and BUBBLE selected during playback: bit-identical too. (An
+  effect that is already selected when the DSP starts can differ for its first 0.1 to 0.4 s: any
+  change in timing does that, also a hook that does nothing.)
+- Echo on at delays of 4096, 7348, 10336, 14700 and 16380 frames: `out = in + 0.5 * out[-delay]` within
+  one 16-bit step, L = R.
+- A tempo change glides to the new delay; switching off and on again replays nothing old.
+
+In the whole emulated deck (stock MAIN 1.13, a white-noise track, `dsp_echo_on` set by the debugger),
+the delay measured in the recorded sound: 10176 frames without a BPM, 10336 at 128.0, 10080 with the
+fader at +2.55 %, no echo once off. The same with `jog_fx` in the build.
 
 ## Caveats
 
-- The tail keeps decaying while paused (the stage runs every frame), and the buffer is not cleared on
-  disable, so stale echo can replay on re-enable.
-- Real chip RAM sizes come from the segment-2 clear ranges, not the datasheet PDF.
-- Not tested on hardware.
+- Not tested on hardware. The free memory was found in the emulator and from the program's own clear
+  loops, not on a real chip.
+- The echo is added to the full dry signal, so a loud track is limited (it does not wrap).
+- The tail keeps decaying while paused (the stage runs every frame). Switching off cuts it at once.
+- The echo is as long as half a beat but is not placed on the beat grid: what is on the beat repeats
+  on the half beat.
+- On a track without a beat grid the BPM is the deck's own counter, and the delay follows it when it
+  wanders.
+- In PC mode (USB audio) MAIN ignores the word, so there is no echo.
 
 ## Files
 
-`dsp_dspecho.s` is the opcode listing (annotated), `make_bin.py` builds `dsp_dspecho.bin` from it
-(`--check` verifies), `patch.py` declares the `DspMod`.
+`cdj850/dsp_dspecho.s` is the annotated opcode listing, `cdj850/make_bin.py` builds
+`dsp_dspecho.bin` from it (`--check` verifies), `cdj850/payload/dsp_echo.c` is MAIN's half,
+`cdj850/patch.py` declares both. Tests: `tests/test_cdj850_dsp_echo.py`.

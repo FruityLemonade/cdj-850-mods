@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * c850_shi_send.c -- DjControlTask's runtime SHI send to the audio DSP, shared
+ * by the mods that put bits in word 0 (docs/cdj850-modding.md section 6).
+ *
+ * The task calls dsp_build_runtime_shi_command (0x0C005D54) through pool
+ * 0x0C014EDC about every 9.3 ms in deck playback. One pool word can point at
+ * one routine, so every mod that wants the send redirects the word to
+ * c850_shi_send (the second redirect finds it 'present') and names
+ * 'c850_shi_send' in PAYLOAD_COMMON. In this order:
+ *
+ *   dsp_echo_pre_send  (mods/dsp_echo)  the echo's half of the depth byte, only
+ *                                       while no jog effect has word 0
+ *   jog_fx_shi_send    (mods/jog_fx)    TRANS gate, ROLL's Master Tempo, and the
+ *                                       stock builder
+ *
+ * The weak versions below stand in for a mod that is not built. The builder
+ * gets the caller's r4..r7 unchanged.
+ */
+#include "c850.h"
+
+void dsp_echo_pre_send(void) __attribute__((weak, noinline));
+void dsp_echo_pre_send(void)
+{
+}
+
+u32 jog_fx_shi_send(u32 a, u32 b, u32 c, u32 d) __attribute__((weak, noinline));
+u32 jog_fx_shi_send(u32 a, u32 b, u32 c, u32 d)
+{
+    return C850_FN(C850_DSP_BUILD_RUNTIME_SHI, u32, (u32, u32, u32, u32))(a, b, c, d);
+}
+
+/* Pool 0x0C014EDC. */
+u32 c850_shi_send(u32 a, u32 b, u32 c, u32 d)
+{
+    dsp_echo_pre_send();
+    return jog_fx_shi_send(a, b, c, d);
+}

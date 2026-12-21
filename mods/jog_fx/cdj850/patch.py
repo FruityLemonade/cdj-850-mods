@@ -18,7 +18,8 @@ FX/hot-cue mode exclusion, display flash). docs/cdj850-jog-fx-design.md.
   for the call and puts it back; the image keeps the stock word.
 * jog_fx_send: pool 0x0C014EDC (dsp_build_runtime_shi_command 0x0C005D54),
   read only by the mov.l at 0x0C014E08, DjControlTask's runtime SHI send in deck
-  playback: jog_fx_shi_send sets the TRANS gate bits, then calls the builder
+  playback: the shared c850_shi_send (dsp_echo uses it too) calls
+  jog_fx_shi_send, which sets the TRANS gate bits, then calls the builder
   with the caller's r4..r7. The USB-audio send (pool 0x0C0159BC, mode 2)
   ignores the flags and stays stock.
 * jog_fx_tick: pool 0x0C0EC838 (FUN_0C0EB388), the shared state tick c850_ui_tick
@@ -34,7 +35,7 @@ FX/hot-cue mode exclusion, display flash). docs/cdj850-jog-fx-design.md.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui', 'c850_loop_out', 'c850_ring')
+PAYLOAD_COMMON = ('c850_ui', 'c850_loop_out', 'c850_ring', 'c850_shi_send')
 
 # Tail of display_stage_bpm, as in mods/bpm999/cdj850/patch.py.
 BPM_SITE = dict(
@@ -66,7 +67,7 @@ MODS = {
     'jog_fx_send': _redirect(
         'jog fx: the TRANS gate on the runtime SHI send',
         [0xD635, 0x6260, 0x2228, 0x8B07, 0xD334, 0x434B, 0xE606], 4,
-        0x0C005D54, 'jog_fx_shi_send'),
+        0x0C005D54, 'c850_shi_send'),
     # 0x0C0EC73A: the shared state tick (as hot_cues_tick / loop_roll_tick).
     'jog_fx_tick': _redirect(
         'jog fx: ROLL starts and leaves its stock loop (shared state tick)',

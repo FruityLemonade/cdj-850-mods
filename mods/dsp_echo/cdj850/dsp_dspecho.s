@@ -10,41 +10,90 @@
 ; (a is cleared by the replaced instruction and x1 is loaded by the next one, so both are free here).
 ;
 ;   word 0 of the SHI command, low 16 bits (Y:$22):
-;     bit 7 set, bits 8, 9 and 11 clear   echo on (bits 6..0 are not used yet)
-;     anything else                       the routine returns at once: the output is bit-identical to stock
+;     bit 7 set, bits 8, 9 and 11 clear   echo on, and bits 6..0 carry half of the delay:
+;       bit 6 clear   bits 5..0 = the low 6 bits, kept until the high half comes
+;       bit 6 set     bits 5..0 = the high 6 bits: delay = (high x 64 + low) x 4 frames, up to 16380 (371 ms)
+;     anything else                       the output is not touched
 ;   (bits 8, 9 and 11 select a stock jog effect; the depth byte alone is ignored by the stock program)
 ;
-;   echo: out[n] = in[n] + 0.5 * out[n - 8192]   (feedback comb, 8192 frames = 185.8 ms, decays 6 dB a repeat)
-;   buffer: X:0xC000..0xFFFF, 16384 words, left and right interleaved, circular (modulo addressing, m4)
-;   X:0x1000..0x1002: write pointer and the saved r4 and m4 (free RAM that the stock program clears and never uses)
+;   echo: out[n] = in[n] + 0.5 * out[n - delay]   (feedback comb, 6 dB down a repeat; the sum is limited)
+;   A new delay is reached one frame of delay per 16 frames, so a tempo change glides instead of clicking.
+;   After switching on, the echo is silent until `delay` + 2048 frames have gone by: nothing older than the
+;   switch-on is heard, and MAIN's first pair of halves is in (it takes the target at once while silent).
 ;
-;   Registers: r4 and m4 are saved and restored; a and x1 are free at the hook; the stock interrupt handlers
-;   save every register they use and do not touch r4 or m4.
+;   buffer: left X:0xC000..0xFFFF, right Y:0xC000..0xFFFF, 16384 frames
+;   X:0x1000 last slot written, 0x1001 saved r4, 0x1002 low half, 0x1003 target delay, 0x1004 delay in use,
+;   0x1005 frames recorded since switch-on (from -2048, stops at 0x4000); X:0x1700 and Y:0x1700 are read as 0
+;   (all of it RAM that the stock program clears at boot and never uses)
+;
+;   Registers: r4 is saved and restored; a and x1 are free at the hook; the stock interrupt handlers
+;   save every register they use and do not touch r4.
         .org    0x0090
-        .word   0x0a22c7, exit         ; jclr #7,y:$22,exit
-        .word   0x0a22e8, exit         ; jset #8,y:$22,exit
-        .word   0x0a22e9, exit         ; jset #9,y:$22,exit
-        .word   0x0a22eb, exit         ; jset #11,y:$22,exit
+        .word   0x0a22c7, off          ; jclr #7,y:$22,off  -- echo wanted?
+        .word   0x0a22e8, off          ; jset #8,y:$22,off  -- a stock jog effect has the word
+        .word   0x0a22e9, off          ; jset #9,y:$22,off  -- a stock jog effect has the word
+        .word   0x0a22eb, off          ; jset #11,y:$22,off  -- a stock jog effect has the word
         .word   0x647000, 0x001001     ; move r4,x:$001001
-        .word   0x0454a4               ; movec m4,r4
-        .word   0x647000, 0x001002     ; move r4,x:$001002
-        .word   0x05f424, 0x003fff     ; movec #$003fff,m4
-        .word   0x64f000, 0x001000     ; move x:$001000,r4
-        .word   0x0ad46e               ; bset #14,r4
-        .word   0x0ad46f               ; bset #15,r4
-        .word   0x45e400               ; move x:(r4),x1
+        .word   0x5ea200               ; move y:$22,a
+        .word   0x017f86               ; and #$3f,a  -- 6 bits of the delay
+        .word   0x0a22e6, high         ; jset #6,y:$22,high
+        .word   0x547000, 0x001002     ; move a1,x:$001002  -- low half: keep it for the high half
+        .word   0x0af080, count        ; jmp count
+high:   .word   0x0c1d0c               ; asl #6,a,a
+        .word   0x45f000, 0x001002     ; move x:$001002,x1
+        .word   0x200062               ; OR x1,a
+        .word   0x0c1d04               ; asl #2,a,a  -- units of 4 frames
+        .word   0x547000, 0x001003     ; move a1,x:$001003  -- target delay, frames
+count:  .word   0x56f000, 0x001005     ; move x:$001005,a  -- frames recorded since echo on
+        .word   0x014180               ; add #$01,a
+        .word   0x0140c5, 0x004000     ; cmp #$004000,a
+        .word   0x0af0a7, full         ; jgt full
+        .word   0x547000, 0x001005     ; move a1,x:$001005
+full:   .word   0x45f000, 0x001004     ; move x:$001004,x1  -- delay in use
+        .word   0x200065               ; CMP x1,a
+        .word   0x0af0a7, glide        ; jgt glide
+        .word   0x56f000, 0x001003     ; move x:$001003,a  -- nothing recorded that far back yet:
+        .word   0x547000, 0x001004     ; move a1,x:$001004  -- take the target at once
+        .word   0x64f400, 0x001700     ; move #$001700,r4  -- and echo silence (0 in X and Y)
+        .word   0x0af080, mix          ; jmp mix
+glide:  .word   0x56f000, 0x001000     ; move x:$001000,a
+        .word   0x014f86               ; and #$0f,a
+        .word   0x0af0a2, read         ; jne read  -- one frame of delay per 16 frames
+        .word   0x56f000, 0x001003     ; move x:$001003,a
+        .word   0x200064               ; SUB x1,a
+        .word   0x0af0aa, read         ; jeq read
+        .word   0x0af0a9, less         ; jlt less
+        .word   0x200061               ; TFR x1,a
+        .word   0x014180               ; add #$01,a
+        .word   0x0af080, step         ; jmp step
+less:   .word   0x200061               ; TFR x1,a
+        .word   0x014184               ; sub #$01,a
+step:   .word   0x547000, 0x001004     ; move a1,x:$001004
+read:   .word   0x56f000, 0x001000     ; move x:$001000,a
+        .word   0x014180               ; add #$01,a  -- this frame's slot
+        .word   0x200064               ; SUB x1,a  -- less the delay
+        .word   0x0140c6, 0x003fff     ; and #$003fff,a
+        .word   0x0140c2, 0x00c000     ; or #$00c000,a
+        .word   0x219400               ; move a1,r4
+mix:    .word   0x45e400               ; move x:(r4),x1  -- left echo
         .word   0x200051               ; TFR y0,a
-        .word   0x0101f2               ; mac +x1,#1,a
-        .word   0x565c00               ; move a,x:(r4)+
-        .word   0x21c600               ; move a,y0
-        .word   0x45e400               ; move x:(r4),x1
+        .word   0x0101f2               ; mac +x1,#1,a  -- in + echo/2
+        .word   0x21c600               ; move a,y0  -- limited
+        .word   0x4de400               ; move y:(r4),x1  -- right echo
         .word   0x200071               ; TFR y1,a
         .word   0x0101f2               ; mac +x1,#1,a
-        .word   0x565c00               ; move a,x:(r4)+
         .word   0x21c700               ; move a,y1
-        .word   0x647000, 0x001000     ; move r4,x:$001000
-        .word   0x64f000, 0x001002     ; move x:$001002,r4
-        .word   0x04d4a4               ; movec r4,m4
+        .word   0x56f000, 0x001000     ; move x:$001000,a
+        .word   0x014180               ; add #$01,a  -- next slot, 0xC000..0xFFFF
+        .word   0x0140c6, 0x003fff     ; and #$003fff,a
+        .word   0x0140c2, 0x00c000     ; or #$00c000,a
+        .word   0x547000, 0x001000     ; move a1,x:$001000
+        .word   0x219400               ; move a1,r4
+        .word   0x466400               ; move y0,x:(r4)  -- record the output
+        .word   0x4f6400               ; move y1,y:(r4)
         .word   0x64f000, 0x001001     ; move x:$001001,r4
-exit:   .word   0x4e5813               ; CLR a y0,y:(r0)+
+        .word   0x0af080, exit         ; jmp exit
+off:    .word   0x56f400, 0xfff800     ; move #$fff800,a  -- -2048: 46 ms for MAIN's first delay to come in
+        .word   0x547000, 0x001005     ; move a1,x:$001005
+exit:   .word   0x4e5813               ; CLR a y0,y:(r0)+  -- the replaced instruction
         .word   0x00000c               ; RTS {}

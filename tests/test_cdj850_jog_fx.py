@@ -46,7 +46,7 @@ HOT_CUES = ["hot_cues", "hot_cues_tick", "hot_cues_select", "hot_cues_select2", 
 # closure -> a gated boot pool: the service-mode gate sends the call to the stock function)
 POOLS = [(0x0C0ED038, 0x0C0DD492, 0x0C0ECEFC, "c850_ui_keys", False),
          (0x0C0ED24C, 0x0C0D60BC, 0x0C0ED1D6, "jog_fx_unpack", False),
-         (0x0C014EDC, 0x0C005D54, 0x0C014E08, "jog_fx_shi_send", True),
+         (0x0C014EDC, 0x0C005D54, 0x0C014E08, "c850_shi_send", True),
          (0x0C0EC838, 0x0C0EB388, 0x0C0EC73E, "c850_ui_tick", False),
          (0x0C07730C, 0x0C0158D4, 0x0C07715E, "c850_loop_out_isr", False),
          (0x0C063130, 0x0C06664E, 0x0C062FF2, "jog_fx_leds", True)]

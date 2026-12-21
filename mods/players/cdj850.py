@@ -55,8 +55,8 @@ MAIN_PROFILE = ImageProfile(
 #   0x0C0BE0CC  FUN_0C0BEBA0 (decode dispatch), read only at 0x0C0BDFB4 in
 #               mp3ActTask (hot_cues_beba0, diverted cue pre-cache decode).
 #   0x0C014EDC  dsp_build_runtime_shi_command (0x0C005D54), read only at 0x0C014E08,
-#               DjControlTask's runtime SHI send in deck playback (jog_fx_send, the
-#               TRANS gate bits before the stock builder).
+#               DjControlTask's runtime SHI send in deck playback (jog_fx_send and
+#               dsp_echo_send: c850_shi_send, bits before the stock builder).
 #   0x0C063130  display_pack_saved_cues (0x0C06664E), read only at 0x0C062FF2 in
 #               display_stage_status, right after display_stage_navigation_leds
 #               (jog_fx_leds, the BEAT LEDs in FX mode).

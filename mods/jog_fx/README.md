@@ -100,7 +100,8 @@ effect is suspended: no effect bits, the jog behaves as stock, and the depth is 
   4. Writes word 0 of the runtime SHI command (`0x0CE6C938`): effect, sign and depth, with one
      IRQ-masked read-modify-write that keeps bits 15, 13 and 10 (HOLD, reverse).
 - **`jog_fx_send`:** pool `0x0C014EDC` (read only at `0x0C014E08`), DjControlTask's runtime SHI
-  send in deck playback, calls `jog_fx_shi_send`. It sets the TRANS gate bits and then calls the
+  send in deck playback, calls `jog_fx_shi_send` through the shared `c850_shi_send` (also
+  `dsp_echo`'s). It sets the TRANS gate bits and then calls the
   stock builder `0x0C005D54` with the caller's registers. The word is inside the boot-critical
   closure, so it is a gated boot pool (`players/cdj850.py`): in the service modes the gate calls
   the stock builder directly. The USB-audio send (pool `0x0C0159BC`, mode 2) ignores the flags and

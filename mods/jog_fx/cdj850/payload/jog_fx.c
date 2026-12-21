@@ -652,7 +652,7 @@ static u32 jf_trans_gate(void)
     return C850_W0_VARIANT | (m ? C850_W0_MUTE : 0u);
 }
 
-/* Pool 0x0C014EDC: DjControlTask's runtime SHI send in deck playback (the
+/* From c850_shi_send (pool 0x0C014EDC): DjControlTask's runtime SHI send in deck playback (the
  * other send, pool 0x0C0159BC, is USB audio's mode 2, which ignores the
  * flags). Sets the gate, then the stock builder with r4..r7 unchanged. */
 u32 jog_fx_shi_send(u32 a, u32 b, u32 c, u32 d)

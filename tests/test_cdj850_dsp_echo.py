@@ -1,17 +1,30 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""dsp_echo: the listing matches its blob, the patch applies cleanly and is idempotent."""
+"""dsp_echo: the listing and its blob, the patch, MAIN's tempo-synced delay and the sound the DSP program makes."""
+import array
+import os
 from pathlib import Path
+import shutil
+import socket
+import struct
+import subprocess
 import sys
+import time
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+from emu import EMU, _build_fat16_usb_image, qemu_eb  # noqa: E402
 sys.path.insert(0, str(ROOT / "mods"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "mods" / "dsp_echo" / "cdj850"))
 sys.path.insert(0, str(ROOT / "vendor" / "scripts" / "firmware"))
 
 import dsppatch
 import make_bin
 import patch_main
+import payloadbuild
 import validate
+from sh2a import Memory, Sh2a
 
 SITE, BASE = 0x0895, 0x0090
 
@@ -40,9 +53,10 @@ def test_routine_fits_and_ends_with_the_replaced_instruction():
     org, words = make_bin.parse(open(make_bin.SRC).read())
     assert org == BASE and BASE + len(words) <= 0x00FE
     assert words[-2:] == [0x4E5813, 0x00000C]          # CLR a y0,y:(r0)+ ; RTS
-    # every jump to `exit` lands on the replaced instruction
-    exit_at = org + len(words) - 2
-    assert words[1] == exit_at
+    # echo off: every gate jumps to the counter reset, which falls through to the replaced instruction
+    off = words[1]
+    assert words[1:8:2] == [off] * 4 and off == org + len(words) - 6
+    assert words[off - org:off - org + 4] == [0x56F400, 0xFFF800, 0x547000, 0x001005]
 
 
 def test_patch_applies_once_and_validates():
@@ -84,3 +98,234 @@ def test_patch_refuses_other_firmware_word():
                    ["dspecho"], report=report,
                    blob_path=lambda n: patch_main.dsp_blob_path(n, "cdj850"))
     assert report["dspecho"][0] != "applied"
+
+
+# ---- the MAIN side: the delay for the tempo, on the runtime SHI send ----
+
+WORD0, BPM_TENTHS, PITCH = 0x0CE6C938, 0x0C9D23EC, 0x0CE6CA50
+needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
+MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
+needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
+
+
+def _frames(bpm, pitch=0.0):
+    """Half a beat at the pitched tempo in frames, halved until it fits the DSP's buffer."""
+    f = 60 / (bpm * (1 + pitch / 100)) / 2 * 44100
+    while f > 16380:
+        f /= 2
+    return f
+
+
+class Send:
+    """The payload in interpreter memory, with a stand-in for the stock builder that returns r4."""
+
+    def __init__(self, mods=("dsp_echo",)):
+        self.p = payloadbuild.build(list(mods), "cdj850")
+        self.mem = Memory()
+        self.mem.add(0x0DE00020, self.p.blob)
+        self.mem.add(0x0DDFF000, bytes(0x1000))
+        self.mem.add(0x0C005D54, struct.pack(">HH", 0x000B, 0x6043))     # rts; mov r4,r0
+        for f in (0x0C0C688A, 0x0C0C6894):                                 # IRQ mask get / set
+            self.mem.add(f, struct.pack(">HH", 0x000B, 0x0009))
+        self.mem.add(0x0C9D2000, bytes(0x1000))
+        self.mem.add(0x0CE6C000, bytes(0x1000))
+        self.mem.add(0x0CE49F00, bytes(0x100))
+
+    def sym(self, name):
+        return payloadbuild.lookup(self.p.symbols, name)
+
+    def call(self, name, *args):
+        cpu = Sh2a(self.mem)
+        cpu.r[15] = 0x0DDFFF00
+        for i, a in enumerate(args):
+            cpu.r[4 + i] = a & 0xFFFFFFFF
+        cpu.run(self.sym(name), Sh2a.RET)
+        return cpu.r[0]
+
+    def u16(self, addr, value):
+        self.mem.write(addr, struct.pack(">H", value & 0xFFFF))
+
+    def send(self):
+        assert self.call("c850_shi_send", 0x1234, 2, 3, 4) == 0x1234     # the builder ran, r4 unchanged
+        return struct.unpack(">H", self.mem.read(WORD0, 2))[0]
+
+    def on(self, v):
+        self.mem.write(self.sym("dsp_echo_on"), bytes([v]))
+
+
+def _decode(lo, hi):
+    assert lo & 0xC0 == 0x80 and hi & 0xC0 == 0xC0
+    return ((hi & 63) << 6 | lo & 63) * 4
+
+
+@needs_toolchain
+def test_delay_is_half_a_pitched_beat():
+    s = Send()
+    for bpm in (60.0, 80.7, 80.8, 81.0, 100.0, 128.0, 174.5, 200.0, 999.0):
+        for pitch in (-16.0, -6.0, 0.0, 0.02, 6.0, 16.0, 100.0):
+            got = 4 * s.call("dsp_echo_delay_units", round(bpm * 10), round(pitch * 100))
+            want = _frames(bpm, pitch)
+            if abs(want - 16380) < 8 or abs(want - 8190) < 8:
+                continue                                                  # either side of a halving
+            assert abs(got - want) <= 3, (bpm, pitch, got, want)
+    assert abs(4 * s.call("dsp_echo_delay_units", 0, 0) - _frames(130.0)) <= 2
+    for t, p in ((1280, -10000), (1280, -9990), (0, -10000), (9990, 10000)):
+        assert 0 < s.call("dsp_echo_delay_units", t, p) <= 4095
+
+
+@needs_toolchain
+@pytest.mark.parametrize("mods", [("dsp_echo",), ("dsp_echo", "jog_fx")])
+def test_sends_carry_the_delay_in_two_halves_and_follow_the_tempo(mods):
+    s = Send(mods)
+    s.u16(BPM_TENTHS, 1280)
+    s.u16(WORD0, 0x8400)
+    assert s.send() == 0x8400                                             # off at boot: stock's word
+    s.on(1)
+    a, b, c = s.send(), s.send(), s.send()
+    assert (a | b | c) & 0xFF00 == 0x8400                                 # HOLD and reverse kept
+    assert abs(_decode(a, b) - _frames(128.0)) <= 2 and c == a
+    s.u16(PITCH, 600)                                                     # between the halves:
+    assert s.send() == b                                                  # the pair stays whole
+    assert abs(_decode(s.send(), s.send()) - _frames(128.0, 6.0)) <= 2
+    s.on(0)
+    assert s.send() == 0x8400
+
+
+@needs_toolchain
+def test_a_jog_effect_keeps_the_word_and_the_pair_restarts_low():
+    s = Send()
+    s.u16(BPM_TENTHS, 1280)
+    s.on(1)
+    s.send()
+    for fx in (0x0164, 0x1280, 0x09E0, 0x0800, 0x4800, 0x0310):
+        s.u16(WORD0, fx)
+        assert s.send() == fx
+    s.u16(WORD0, 0)
+    assert s.send() & 0xC0 == 0x80
+
+
+@needs_main
+@needs_toolchain
+@pytest.mark.parametrize("extra", [[], ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll",
+                                        "jog_fx_flash", "jog_fx_leds"]])
+def test_applies_to_stock_main_alone_and_with_jog_fx(extra):
+    names = ["dspecho", "dsp_echo_send"] + extra
+    stock, report, spans = MAIN.read_bytes(), {}, {}
+    out = patch_main.patch(stock, patch_main.with_loader(names, "cdj850"), "cdj850", report, spans)
+    assert all(report[n][0] in ("applied", "present") for n in names), report
+    p = payloadbuild.build(["dsp_echo"] + (["jog_fx"] if extra else []), "cdj850")
+    pool = 0x0C014EDC - 0x0C000000
+    assert struct.unpack_from(">I", stock, pool)[0] == 0x0C005D54
+    assert struct.unpack_from(">I", out, pool)[0] == payloadbuild.lookup(p.symbols, payloadbuild.gate_name("c850_shi_send"))
+
+
+# ---- the DSP side, in the emulator's DSP core ----
+
+@needs_main
+def test_dsp_program_plays_the_delay_the_halves_ask_for(tmp_path):
+    """White noise through the patched and the stock program: the difference is half the output `delay` frames ago."""
+    if not (EMU / "scripts" / "dsp" / "build_fx.sh").is_file() or not shutil.which("cc"):
+        pytest.skip("needs the emulator's DSP harness and a C compiler")
+    if "FX_W0_SEQ" not in (EMU / "scripts" / "dsp" / "fx_harness.c").read_text():
+        pytest.skip("this emulator's fx_harness has no FX_W0_SEQ")
+    subprocess.run([str(EMU / "scripts" / "dsp" / "build_fx.sh"), str(tmp_path)], check=True, capture_output=True)
+    prof, stock = patch_main.DSP_SETS["cdj850"].profile, MAIN.read_bytes()
+    report = {}
+    out = dsppatch.patch(prof, stock, patch_main.DSP_SETS["cdj850"].mods, ["dspecho"], report=report,
+                         blob_path=lambda n: patch_main.dsp_blob_path(n, "cdj850"))
+    assert report["dspecho"][0] == "applied"
+    at = 0x0C155B28 - 0x0C000000
+
+    def play(image, tag, seq):
+        paths = []
+        for i, seg in enumerate(dsppatch.shi_segments(image[at:at + 0x3879], 4)):
+            paths.append(tmp_path / ("%s%d" % (tag, i)))
+            data = at + seg[3]
+            paths[-1].write_bytes(image[data - 6:data + 3 * seg[1]])
+        raw = tmp_path / (tag + ".raw")
+        subprocess.run([str(tmp_path / "fx"), *map(str, paths), "0000", "e2", "2.5", str(raw), "850"], check=True,
+                       capture_output=True, env=dict(os.environ, FX_SRC="2", FX_CMD_SLOTS="820", FX_W0_SEQ=seq))
+        pcm = array.array("h", raw.read_bytes())
+        return pcm[0::2], pcm[1::2]
+
+    dry, _ = play(stock, "stock", "0")
+    assert play(out, "off", "0")[0] == dry                                # off: bit-identical
+    for delay in (4096, 10336, 16380):
+        u = delay // 4
+        left, right = play(out, "d%d" % delay, "%x,%x" % (0x80 | u & 63, 0xC0 | u >> 6))
+        assert left == right
+        err = max(abs(left[n] - dry[n] - left[n - delay] / 2) for n in range(60000, 100000))
+        assert err <= 1.0, (delay, err)
+
+
+# ---- the whole deck in the emulator ----
+
+def _free_tcp_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@needs_main
+@needs_toolchain
+def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
+    """Stock MAIN plays a track; the debugger flips dsp_echo_on (no control does yet) and sets the BPM."""
+    if os.name == "nt":
+        pytest.skip("QMP socket descriptor inheritance requires POSIX")
+    binary, stock_flash = qemu_eb(), EMU / "extract" / "cdj850" / "flash_cdj850.bin"
+    if binary is None or not stock_flash.is_file():
+        pytest.skip("needs CDJ_EMULATOR with its qemu-build-eb and flash_cdj850.bin")
+    os.environ.setdefault("GUI_QEMU", binary)
+    sys.path.insert(0, str(EMU / "scripts" / "debug"))
+    import cdj850_trace as tr
+    import cdj_panelsock
+
+    stick, flash = tmp_path / "stick.img", tmp_path / "flash.bin"
+    _build_fat16_usb_image(stick, ("ALPHA.wav",), track_seconds=60)
+    names = ["dspecho", "dsp_echo_send"]
+    flash.write_bytes(patch_main.patch_flash(stock_flash.read_bytes(), names, "cdj850"))
+    syms = payloadbuild.build(["dsp_echo"], "cdj850").symbols
+    on = payloadbuild.lookup(syms, "dsp_echo_on")
+    port = _free_tcp_port()
+
+    def wait(fn, timeout=60):
+        end = time.monotonic() + timeout
+        while not fn() and time.monotonic() < end:
+            time.sleep(0.1)
+        return fn()
+
+    with tr.Deck(stick, script="6000:usb:200,9000:enter:200,13000:enter:200", flash=flash, gdb_port=port) as d:
+        g = tr.Gdb(port)
+        g._send("c")
+
+        def poke(addr, data):
+            g.stop()
+            assert g.cmd("M%x,%x:%s" % (addr, len(data), data.hex())) == "OK"
+            g._send("c")
+
+        def panel(off, val):
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.sendto(f"0x{off:02x}:{val}:0:lvl".encode(), (cdj_panelsock.HOST, cdj_panelsock.port_for(d.keysock)))
+
+        def halves():
+            """The delay from both halves as they pass through word 0."""
+            seen = {}
+            wait(lambda: seen.update({(w := d.rh(WORD0) & 0xFF) >> 6: w}) or {2, 3} <= set(seen), 20)
+            return _decode(seen[2], seen[3])
+
+        d.wait_line("mode=0x0a", timeout=300)
+        assert wait(lambda: d.rb(0x0CE6D25F) == 3, 120)
+        assert d.rh(WORD0) & 0xFF == 0                                    # off at boot
+        poke(on, b"\1")
+        time.sleep(1)
+        assert abs(halves() - _frames((d.rh(BPM_TENTHS) or 1300) / 10)) <= 2
+        poke(BPM_TENTHS, struct.pack(">H", 1280))
+        time.sleep(1)
+        assert d.rh(BPM_TENTHS) == 1280 and abs(halves() - _frames(128.0)) <= 2
+        panel(5, 0x60)
+        panel(6, 0)
+        assert wait(lambda: d.rh(PITCH) == 255, 30)                       # +2.55 %
+        time.sleep(1)
+        assert abs(halves() - _frames(d.rh(BPM_TENTHS) / 10, 2.55)) <= 2
+        poke(on, b"\0")
+        assert wait(lambda: d.rh(WORD0) & 0xFF == 0, 10)
