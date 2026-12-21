@@ -9,6 +9,8 @@
  * c850_shi_send (the second redirect finds it 'present') and names
  * 'c850_shi_send' in PAYLOAD_COMMON. In this order:
  *
+ *   backspin_shi_send  (mods/backspin)  during a spin the whole command is its
+ *                                       own (speed, mute): the others wait
  *   dsp_echo_pre_send  (mods/dsp_echo)  the echo's half of the depth byte, only
  *                                       while no jog effect has word 0
  *   jog_fx_shi_send    (mods/jog_fx)    TRANS gate, ROLL's Master Tempo, and the
@@ -30,9 +32,24 @@ u32 jog_fx_shi_send(u32 a, u32 b, u32 c, u32 d)
     return C850_FN(C850_DSP_BUILD_RUNTIME_SHI, u32, (u32, u32, u32, u32))(a, b, c, d);
 }
 
+int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r) __attribute__((weak, noinline));
+int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
+{
+    (void)a;
+    (void)b;
+    (void)c;
+    (void)d;
+    (void)r;
+    return 0;
+}
+
 /* Pool 0x0C014EDC. */
 u32 c850_shi_send(u32 a, u32 b, u32 c, u32 d)
 {
+    u32 r = 0;
+
+    if (backspin_shi_send(a, b, c, d, &r))
+        return r;
     dsp_echo_pre_send();
     return jog_fx_shi_send(a, b, c, d);
 }

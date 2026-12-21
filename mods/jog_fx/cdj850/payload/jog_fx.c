@@ -116,11 +116,11 @@
 #define JF_ROLL_BPM0        1300u       /* tenths when the deck has no BPM (the CDJ-400's 130.0) */
 #define JF_ROLL_MIN_BLK     4u          /* shortest loop, blocks (7.6 ms) */
 #define JF_ROLL_START_WAIT  60u         /* playertask cycles for the stock loop to start */
-#define JF_ROLL_DSP_FWD     0x38        /* forward DSP depth cap: rate 1.66 (below the input's ~1.8x) */
+#define JF_ROLL_DSP_FWD     0x38        /* forward DSP depth cap: rate 1.66 */
 #define JF_ROLL_DSP_BACK    0x80        /* backwards cap: rate 0.375 (slower fades out, [bench]) */
-/* rate x speed the DSP input may need: one 90-word SSI block (1.02 ms) per
- * DSPDREQ feeds about 1.8x; [bench] 0x40 (1.75x) plays, 0x48 (1.84x) underruns,
- * and on the deck the IRQ7 and DEI2 handlers add to each block */
+/* rate x speed the DSP input may need. Set when the emulator clocked the input
+ * too slowly (0x48, 1.84x, underran there); the real input is faster, so a
+ * higher cap may work, not measured yet */
 #define JF_ROLL_FEED_Q12    ((256u + 3u * JF_ROLL_DSP_FWD) * 16u)
 #define JF_ROLL_TOTAL_Q12   16384u      /* shortest repeat: 1/16 beat (the CDJ-400 deck's, 3.9x) */
 #define JF_MT_BIT           0x00400000u /* word 1 (C850_DSP_TARGET_SPEED): Master Tempo */
@@ -386,8 +386,8 @@ static void jf_w0_apply(u32 trans)
  * over jog_fx_roll_len blocks and returns 0 so no stock or quant_loops wrap
  * happens, while counting the un-looped shadow position. Word 0 then carries
  * 0x0300 | the DSP depth, which reads the loop faster (pitch up) or slower
- * (pitch down) as on the CDJ-400; the DSP's input on the CDJ-850 keeps up to
- * about 1.8x only, so the loop itself gets shorter for the rest of the
+ * (pitch down) as on the CDJ-400; the DSP's rate is capped
+ * (JF_ROLL_DSP_FWD), so the loop itself gets shorter for the rest of the
  * forward range. Releasing the touch lands on the shadow (c850_ring_jump, in
  * the ISR, at a block boundary): the counted one, or, once a DSP rate made
  * the blocks go by faster or slower than the track, the clock's (the 1 ms

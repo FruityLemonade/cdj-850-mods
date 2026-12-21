@@ -67,8 +67,8 @@ CDJ-400:
   depth follows the CDJ-400's DSP rate, `2^e·(1+f)` forward and `2^-e·(1−f/2)` backwards for
   `3·|depth|/256 = e.f`.
 - The DSP does the speeding up (word 0 `0x0300 | depth`, `0x1000` backwards), but the CDJ-850
-  feeds its DSP one block per request, about 1.8× real time at most. So forward the DSP stops at
-  depth `0x38` (1.66×, less at a raised pitch) and the loop itself gets shorter for the rest.
+  feeds its DSP one block per request. Forward the DSP stops at depth `0x38` (1.66×, less at a raised
+  pitch), a cap set when the emulator fed the DSP too slowly (1.8× at most; it may go higher), and the loop itself gets shorter for the rest.
   Backwards the DSP plays it all, to depth `−0x80` (slower than that fades out).
 - Master Tempo is off for the roll (as on the CDJ-400) and comes back after it.
 - Releasing the touch goes on where the track would have been without the roll (slip), then the
@@ -171,7 +171,6 @@ transparent).
   BUBBLE again back in VINYL jog mode.
 
 ## Not yet
-ROLL's forward DSP rate past 1.25× in the full emulator (its DSP feed keeps up to about that only;
-the deck's SSI feeds about 1.8×, and the bench plays `0x40`), ROLL with `quant_loops` built (the patches compose, not run
+ROLL's forward DSP rate and cap measured again with the emulator's DSP input clock fixed, ROLL with `quant_loops` built (the patches compose, not run
 live), the jog scale on hardware, and the sound on
 a real deck.

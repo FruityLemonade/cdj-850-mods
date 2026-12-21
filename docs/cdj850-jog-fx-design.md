@@ -266,7 +266,7 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
   budget of 1024 and chirps instead of rolling. The emulator raises the budget to 2048 while an
   effect is selected (`fx_slot_budget` in `hw/cdj/common/dsp56300.c`, override `CDJ_DSP_FX_IPS`,
   on its `main` since [#82](https://github.com/FruityLemonade/cdj-850-emulator/pull/82)). The CDJ-850 machine plays JET, WAH, BUBBLE and TRANS with it
-  (see Resolved findings). ROLL's DSP rate plays there up to about 1.25× (see Built).
+  (see Resolved findings). ROLL's DSP rate played there up to about 1.25× (see the rate limit below).
 - **For the mod:**
   - **Loop:** on ROLL start, play a quarter-beat loop from the play position with the
     existing `loop_roll` machinery (a block-precise loop with slip). Use `quant_loops` for a
@@ -278,8 +278,13 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
     and the depth on release.
   - **Master Tempo:** clear word-1 bit 22 while the roll plays.
   - **Send path:** the same pool-word wrapper as TRANS (`0x0C014EDC`, `0x0C0159BC`).
-  - **Rate limit:** the CDJ-850's DSP input is one 84-sample block per DSPDREQ, so it tops
-    out at about 1.87× real time **[bench]**. ROLL at depth `0x40` (1.68×) plays correctly with
+  - **Rate limit (corrected):** the DSP is clock master of its input and takes 16-bit slots at
+    9.03 MHz (RCCR `$F40309`), 6.4 words per output slot. A 90-word block takes 0.16 ms, not
+    1.02, so the input is not limited to 1.87×. That figure, the 1.25× and the underruns
+    at `0x48` and `0x80` below came from the emulator, which clocked the input like the output. With
+    the clock fixed, plain play is clean to 5× with MAIN 0.2 ms late **[bench]**. ROLL's own
+    limits have not been measured again, so its cap stays. What the old emulator showed:
+    the input topped out at about 1.87× real time **[bench]**. ROLL at depth `0x40` (1.68×) plays correctly with
     the CDJ-850 program; at `0x80` (3×) it underruns at any budget. Clamp the DSP depth and
     shorten the MAIN loop itself for the rest of the range (down to 1/16 beat). Built with the
     cap at `0x38`; the bench breaks at `0x48`, not `0x50` (see Built).
@@ -333,7 +338,7 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
   plays depth `x` of it, and the loop holds `quarter × r(x) / T(d)` blocks of input:
   - **Forward:** `x = min(d, 0x38)`, lowered further while `r(x) × speed` (word 1) would exceed
     `r(0x38)` = 1.66×. The CDJ-850's input is one 90-word SSI block (1.02 ms) per DSPDREQ, about
-    1.8× real time. The bench plays `0x40` (1.75×) and underruns at `0x48`. On the deck the IRQ7
+    1.8× real time (too low, see the rate limit above). The bench plays `0x40` (1.75×) and underruns at `0x48`. On the deck the IRQ7
     and DEI2 handlers add to every block, so `0x38` keeps about 9 % margin. Up to the cap the
     loop stays a quarter beat of input and the DSP shortens it, as on the CDJ-400. Past it the loop
     itself gets shorter.
@@ -367,7 +372,7 @@ turns (cdj-850-emulator [#82](https://github.com/FruityLemonade/cdj-850-emulator
     starves: 1.07 at 32 and 0.80 at 64. The emulator's DSPDREQ → IRQ7 → DMA → SSI → DEI2 round trip
     costs more than the 1.02 ms block, so it feeds only about 1.25×; the slip stays right because
     it comes from the clock.
-- **Still to do:** the emulator's DSP feed past 1.25×, the cap on a real deck (raise `0x38` if it
+- **Still to do:** ROLL's rates again with the emulator's input clock fixed, the cap on a real deck (raise `0x38` if it
   keeps up), a run with `quant_loops` built (the patches compose; its block loop is never asked
   while ROLL owns the dispatcher), and ROLL on CD (left out: on CD state 4 is a pause, and
   `c850_loop_out_isr` is the USB feeder's).

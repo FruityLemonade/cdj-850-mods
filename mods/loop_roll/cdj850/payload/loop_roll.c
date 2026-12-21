@@ -26,12 +26,11 @@
  */
 #include "c850.h"
 #include "c850_ui.h"
+#include "c850_slip.h"
 
 #define LR_BEATS             (C850_K1_BEAT1 | C850_K1_BEAT2 | C850_K1_BEAT4 | C850_K1_BEAT8)
 #define LR_LATE              10u                    /* blocks (19 ms): a point this far behind counts as reached */
 #define LR_STALL             50u                    /* player cycles (~0.6 s) without a feeder block: give up */
-#define SLIP_CLOCK_DEN       400000u                /* exact 525/10000000 = 21/400000 blocks/ms */
-#define SLIP_DT_MAX          1000u                  /* cap dt (ms) to keep dt * 21 * 20000 < 2^32 */
 #define SLIP_LAND_TIMEOUT    250u                   /* player cycles (~3 s) waiting for normal play */
 #define SLIP_REV_HOLD_MS     750u                   /* hold REV >= 0.75 s for momentary slip-reverse */
 #define SLIP_REV_QUANT_LEAD  6u                     /* blocks (~11 ms): exit reverse ~1 tick before beat */
@@ -233,6 +232,13 @@ int loop_roll_out_hook(int sector, u32 out, int z)
     return -1;
 }
 
+/* 1 while mods/backspin runs its own reverse and landing: no slip gesture then. */
+int backspin_busy(void) __attribute__((weak, noinline));
+int backspin_busy(void)
+{
+    return 0;
+}
+
 static int lr_looping(void)
 {
     return C850_PLAYER_STATE == C850_STATE_LOOPING && C850_LOOP_ACTIVE == 1;
@@ -318,51 +324,9 @@ static void loop_roll_key_filter(const u16 *k, const u16 *p, u16 *own)
 }
 C850_UI_KEY_FILTER(loop_roll_key_filter);
 
-/* Advance a tick-integrated shadow playhead at the tempo-fader speed.
- * 44100 Hz / 84 samples = 525 blocks/s; 525 * factor / 1e7 = 21 * factor / 400000. */
-static void slip_advance_clock(u32 *pos, u32 *rem, u32 *last_tick)
-{
-    u32 now = C850_TICK_MS;
-    u32 dt = now - *last_tick;
-    s32 p = c850_effective_pitch();
-    u32 factor, add;
-
-    *last_tick = now;
-    if (dt == 0u)
-        return;
-    if (dt > SLIP_DT_MAX)
-        dt = SLIP_DT_MAX;
-    if (p < -10000)
-        p = -10000;
-    else if (p > 10000)
-        p = 10000;
-    factor = (u32)(10000 + p);
-    add = dt * 21u * factor;
-    *rem += add;
-    *pos += *rem / SLIP_CLOCK_DEN;
-    *rem %= SLIP_CLOCK_DEN;
-}
-
 static void slip_advance(void)
 {
-    slip_advance_clock(&slip_pos, &slip_rem, &slip_last_tick);
-}
-
-static int slip_ptr_aligned(void)
-{
-    u32 s = (u32)C850_RING_READ_INDEX;
-    u32 base = C850_PCM_RING_BASE + s * C850_PCM_SECTOR_BYTES;
-    u32 ptr = C850_PCM_READ_PTR;
-    u32 off;
-
-    if (ptr < base)
-        return 0;
-    off = ptr - base;
-    if (off >= C850_PCM_SECTOR_BYTES)
-        return 0;
-    while (off >= C850_PCM_BLOCK_BYTES)
-        off -= C850_PCM_BLOCK_BYTES;
-    return off == 0u;
+    c850_slip_clock(&slip_pos, &slip_rem, &slip_last_tick);
 }
 
 static int slip_ready(void)
@@ -373,7 +337,7 @@ static int slip_ready(void)
         return 0;
     if (C850_JOG_MODE_VINYL == 1u && C850_JOG_TOUCHED == 1u)
         return 0;
-    return slip_ptr_aligned();
+    return c850_ptr_aligned();
 }
 
 /* Jump to `pos` from playertask with interrupts masked so the IRQ7 feeder
@@ -385,7 +349,7 @@ static int slip_try_jump(u32 pos)
     u32 from;
     int ok;
 
-    if (C850_AUDIO_REVERSE != 0u || !slip_ptr_aligned()) {
+    if (C850_AUDIO_REVERSE != 0u || !c850_ptr_aligned()) {
         c850_irq_restore(sr);
         return -1;
     }
@@ -532,7 +496,7 @@ static void slip_rev_hold_tick(void)
             C850_PLAYER_STATE != C850_STATE_PLAYING) {
             rev_prov_active = 0u;
         } else {
-            slip_advance_clock(&rev_prov_pos, &rev_prov_rem, &rev_prov_tick);
+            c850_slip_clock(&rev_prov_pos, &rev_prov_rem, &rev_prov_tick);
         }
     }
     if (rev_quant_wait) {
@@ -595,6 +559,16 @@ static void slip_tick(void)
                   C850_AUDIO_STATE == 3u && C850_AUDIO_REVERSE == 0u &&
                   !(C850_JOG_MODE_VINYL == 1u && C850_JOG_TOUCHED == 1u));
 
+    if (backspin_busy()) {
+        if (slip_phase != SLIP_IDLE) {
+            slip_phase = SLIP_IDLE;
+            slip_momentary = 0u;
+            slip_rev_reset();
+            loop_roll_slip_aborts++;
+        }
+        slip_was_playing = 0;
+        return;
+    }
     if (slip_phase == SLIP_IDLE) {
         if (slip_enabled() && lr_mode && slip_was_playing && C850_IS_USB_MODE == 1u) {
             u8 kind = SLIP_NONE;
