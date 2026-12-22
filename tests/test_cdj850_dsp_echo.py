@@ -103,6 +103,9 @@ def test_patch_refuses_other_firmware_word():
 # ---- the MAIN side: the delay for the tempo, on the runtime SHI send ----
 
 WORD0, BPM_TENTHS, PITCH = 0x0CE6C938, 0x0C9D23EC, 0x0CE6CA50
+VINYL = 0x0CE6D0DE
+REVERSE = 0x0C7F666C
+MODS = ["dspecho", "dsp_echo_send", "dsp_echo_keys", "dsp_echo_flash"]
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
@@ -130,6 +133,7 @@ class Send:
         self.mem.add(0x0C9D2000, bytes(0x1000))
         self.mem.add(0x0CE6C000, bytes(0x1000))
         self.mem.add(0x0CE49F00, bytes(0x100))
+        self.mem.add(VINYL, bytes(1))                                      # CDJ jog mode
 
     def sym(self, name):
         return payloadbuild.lookup(self.p.symbols, name)
@@ -192,6 +196,17 @@ def test_sends_carry_the_delay_in_two_halves_and_follow_the_tempo(mods):
 
 
 @needs_toolchain
+def test_vinyl_jog_mode_switches_it_off():
+    s = Send()
+    s.on(1)
+    assert s.send() & 0x80
+    s.mem.write(VINYL, b"\1")
+    assert s.send() == 0
+    s.mem.write(VINYL, b"\0")
+    assert s.send() == 0                                                  # and it stays off
+
+
+@needs_toolchain
 def test_a_jog_effect_keeps_the_word_and_the_pair_restarts_low():
     s = Send()
     s.u16(BPM_TENTHS, 1280)
@@ -209,7 +224,7 @@ def test_a_jog_effect_keeps_the_word_and_the_pair_restarts_low():
 @pytest.mark.parametrize("extra", [[], ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll",
                                         "jog_fx_flash", "jog_fx_leds"]])
 def test_applies_to_stock_main_alone_and_with_jog_fx(extra):
-    names = ["dspecho", "dsp_echo_send"] + extra
+    names = MODS + extra
     stock, report, spans = MAIN.read_bytes(), {}, {}
     out = patch_main.patch(stock, patch_main.with_loader(names, "cdj850"), "cdj850", report, spans)
     assert all(report[n][0] in ("applied", "present") for n in names), report
@@ -286,7 +301,7 @@ def _free_tcp_port():
 @needs_main
 @needs_toolchain
 def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
-    """Stock MAIN plays a track; the debugger flips dsp_echo_on (no control does yet) and sets the BPM."""
+    """Stock MAIN plays a track; BEAT SELECT + REV in CDJ jog mode switches the echo, the debugger sets the BPM."""
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     binary, stock_flash = qemu_eb(), EMU / "extract" / "cdj850" / "flash_cdj850.bin"
@@ -299,7 +314,7 @@ def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
 
     stick, flash = tmp_path / "stick.img", tmp_path / "flash.bin"
     _build_fat16_usb_image(stick, ("ALPHA.wav",), track_seconds=60)
-    names = ["dspecho", "dsp_echo_send"]
+    names = MODS
     flash.write_bytes(patch_main.patch_flash(stock_flash.read_bytes(), names, "cdj850"))
     syms = payloadbuild.build(["dsp_echo"], "cdj850").symbols
     on = payloadbuild.lookup(syms, "dsp_echo_on")
@@ -324,6 +339,14 @@ def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
                 s.sendto(f"0x{off:02x}:{val}:0:lvl".encode(), (cdj_panelsock.HOST, cdj_panelsock.port_for(d.keysock)))
 
+        def switch():
+            d.hold("beat_select")
+            time.sleep(0.3)
+            d.key("rev", dur=150)
+            time.sleep(0.4)
+            d.release("beat_select")
+            time.sleep(0.2)
+
         def halves():
             """The delay from both halves as they pass through word 0."""
             seen = {}
@@ -333,7 +356,14 @@ def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
         d.wait_line("mode=0x0a", timeout=300)
         assert wait(lambda: d.rb(0x0CE6D25F) == 3, 120)
         assert d.rh(WORD0) & 0xFF == 0                                    # off at boot
-        poke(on, b"\1")
+        switch()                                                          # VINYL jog mode: stock REV
+        assert d.rb(on) == 0 and d.rb(REVERSE) == 1
+        d.key("rev", dur=150)
+        assert wait(lambda: d.rb(REVERSE) == 0, 10)
+        d.key("vinyl", dur=150)
+        assert wait(lambda: d.rb(VINYL) == 0, 10)
+        switch()
+        assert d.rb(on) == 1 and d.rb(REVERSE) == 0
         time.sleep(1)
         assert abs(halves() - _frames((d.rh(BPM_TENTHS) or 1300) / 10)) <= 2
         poke(BPM_TENTHS, struct.pack(">H", 1280))
@@ -344,5 +374,9 @@ def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
         assert wait(lambda: d.rh(PITCH) == 255, 30)                       # +2.55 %
         time.sleep(1)
         assert abs(halves() - _frames(d.rh(BPM_TENTHS) / 10, 2.55)) <= 2
-        poke(on, b"\0")
-        assert wait(lambda: d.rh(WORD0) & 0xFF == 0, 10)
+        switch()
+        assert d.rb(on) == 0 and wait(lambda: d.rh(WORD0) & 0xFF == 0, 10)
+        switch()
+        assert d.rb(on) == 1
+        d.key("vinyl", dur=150)
+        assert wait(lambda: d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)

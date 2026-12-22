@@ -3,37 +3,33 @@
  * backspin: one key makes the same backspin every time on CDJ-850 MAIN 1.13
  * (see ../patch.py and ../../README.md).
  *
- *   BEAT SELECT + REV   (USB, playing) the record is thrown back at up to 5x,
- *                       runs down over two beats, one beat is silent, and the
- *                       track comes in again where it would have been.
+ *   BEAT SELECT + REV   (USB, VINYL jog mode, playing) the record is thrown back at about 4x,
+ *                       runs down over two beats and the deck stops: it is
+ *                       paused where the record came to rest.
  *
  * How. The stock REV key turns the feeder round: it plays the PCM ring
  * backwards, one block per DSP request, and the DSP asks as fast as SHI word 1
- * (the speed) makes it. So the spin is a REV press given by the mod, a speed of
- * its own in every DSP command while it lasts, and a second REV press at the
- * end. Meanwhile a shadow playhead runs on (c850_slip.c, as in loop_roll). While
- * the output is muted the read pointer jumps to the shadow, and the mute ends
- * three beats after the key.
+ * (the speed) makes it. So the spin is a REV press given by the mod and a speed
+ * of its own in every DSP command while it lasts. At the end the output is
+ * muted, a second REV press turns the deck forward again (almost standing
+ * still, so the place is kept) and a PLAY press pauses it.
  *
- *   ms after the key   0 ............... 2 beats .......... 3 beats
- *   heard              brake, spin back  silence            the track, in time
- *   low-pass           off   closing     off (muted)        off
- *   echo               off   2nd beat    rings on           off
- *   phase              BRAKE  SPIN       EXIT, SYNC         IDLE
+ *   ms after the key   0 ............... 2 beats ...........
+ *   heard              brake, spin back  nothing, or the echo dying away
+ *   low-pass           off   closing     off (muted)
+ *   echo               off   2nd beat    rings on
+ *   phase              BRAKE  SPIN       EXIT, STOP, TAIL     IDLE
+ *   deck               playing           paused
  *
- * In time means to a block (1.9 ms). One reading of the read pointer is up to a
- * block off, and right after the spin the DSP still holds more audio than at 1x,
- * so the landing alone comes back up to 5 ms late. So the shadow also runs while
- * the track plays, with the mean distance to the read pointer (bs_track), and
- * during the silence, once the DSP has settled, the distance is measured again
- * and the difference jumped (bs_trim).
+ * The mute stays on in the pause until the echo has died away, or the deck is
+ * used (PLAY, CUE, a touch, a search, a change to CDJ jog mode).
  *
  * The low-pass is the DSP's own WAH, turned on while the record stands still and off
- * under the mute. The echo needs the dsp_echo mod; without it the beat is silent. Integer only (no FPU).
+ * under the mute. The echo needs the dsp_echo mod; without it the stop is silent.
+ * Integer only (no FPU).
  */
 #include "c850.h"
 #include "c850_ui.h"
-#include "c850_slip.h"
 
 #define BS_ONE               0x080000u              /* 1.0x in SHI word 1 */
 #define BS_PEAK              (5u * BS_ONE)          /* steady reverse is clean to 5x with MAIN 0.2 ms late */
@@ -42,10 +38,11 @@
 #define BS_BRAKE_MS          40u                    /* 1x down to the creep, forward */
 #define BS_THROW_MS          40u                    /* the creep up to the peak, backwards */
 #define BS_BEATS             2u
-#define BS_GAP_BEATS         1u
+#define BS_TAIL_BEATS        6u                     /* 12 repeats of the echo: 72 dB down */
 #define BS_BPM0              1300u                  /* tenths, without a BPM (as ROLL and the echo) */
 #define BS_REV_TIMEOUT_MS    500u                   /* the stock reverse did not start */
-#define BS_LAND_TIMEOUT_MS   3000u
+#define BS_STOP_TIMEOUT_MS   1000u                  /* the deck did not pause */
+#define BS_PARK_MS           300u                   /* paused this long: the position is steady */
 #define BS_MUTE_SENDS        2u                     /* the DSP leaves the effect on the first, mutes on the second */
 #define BS_MARGIN            (75u * C850_BLOCKS_PER_FRAME)  /* 1 s of track kept in hand */
 #define BS_BEHIND_MAX        990u                   /* sectors behind the pointer the ring keeps (~1000) */
@@ -64,28 +61,20 @@
 #define BS_W0_TAIL           0x0080u                /* with the mute: stock ignores it */
 #define BS_ECHO_WAIT_MS      46u                    /* the routine stays silent for 2048 frames + the delay */
 
-#define BS_TRACK_MIN         32u                    /* player cycles (~0.4 s) before the mean counts */
-#define BS_TRACK_MAX         (4 * 256)              /* 4 blocks off: a jump, start again */
-#define BS_SETTLE_MS         100u                   /* landing to the first reading */
-#define BS_TRIM_READS        12u                    /* one per player cycle */
-
-enum { BS_IDLE, BS_BRAKE, BS_SPIN, BS_EXIT, BS_SYNC, BS_ABORT };
+enum { BS_IDLE, BS_BRAKE, BS_SPIN, BS_EXIT, BS_STOP, BS_TAIL, BS_ABORT };
 
 static volatile u8 bs_phase;
-static u8 bs_rev_down, bs_rev_pulse;
+static u16 bs_key_down;              /* the K0 bit pressed for the stock handlers */
+static u8 bs_key_pulse;
 static volatile u32 bs_t0;           /* 1 ms tick of the key */
 static volatile u32 bs_t_rev;        /* tick the audio turned round */
 static volatile u32 bs_spin_ms;
-static u32 bs_end_ms;
+static u32 bs_tail_ms;
 static volatile u32 bs_peak;
-static u32 bs_pos, bs_rem, bs_last;  /* shadow playhead */
 static u32 bs_len;                   /* track length at the start: another track aborts */
-static u32 bs_t_exit;
-static s32 bs_mean;                  /* read pointer - shadow, 1/4096 block */
-static u32 bs_mean_n;
-static s32 bs_base;                  /* the same at the key, 1/256 block */
-static s32 bs_sum;
-static u32 bs_reads, bs_t_land;
+static u32 bs_t_exit, bs_t_stop;
+static u32 bs_park;                  /* play frame in the pause */
+static u8 bs_parked;
 static volatile u32 bs_echo_units;   /* the echo's delay, 4 frames each; 0: no echo */
 static volatile u32 bs_echo_ms;      /* tick after the key it starts to record */
 static u8 bs_echo_high;              /* the next brake command carries the high half */
@@ -93,15 +82,13 @@ static volatile u8 bs_muted;         /* mute commands sent, to BS_MUTE_SENDS */
 
 /* evidence for tests */
 volatile u32 backspin_starts;
-volatile u32 backspin_lands;
-volatile u32 backspin_misses;
+volatile u32 backspin_stops;
 volatile u32 backspin_aborts;
 volatile u32 backspin_refused;
 volatile u32 backspin_start_pos;     /* blocks */
 volatile u32 backspin_low_pos;       /* where the spin turned back */
-volatile u32 backspin_land_pos;      /* block the jump went to */
-volatile u32 backspin_start_tick, backspin_rev_tick, backspin_exit_tick, backspin_land_tick, backspin_end_tick;
-volatile s32 backspin_trim;          /* blocks the last landing was corrected by */
+volatile u32 backspin_stop_pos;      /* where the deck was paused */
+volatile u32 backspin_start_tick, backspin_rev_tick, backspin_exit_tick, backspin_stop_tick, backspin_end_tick;
 volatile u32 backspin_word1;         /* last speed sent */
 
 int backspin_busy(void)
@@ -198,66 +185,18 @@ static int bs_playing(void)
     return C850_IS_USB_MODE == 1u && C850_PLAYER_STATE == C850_STATE_PLAYING;
 }
 
-/* Read pointer - shadow playhead, 1/256 block. */
-static s32 bs_err(void)
-{
-    return (s32)(c850_read_pos() - bs_pos) * 256 - (s32)(bs_rem * 2u / 3125u);
-}
-
-static s32 bs_round(s32 v256)
-{
-    return v256 >= 0 ? (v256 + 128) / 256 : -((128 - v256) / 256);
-}
-
-/* Not spinning: keep the shadow beside plain forward play. */
-static void bs_track(void)
-{
-    s32 e;
-
-    if (!bs_playing() || C850_AUDIO_STATE != 3u || C850_AUDIO_REVERSE != 0u ||
-        C850_SPEED_SUBSTATE != 0u || C850_LOOP_ACTIVE == 1u) {
-        bs_mean_n = 0u;
-        return;
-    }
-    if (bs_mean_n != 0u) {
-        c850_slip_clock(&bs_pos, &bs_rem, &bs_last);
-        e = bs_err();
-        if (e < BS_TRACK_MAX && e > -BS_TRACK_MAX) {
-            if (bs_mean_n < BS_TRACK_MIN) {
-                bs_mean += (e * 16 - bs_mean) / (s32)(bs_mean_n + 1u);
-                bs_mean_n++;
-            } else {
-                bs_mean += (e * 16 - bs_mean) / 32;
-            }
-            if (bs_mean > 4096) {        /* the two clocks drift: move the shadow along */
-                bs_pos++;
-                bs_mean -= 4096;
-            } else if (bs_mean < -4096) {
-                bs_pos--;
-                bs_mean += 4096;
-            }
-            return;
-        }
-    }
-    bs_pos = c850_read_pos();
-    bs_rem = 0u;
-    bs_last = C850_TICK_MS;
-    bs_mean = 0;
-    bs_mean_n = 1u;
-}
-
 static int bs_start(void)
 {
     u32 pos, beat, peak;
 
     if (!bs_playing() || C850_AUDIO_STATE != 3u || C850_AUDIO_REVERSE != 0u ||
         C850_SPEED_SUBSTATE != 0u || C850_LOOP_ACTIVE == 1u || loop_roll_busy() ||
-        (C850_JOG_MODE_VINYL == 1u && C850_JOG_TOUCHED == 1u) || c850_effective_pitch() <= -10000)
+        C850_JOG_TOUCHED == 1u || c850_effective_pitch() <= -10000)
         return 0;
     pos = c850_read_pos();
     beat = backspin_beat_ms(C850_BPM_BASE_TENTHS, c850_effective_pitch());
     bs_spin_ms = beat * BS_BEATS;
-    bs_end_ms = beat * (BS_BEATS + BS_GAP_BEATS);
+    bs_tail_ms = beat * BS_TAIL_BEATS;
     for (peak = BS_PEAK; !bs_have_behind(pos, bs_blocks(peak, bs_spin_ms)); peak -= BS_ONE)
         if (peak <= BS_PEAK_MIN)
             return 0;
@@ -265,16 +204,6 @@ static int bs_start(void)
     bs_echo_high = 0u;
     bs_echo_units = dsp_echo_built() ? backspin_echo_units(beat) : 0u;
     bs_echo_ms = beat - bs_echo_units * 40u / 441u - BS_ECHO_WAIT_MS;   /* heard from the second beat on */
-    if (bs_mean_n >= BS_TRACK_MIN) {
-        c850_slip_clock(&bs_pos, &bs_rem, &bs_last);
-        bs_base = bs_mean / 16;
-    } else {                         /* just started or jumped: one reading */
-        bs_pos = pos;
-        bs_rem = 0u;
-        bs_last = C850_TICK_MS;
-        bs_base = 0;
-    }
-    bs_mean_n = 0u;
     bs_muted = 0u;
     bs_t0 = C850_TICK_MS;
     bs_len = C850_TRACK_LENGTH;
@@ -287,42 +216,43 @@ static int bs_start(void)
 
 static void backspin_key_filter(const u16 *k, const u16 *p, u16 *own)
 {
-    if (c850_ui_shift(k, p, own, C850_K0_REV)) {
+    /* CDJ jog mode: the two keys are dsp_echo's switch, or stock's */
+    if (C850_JOG_MODE_VINYL == 1u && c850_ui_shift(k, p, own, C850_K0_REV)) {
         if (bs_phase == BS_IDLE && !bs_start()) {
             backspin_refused++;
             c850_ui_flash("NO SPIN");
         }
         return;
     }
-    if (bs_phase != BS_IDLE && (k[0] & C850_K0_REV))
+    if (bs_phase != BS_IDLE && bs_phase != BS_TAIL && (k[0] & C850_K0_REV))
         own[0] |= C850_K0_REV;       /* the direction is the spin's until it is over */
 }
 C850_UI_KEY_FILTER(backspin_key_filter);
 
-/* One REV press for the stock handlers, taken back at the next tick. */
-static int bs_rev_press(void)
+/* One key press for the stock handlers, taken back at the next tick. */
+static int bs_press(u16 key)
 {
-    if ((C850_K0_PREV & C850_K0_REV) || bs_rev_down)
+    if ((C850_K0_PREV & key) || bs_key_down)
         return 0;
-    C850_K0 |= C850_K0_REV;
+    C850_K0 |= key;
     if (!C850_KEY_EVENT) {
         C850_KEY_EVENT = 1u;
-        bs_rev_pulse = 1u;
+        bs_key_pulse = 1u;
     }
-    bs_rev_down = 1u;
+    bs_key_down = key;
     return 1;
 }
 
-static void bs_rev_unpress(void)
+static void bs_unpress(void)
 {
-    if (!bs_rev_down)
+    if (!bs_key_down)
         return;
-    bs_rev_down = 0u;
-    if (bs_rev_pulse) {
-        bs_rev_pulse = 0u;
+    if (bs_key_pulse) {
+        bs_key_pulse = 0u;
         C850_KEY_EVENT = 0u;
     }
-    C850_K0 &= (u16)~C850_K0_REV;
+    C850_K0 &= (u16)~bs_key_down;
+    bs_key_down = 0u;
 }
 
 static void bs_abort(void)
@@ -331,43 +261,20 @@ static void bs_abort(void)
     bs_phase = BS_ABORT;             /* sound and speed are stock again; turn forward when possible */
 }
 
-/* The jump, with IRQ7 masked as in loop_roll: 1 done, 0 not in the ring, -1 not yet. */
-static int bs_land(void)
+/* Paused at the end of the spin: is the deck in use again, or all quiet? */
+static int bs_tail_over(u32 now)
 {
-    u32 sr;
-    int ok;
-
-    if (C850_AUDIO_STATE != 3u || C850_AUDIO_REVERSE != 0u || C850_SPEED_SUBSTATE != 0u)
-        return -1;
-    sr = c850_irq_save();
-    if (C850_AUDIO_REVERSE != 0u || !c850_ptr_aligned()) {
-        c850_irq_restore(sr);
-        return -1;
+    if (C850_PLAYER_STATE != C850_STATE_PAUSED_CDJ || C850_JOG_MODE_VINYL != 1u || C850_JOG_TOUCHED == 1u)
+        return 1;
+    if (now - bs_t_stop >= BS_PARK_MS) {
+        if (!bs_parked) {
+            bs_parked = 1u;
+            bs_park = C850_PLAY_FRAME;
+        } else if (C850_PLAY_FRAME != bs_park) {
+            return 1;                /* a search or the jog moved it */
+        }
     }
-    ok = c850_ring_jump(bs_pos + (u32)bs_round(bs_base));
-    c850_irq_restore(sr);
-    return ok;
-}
-
-/* In the silence, one reading per cycle; after the last one jump the difference. */
-static void bs_trim(u32 now)
-{
-    u32 sr;
-    s32 off;
-
-    if (bs_reads >= BS_TRIM_READS || now - bs_t_land < BS_SETTLE_MS || C850_AUDIO_REVERSE != 0u ||
-        C850_SPEED_SUBSTATE != 0u)
-        return;
-    bs_sum += bs_err();
-    if (++bs_reads < BS_TRIM_READS)
-        return;
-    off = bs_round(bs_sum / (s32)BS_TRIM_READS - bs_base);
-    if (off == 0)
-        return;
-    sr = c850_irq_save();
-    if (c850_ptr_aligned() && c850_ring_jump(c850_read_pos() - (u32)off))
-        backspin_trim = off;
-    c850_irq_restore(sr);
+    return now - bs_t_stop >= bs_tail_ms;
 }
 
 /* Shared state tick (playertask, every player cycle, before the key handlers). */
@@ -375,12 +282,10 @@ static void backspin_tick(void)
 {
     static u8 pressed;
     u32 now = C850_TICK_MS, el;
-    int r;
 
-    bs_rev_unpress();
+    bs_unpress();
     if (bs_phase == BS_IDLE) {
         pressed = 0u;
-        bs_track();
         return;
     }
     if (C850_IS_USB_MODE != 1u || C850_TRACK_LENGTH != bs_len) {
@@ -390,10 +295,10 @@ static void backspin_tick(void)
         return;
     }
     if (bs_phase == BS_ABORT) {      /* paused or cued in the spin: still set to reverse */
-        if (C850_AUDIO_REVERSE == 0u && !bs_rev_down && !pressed)
+        if (C850_AUDIO_REVERSE == 0u && !bs_key_down && !pressed)
             bs_phase = BS_IDLE;
         else if (bs_playing() && C850_AUDIO_REVERSE != 0u && (!pressed || now - bs_t_exit > BS_REV_TIMEOUT_MS)) {
-            if (bs_rev_press()) {
+            if (bs_press(C850_K0_REV)) {
                 pressed = 1u;
                 bs_t_exit = now;
             }
@@ -402,12 +307,27 @@ static void backspin_tick(void)
         }
         return;
     }
+    if (bs_phase == BS_TAIL) {
+        if (bs_tail_over(now)) {
+            backspin_end_tick = now;
+            bs_phase = BS_IDLE;
+        }
+        return;
+    }
+    if (bs_phase == BS_STOP && C850_PLAYER_STATE == C850_STATE_PAUSED_CDJ) {
+        pressed = 0u;
+        bs_parked = 0u;
+        backspin_stop_pos = c850_read_pos();
+        backspin_stop_tick = bs_t_stop = now;
+        backspin_stops++;
+        bs_phase = BS_TAIL;
+        return;
+    }
     if (!bs_playing()) {
         pressed = 0u;
         bs_abort();
         return;
     }
-    c850_slip_clock(&bs_pos, &bs_rem, &bs_last);
     el = now - bs_t0;
     switch (bs_phase) {
     case BS_BRAKE:
@@ -418,7 +338,7 @@ static void backspin_tick(void)
         } else if (el < BS_BRAKE_MS) {
             break;                   /* slow down forwards first */
         } else if (!pressed) {
-            pressed = (u8)bs_rev_press();
+            pressed = (u8)bs_press(C850_K0_REV);
         } else if (el > BS_REV_TIMEOUT_MS) {
             pressed = 0u;
             bs_abort();
@@ -430,32 +350,23 @@ static void backspin_tick(void)
         backspin_low_pos = c850_read_pos();
         backspin_exit_tick = bs_t_exit = now;
         bs_phase = BS_EXIT;          /* mute from the next command on, at the creep until it holds */
-        pressed = (u8)bs_rev_press();
+        pressed = (u8)bs_press(C850_K0_REV);
         break;
     case BS_EXIT:
         if (C850_AUDIO_REVERSE != 0u && !pressed)
-            pressed = (u8)bs_rev_press();
-        r = bs_muted >= BS_MUTE_SENDS ? bs_land() : -1;
-        if (r > 0) {
-            backspin_land_pos = bs_pos;
-            backspin_land_tick = bs_t_land = now;
-            backspin_trim = 0;
-            bs_sum = 0;
-            bs_reads = 0u;
-            backspin_lands++;
-            bs_phase = BS_SYNC;
-        } else if (r == 0 || now - bs_t_exit > BS_LAND_TIMEOUT_MS) {
-            backspin_misses++;
-            c850_ui_flash("SPIN MISS");
+            pressed = (u8)bs_press(C850_K0_REV);
+        if (C850_AUDIO_REVERSE == 0u && C850_SPEED_SUBSTATE == 0u && bs_muted >= BS_MUTE_SENDS &&
+            !bs_key_down && bs_press(C850_K0_PLAY)) {
+            bs_phase = BS_STOP;      /* forward and silent: pause */
+        } else if (now - bs_t_exit > BS_STOP_TIMEOUT_MS) {
             pressed = 0u;
-            bs_phase = BS_ABORT;
+            bs_abort();
         }
         break;
-    default:                         /* BS_SYNC: in time again, silent until the beat */
-        bs_trim(now);
-        if (el >= bs_end_ms) {
-            backspin_end_tick = now;
-            bs_phase = BS_IDLE;
+    default:                         /* BS_STOP: the PLAY press is on its way */
+        if (now - bs_t_exit > BS_STOP_TIMEOUT_MS) {
+            pressed = 0u;
+            bs_abort();
         }
         break;
     }
@@ -470,7 +381,8 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
     u32 ph = bs_phase, now = C850_TICK_MS, el = now - bs_t0, w1, sr, old1;
     u16 w0, old0;
 
-    if (ph == BS_IDLE || ph == BS_ABORT)
+    if (ph == BS_IDLE || ph == BS_ABORT ||
+        (ph == BS_TAIL && C850_PLAYER_STATE != C850_STATE_PAUSED_CDJ))    /* PLAY, CUE: stock at once */
         return 0;
     old1 = C850_DSP_TARGET_SPEED;
     w1 = old1;
@@ -490,14 +402,12 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
         w0 |= (u16)backspin_lowpass(el, bs_spin_ms);
         if (bs_echo_units != 0u && el >= bs_echo_ms)
             w0 |= BS_W0_HOLD;
-    } else if (ph == BS_SYNC && el >= bs_end_ms) {
-        return 0;                    /* the beat: stock again, not a player cycle later */
     } else {
         w0 |= C850_W0_VARIANT | C850_W0_MUTE;
         if (bs_echo_units != 0u)
             w0 |= BS_W0_TAIL;
-        if (ph != BS_SYNC)
-            w1 = bs_muted >= BS_MUTE_SENDS ? BS_ONE : BS_CREEP;
+        if (ph != BS_TAIL)
+            w1 = BS_CREEP;           /* the place is kept */
         if (bs_muted < BS_MUTE_SENDS) /* from SPIN on: a command can go out before the tick sees the end */
             bs_muted++;
     }

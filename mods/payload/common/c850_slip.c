@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * c850_slip.c -- the shadow playhead's clock and the feeder's block alignment,
- * shared by the mods that leave the track and come back in time (loop_roll's
- * slip mode, backspin). Name 'c850_slip' in PAYLOAD_COMMON.
+ * for the mods that leave the track and come back in time (loop_roll's slip
+ * mode). Name 'c850_slip' in PAYLOAD_COMMON.
  *
  * Context: playertask (c850_effective_pitch is the player's pitch provider).
  */

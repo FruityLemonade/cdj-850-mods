@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""backspin on the CDJ-850 MAIN 1.13: BEAT SELECT + REV throws the track back and returns in time.
+"""backspin on the CDJ-850 MAIN 1.13: BEAT SELECT + REV (VINYL jog mode) throws the track back and stops the deck.
 
 * static: the shared pool words, composition with every mod that shares them, no FPU code;
-* interpreter: the beat and the speed curve, a whole spin (speed and mute of each DSP command, the
-  landing, the correction in the silence), the echo's bits, refusals, a pause in the middle, loop_roll standing aside;
-* live (QEMU, recorded audio): the sound really runs backwards faster than 1x and loses its highs, one
-  beat is silent with no burst before it (or holds only the falling echo, with dsp_echo), and
-  the track comes back within 2 ms of where it would have been, with slip mode armed too.
+* interpreter: the beat and the speed curve, a whole spin (speed, low-pass and mute of each DSP
+  command, the pause), the echo's bits, refusals, CDJ jog mode, a pause in the middle, using the deck
+  while the echo dies away, loop_roll standing aside;
+* live (QEMU, recorded audio): the sound really runs backwards faster than 1x and loses its highs, the
+  deck pauses where the record came to rest, in silence (or with only the falling echo, with
+  dsp_echo), and PLAY goes on from there; with slip mode armed too.
 """
 import os
 import shutil
@@ -29,11 +30,13 @@ MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
 MODS = ["backspin_send", "backspin_keys", "backspin_tick", "backspin_flash"]
 SLIP = ["loop_roll", "loop_roll_keys", "loop_roll_tick", "loop_roll_flash"]
+ECHO = ["dspecho", "dsp_echo_send", "dsp_echo_keys", "dsp_echo_flash"]
 ONE = 0x080000
 K0, TICK, REVERSE, WORD0, WORD1 = 0x0CE6CA08, 0x0CE49F54, 0x0C7F666C, 0x0CE6C938, 0x0CE6C940
 READ_SECTOR, READ_PTR, RING = 0x0C7F645C, 0x0C7F6470, 0x0C1E8E5C
+VINYL, TOUCHED = 0x0CE6D0DE, 0x0CE6D0F3
 STATE_USB, BPM_TENTHS, PLAY_FRAME = 0x0CE6D25F, 0x0C9D23EC, 0x0C7F647C
-SELECT, REV = 0x0040, 0x8000
+SELECT, REV, PLAY = 0x0040, 0x8000, 0x2000
 
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
@@ -43,7 +46,7 @@ needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_
 @needs_toolchain
 def test_composes_with_the_mods_that_share_its_words():
     from test_cdj850_jog_fx import MODS as JOG
-    names = MODS + SLIP + JOG + ["dspecho", "dsp_echo_send"]
+    names = MODS + SLIP + JOG + ECHO
     report = {}
     patch_main.patch(MAIN.read_bytes(), names, "cdj850", report)
     assert all(report[n][0] in ("applied", "present") for n in names if n != "dspecho"), report
@@ -52,7 +55,7 @@ def test_composes_with_the_mods_that_share_its_words():
 @needs_toolchain
 def test_payload_has_no_fpu_code():
     from test_cdj850_loop_roll import fpu_mnemonics
-    for src in ("backspin/cdj850/payload/backspin.c", "payload/common/c850_slip.c"):
+    for src in ("backspin/cdj850/payload/backspin.c",):
         assert not fpu_mnemonics(ROOT / "mods" / src), src
 
 
@@ -81,6 +84,7 @@ class Spin:
         m.put32(0x0C7F650C, 20000)
         m.write(0x0CE6D252, b"\x02")
         m.write(STATE_USB, b"\x03")
+        m.write(VINYL, b"\x01")
         m.put32(WORD1, ONE)
         _stub(m, 0x0C00851E, "rts\nmov r4,r0")
         _stub(m, 0x0C0158D4, "rts\nmov #0,r0")
@@ -92,7 +96,7 @@ class Spin:
         # the builder: keep the two words it would send
         _stub(m, 0x0C005D54, "mov.l 1f,r1\nmov.l 2f,r2\nmov.w @r2,r0\nmov.l r0,@r1\nmov.l @(8,r2),r0\n"
                              "rts\nmov.l r0,@(4,r1)\n.align 2\n1: .long 0x0DDFE000\n2: .long 0x0CE6C938")
-        self.ms, self.pos, self.k0, self.lag = 1000.0, sector * 7.0, 0, 0.0
+        self.ms, self.pos, self.k0 = 1000.0, sector * 7.0, 0
         m.put32(TICK, 1000)
         self.ptr()
         for _ in range(60):
@@ -132,22 +136,21 @@ class Spin:
         return self.mem.u32(0x0DDFE000) & 0xFFFF, self.mem.u32(0x0DDFE004)
 
     def step(self, dt=12):
-        """One player cycle: the audio moves at the speed last sent, then the tick and the stock REV key."""
+        """One player cycle: the audio moves at the speed last sent, then the tick and the stock REV and PLAY keys."""
         w0, w1 = self.send()
-        rev = _u8(self.mem, REVERSE)
-        self.pos += (-1 if rev else 1) * dt * 0.525 * (w1 & 0x3FFFFF) / ONE
+        rev, state = _u8(self.mem, REVERSE), _u8(self.mem, STATE_USB)
+        if state == 3:
+            self.pos += (-1 if rev else 1) * dt * 0.525 * (w1 & 0x3FFFFF) / ONE
         self.ms += dt
         self.mem.put32(TICK, int(self.ms))
         self.ptr()
-        was = self.sym("backspin_lands"), self.mem.u32(READ_PTR)
+        self.mem.put32(PLAY_FRAME, int(self.pos) // 7)
         self.call("c850_ui_tick")
-        if self.mem.u32(READ_PTR) != was[1]:                 # a jump: take over the new position
-            s = self.mem.u16(READ_SECTOR)
-            self.pos = s * 7 + (self.mem.u32(READ_PTR) - RING - s * 0x930) // 0x150 + self.pos % 1
-            if self.sym("backspin_lands") != was[0]:
-                self.pos -= self.lag                         # the DSP's own queue settling
-        if self.mem.u16(K0) & REV and not self.mem.u16(0x0CE6CA22) & REV and _u8(self.mem, STATE_USB) == 3:
-            self.mem.write(REVERSE, bytes([rev ^ 1]))        # the stock handler
+        new = self.mem.u16(K0) & ~self.mem.u16(0x0CE6CA22)
+        if new & REV and state == 3:                         # the stock handlers
+            self.mem.write(REVERSE, bytes([rev ^ 1]))
+        if new & PLAY:
+            self.mem.write(STATE_USB, bytes([5 if state == 3 else 3]))
         self.mem.write(0x0CE6CA22, struct.pack(">H", self.mem.u16(K0)))
         return w0, w1
 
@@ -164,46 +167,43 @@ def test_beat_and_speed_curve():
 
 
 @needs_toolchain
-@pytest.mark.parametrize("pitch,lag", [(0, 0.0), (0, 3.0), (600, 2.0), (-800, 3.0)])
-def test_a_whole_spin(pitch, lag):
+@pytest.mark.parametrize("pitch", [0, 600, -800])
+def test_a_whole_spin(pitch):
     d = Spin()
     d.mem.write(0x0CE6CA50, struct.pack(">h", pitch))
     d.mem.put32(WORD1, int(ONE * (1 + pitch / 10000)))
     stock = d.mem.u32(WORD1)
-    for _ in range(100):
-        d.step()
-    d.lag = lag
     t0, p0 = d.ms, d.pos
     assert not d.press() & (REV | SELECT)                    # neither key reaches the stock handlers
     log = []
     while d.call("backspin_busy"):
         w0, w1 = d.step()
-        log.append((d.ms - t0, w0, w1 / ONE, _u8(d.mem, REVERSE)))
+        log.append((d.ms - t0, w0, w1 / ONE, _u8(d.mem, STATE_USB)))
         assert d.mem.u32(WORD1) == stock and d.mem.u16(WORD0) == 0   # the player's own words are back
-        assert len(log) < 400
+        assert len(log) < 600
     beat = 60000 / (128 * (1 + pitch / 10000))
-    assert abs(log[-1][0] - 3 * beat) <= 14
     spin = [x for x in log if not x[1] & 0x4800]
     assert abs(spin[-1][0] - 2 * beat) <= 26 and 4.0 < max(x[2] for x in spin) <= 5.0
-    assert all(x[1] & 0x4800 == 0x4800 for x in log if 2 * beat + 26 < x[0] < 3 * beat - 14)
+    assert all(not x[2] * ONE >= 1 << 22 for x in spin)      # never the Master Tempo bit
     lp = [x[1] & 0x1BFF for x in log if x[1] & 0x0300]
     assert all(v & 0x1B00 == 0x1200 for v in lp) and lp == sorted(lp)    # the low-pass only closes
     assert lp[0] & 0xFF < 0x40 and 0xA8 < lp[-1] & 0xFF <= 0xB0
     on = [i for i, x in enumerate(log) if x[1] & 0x0300]
-    assert on[-1] - on[0] + 1 == len(on) and not any(x[1] & 0x13FF for x in log if x[1] & 0x4000)
-    quiet = [x[2] for x in log if x[1] & 0x4000]             # the DSP mutes one command late
-    assert max(quiet[:2]) < 0.1 and quiet[3] > 0.8
-    assert all(not x[2] * ONE >= 1 << 22 for x in spin)      # never the Master Tempo bit
-    assert _u8(d.mem, REVERSE) == 0 and d.sym("backspin_lands") == 1 and d.sym("backspin_aborts") == 0
-    assert p0 - d.sym("backspin_low_pos") > 1.2 * 525        # it did go back
-    want = p0 + (d.ms - t0) * 0.525 * (1 + pitch / 10000)
-    assert abs(d.pos - want) <= 1.0, (d.pos, want)           # blocks of 1.9 ms
-    assert d.step()[1] == stock
+    assert on[-1] - on[0] + 1 == len(on)
+    after = log[len(spin):]
+    assert all(x[1] == 0x4800 or x[1] == 0x4C00 for x in after)          # muted to the end, filter off
+    assert all(x[2] < 0.1 for x in after if x[3] == 3)       # and standing still until it is paused
+    stop = next(x[0] for x in log if x[3] == 5)
+    assert stop - 2 * beat < 100 and abs(log[-1][0] - stop - 6 * beat) < 40
+    assert (d.sym("backspin_stops"), d.sym("backspin_aborts")) == (1, 0)
+    assert _u8(d.mem, STATE_USB) == 5 and _u8(d.mem, REVERSE) == 0
+    assert p0 - d.pos > 1.2 * 525 and abs(d.pos - d.sym("backspin_low_pos")) < 4 # paused where it came to rest
+    assert d.step() == (0, stock)
 
 
 @needs_toolchain
-def test_every_spin_waits_for_the_mute():
-    """Commands go out between player ticks too: none may start the track before two mute commands."""
+def test_every_spin_stands_still_under_the_mute():
+    """Commands go out between player ticks too: none may move the track once the spin is over."""
     d = Spin()
     for n in range(3):
         d.press()
@@ -213,13 +213,48 @@ def test_every_spin_waits_for_the_mute():
         d.ms = end + 1
         d.mem.put32(TICK, int(d.ms))                         # the spin is over, the tick has not run yet
         w = [d.send() for _ in range(3)]
-        assert all(x[0] & 0x4800 == 0x4800 for x in w), n
-        assert max(w[0][1], w[1][1]) < ONE // 10 and w[2][1] == ONE, n
+        assert all(x[0] & 0x4800 == 0x4800 and x[1] < ONE // 10 for x in w), n
         while d.call("backspin_busy"):
             d.step()
+        d.mem.write(STATE_USB, b"\x03")
         for _ in range(100):
             d.step()
-    assert d.sym("backspin_lands") == 3
+    assert d.sym("backspin_stops") == 3
+
+
+@needs_toolchain
+@pytest.mark.parametrize("use", ["play", "cue", "touch", "search", "cdj mode"])
+def test_using_the_deck_ends_the_mute(use):
+    d = Spin()
+    d.press()
+    while not d.sym("backspin_stops"):
+        d.step()
+    for _ in range(40):
+        assert d.step()[0] & 0x4800 == 0x4800
+    addr, data = {"play": (STATE_USB, b"\x03"), "cue": (STATE_USB, b"\x06"), "touch": (TOUCHED, b"\x01"),
+                  "search": (None, None), "cdj mode": (VINYL, b"\x00")}[use]
+    if addr:
+        d.mem.write(addr, data)
+    else:
+        d.pos += 14
+    if use in ("play", "cue"):
+        assert d.send()[0] == 0                              # at once, before the next tick
+    d.step()
+    assert not d.call("backspin_busy") and d.send()[0] == 0
+
+
+@needs_toolchain
+@pytest.mark.parametrize("echo", [False, True])
+def test_cdj_jog_mode_has_no_backspin(echo):
+    d = Spin(folders=("backspin", "dsp_echo") if echo else ("backspin",))
+    d.mem.write(VINYL, b"\x00")
+    assert bool(d.press() & REV) != echo                     # the echo's switch, or the stock key
+    if echo:
+        on = payloadbuild.lookup(d.p.symbols, "dsp_echo_on")
+        assert _u8(d.mem, on) == 1 and d.send()[0] & 0x80
+        d.press()
+        assert _u8(d.mem, on) == 0 and d.send()[0] == 0
+    assert (d.sym("backspin_starts"), d.sym("backspin_refused")) == (0, 0) and not d.call("backspin_busy")
 
 
 @needs_toolchain
@@ -231,7 +266,7 @@ def test_the_echo_bits_with_and_without_dsp_echo():
         words = log[folders] = []
         while d.call("backspin_busy"):
             words.append((d.ms - d.sym("backspin_start_tick"), d.step()[0]))
-        assert d.step()[0] & 0x5BFF == 0                     # off again with the track
+        assert d.step()[0] & 0x5BFF == 0                     # all off once it has died away
     dry, wet = log.values()
     strip = [w & ~0x4000 if w & 0x0200 else w & ~0x0080 if w & 0x4000 else w & ~0x00FF for _, w in wet]
     assert strip == [w for _, w in dry]                      # the rest of the spin is the same
@@ -259,7 +294,7 @@ def test_refusals():
     speeds = []
     while d.call("backspin_busy"):
         speeds.append(d.step()[1] / ONE)
-    assert 2 < max(speeds) < 4 and d.pos > 0 and d.sym("backspin_lands") == 1
+    assert 2 < max(speeds) < 4 and d.pos > 0 and d.sym("backspin_stops") == 1
     for addr, val in ((STATE_USB, 4), (STATE_USB, 5), (REVERSE, 1), (0x0CE6CA9D, 4)):
         d = Spin()
         d.mem.write(addr, bytes([val]))
@@ -288,7 +323,7 @@ def test_pause_in_the_spin_leaves_the_deck_forward():
     d.press()                                                # and the next one is a normal spin
     while d.call("backspin_busy"):
         d.step()
-    assert d.sym("backspin_lands") == 1 and _u8(d.mem, REVERSE) == 0
+    assert d.sym("backspin_stops") == 1 and _u8(d.mem, REVERSE) == 0
 
 
 @needs_toolchain
@@ -302,9 +337,10 @@ def test_loop_roll_slip_mode_stands_aside():
     d.press()
     while d.call("backspin_busy"):
         d.step()
+    d.mem.write(STATE_USB, b"\x03")                          # PLAY: from where it stopped, no slip jump
     for _ in range(20):
         d.step()
-    assert d.sym("backspin_lands") == 1
+    assert d.sym("backspin_stops") == 1
     assert (d.sym("loop_roll_slip_starts"), d.sym("loop_roll_slip_jumps")) == (0, 0)
     d.mem.write(K0, struct.pack(">HH", REV, 0))              # slip mode still works afterwards
     d.mem.write(REVERSE, b"\x01")
@@ -325,7 +361,7 @@ def _where(np, src, x):
 @needs_main
 @needs_toolchain
 @pytest.mark.parametrize("also", ["alone", "slip", "echo"])
-def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, also):
+def test_live_backspin_is_heard_and_stops_the_deck(tmp_path, monkeypatch, also):
     np = pytest.importorskip("numpy")
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
@@ -353,7 +389,7 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, also)
     import cdj850_trace as tr
     stick, flash = tmp_path / "stick.img", tmp_path / "flash.bin"
     emu._build_fat16_usb_image(stick, ("NOISE.wav",), track_seconds=60)
-    names = MODS + (SLIP if slip else []) + (["dspecho", "dsp_echo_send"] if echo else [])
+    names = MODS + (SLIP if slip else []) + (ECHO if echo else [])
     flash.write_bytes(patch_main.patch_flash(FLASH.read_bytes(), names, "cdj850"))
     syms = payloadbuild.build(patch_main.payload_folders(names, "cdj850"), "cdj850").symbols
 
@@ -380,15 +416,30 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, also)
             shifted("loop_out")
             assert wait(lambda: ev("loop_roll_toggles") == 1, 10)
             time.sleep(1)
+        stops = []
         for n in (1, 2):                                     # the second starts from the first one's leftovers
             shifted("rev")
-            assert wait(lambda: ev("backspin_lands") == n and ev("backspin_end_tick") > ev("backspin_land_tick"), 30)
+            assert wait(lambda: ev("backspin_stops") == n, 30)
+            frame = ev("backspin_stop_pos") // 7
+            t0 = ev("backspin_start_tick")
+            stops.append((ev("backspin_exit_tick") - t0) // 10)          # 10 ms
+            time.sleep(3)                                    # stopped, and it stays so
+            assert (d.rb(STATE_USB), d.rb(REVERSE)) == (5, 0) and abs(d.rw(PLAY_FRAME) - frame) <= 1
+            assert abs(ev("backspin_stop_pos") - ev("backspin_low_pos")) <= 7
+            d.key("play", dur=120)                           # goes on forward from there
+            assert wait(lambda: d.rb(STATE_USB) == 3, 5)
+            time.sleep(0.3)
+            assert frame <= d.rw(PLAY_FRAME) < frame + 75
             time.sleep(4 if n == 1 else 1.5)
-        assert (ev("backspin_lands"), ev("backspin_misses"), ev("backspin_aborts")) == (2, 0, 0)
-        assert d.rb(STATE_USB) == 3 and d.rb(REVERSE) == 0
-        whole = (ev("backspin_end_tick") - ev("backspin_start_tick")) // 10     # of the last spin, 10 ms
+        assert (ev("backspin_starts"), ev("backspin_aborts")) == (2, 0)
+        d.key("vinyl", dur=120)                              # CDJ jog mode: no backspin
+        time.sleep(0.6)
+        shifted("rev")
+        assert ev("backspin_starts") == 2
+        assert d.rb(REVERSE) == (0 if echo else 1)           # the echo's switch, or stock's key
+        assert not echo or d.rb(payloadbuild.lookup(syms, "dsp_echo_on")) == 1
         if slip:
-            assert ev("loop_roll_slip_starts") == 0
+            assert ev("loop_roll_slip_jumps") == 0
     a = np.fromfile(wav, "<i2")[22:]
     a = a[:len(a) // 2 * 2].reshape(-1, 2).astype(float)
     w = 441                                                  # 10 ms
@@ -408,27 +459,23 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, also)
     fast = np.flatnonzero(f > 1600)
     starts = [fast[0]] + [b for a_, b in zip(fast, fast[1:]) if b - a_ > 200]
     assert len(starts) == 2
-    for start in starts:
+    for start, spin in zip(starts, stops):
         assert 3800 < f[start:start + 100].max() < 5100          # thrown back at about 4x
         # the noise loses its highs: energy above 4 kHz against 300 Hz..2 kHz, while still faster than 1x
         assert abs(highs(start - 40)) < 2 and highs(start + 45) < -8, (highs(start - 40), highs(start + 45))
-        if echo:                                             # it rings on through the beat, and falls
-            tail = level_l[start + whole * 2 // 3 + 2:start + whole - 12]
-            dry = level_l[start - 60:start - 20].mean()
-            assert (tail > dry / 40).all() and tail.max() < dry / 2 and tail[-5:].mean() < tail[:5].mean() * 0.7, tail
-            back = start + whole
+        rest = level_l[start + spin:start + spin + 130]      # the first 1.3 s of the pause
+        dry = level_l[start - 60:start - 20].mean()
+        if echo:                                             # it rings on, and falls
+            assert (rest[:40] > dry / 40).all() and rest.max() < dry / 2
+            assert rest[35:45].mean() < rest[:10].mean() * 0.7 and rest[-10:].mean() < dry / 100, rest
         else:
-            quiet = np.flatnonzero(level[start:start + 300] < 5) + start
-            runs = np.split(quiet, np.flatnonzero(np.diff(quiet) > 1) + 1)
-            gap = max(runs, key=len)
-            assert 0.2 < len(gap) * 0.01 < 1.1
-            # and nothing but the slow, dull end of the spin before the silence
-            end = a[gap[0] * w - 1323:gap[0] * w, 0]
-            assert np.abs(np.diff(end)).max() < 1000
-            back = gap[-1]
-        before, after = (start - 60) * w, (back + 20) * w
+            assert (rest[5:] < 2).all(), rest
+            gap = start + int(np.flatnonzero(level_l[start:start + 200] < 5)[0])
+            # nothing but the slow, dull end of the spin before the silence
+            assert np.abs(np.diff(a[gap * w - 1323:gap * w, 0])).max() < 1000
+        back = start + spin + 150 + int(np.flatnonzero(level_l[start + spin + 150:] > dry / 2)[0])
         src = noise.astype(float)
-        p0, c0 = _where(np, src, a[before:before + 8192, 0])
-        p1, c1 = _where(np, src, a[after:after + 8192, 0])
-        assert c0 > 0.95 and c1 > 0.95
-        assert abs((p1 - p0) - (after - before)) <= 0.002 * fs, (p1 - p0) - (after - before)
+        p0, c0 = _where(np, src, a[(start - 60) * w:(start - 60) * w + 8192, 0])
+        p1, c1 = _where(np, src, a[(back + 60) * w:(back + 60) * w + 8192, 0])
+        assert c0 > 0.95 and c1 > 0.95     # clean again
+        assert p1 < p0 + 0.6 * fs                            # and further back than where the key was pressed

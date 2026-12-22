@@ -1,9 +1,14 @@
 # dsp_echo (CDJ-850, MAIN 1.13, prototype)
 
 A stereo echo inside the DSP56371 audio program, in time with the track. MAIN uploads that program at
-every boot (SHI, segment 4 = `P:0000..0EEF`), so it can be patched like MAIN itself. Off by default,
-and **no key or jog control switches the echo on by itself yet**: `dsp_echo_on` (a byte in the payload)
-is 0 at boot and nothing sets it. [`backspin`](../backspin/README.md) uses it for the tail of its spin.
+every boot (SHI, segment 4 = `P:0000..0EEF`), so it can be patched like MAIN itself. Off by default.
+
+| On the deck | What happens |
+|---|---|
+| CDJ jog mode: hold BEAT SELECT, press REV | the echo goes on (`ECHO ON`), the same again: off (`ECHO OFF`). Off at power-on, not saved |
+| change to VINYL jog mode | the echo goes off |
+| VINYL jog mode: hold BEAT SELECT, press REV | not the echo's: [`backspin`](../backspin/README.md), which uses the echo for its tail, or stock |
+| a jog effect of `jog_fx` while the echo is on | the effect sounds, the echo waits until it is off |
 
 ## What it does
 
@@ -62,7 +67,7 @@ In the emulator's DSP core alone, white noise in, real 1.13 program:
   nothing in the stock program.
 - A tempo change glides to the new delay; switching off and on again replays nothing old.
 
-In the whole emulated deck (stock MAIN 1.13, a white-noise track, `dsp_echo_on` set by the debugger),
+In the whole emulated deck (stock MAIN 1.13, a white-noise track, the echo switched on),
 the delay measured in the recorded sound: 10176 frames without a BPM, 10336 at 128.0, 10080 with the
 fader at +2.55 %, no echo once off. The same with `jog_fx` in the build.
 

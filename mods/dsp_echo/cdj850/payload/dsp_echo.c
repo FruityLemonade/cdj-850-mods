@@ -16,12 +16,15 @@
  * (0x0CE6CA50, 1/100 %). The DSP holds 16380 frames (371 ms), so below 80.8 BPM
  * it is a quarter beat (and so on). Without a BPM it is 130.0, as for ROLL.
  *
- * dsp_echo_on is the switch: nothing sets it yet (off at boot). The backspin mod
- * uses the DSP routine without it (dsp_echo_built).
+ * BEAT SELECT + REV in CDJ jog mode switches the echo on and off (dsp_echo_on, off
+ * at boot). In VINYL jog mode the two keys are the backspin mod's, or stock's, so a
+ * change to VINYL switches the echo off. The backspin uses the DSP routine without
+ * the switch (dsp_echo_built).
  *
  * Integer only (no FPU).
  */
 #include "c850.h"
+#include "c850_ui.h"
 
 #define DE_ON           0x80u
 #define DE_HIGH         0x40u
@@ -32,11 +35,20 @@
 #define DE_HALF_BEAT    330750000u
 #define DE_OTHER_FX     (C850_W0_EFFECT_MASK | C850_W0_VARIANT)
 
-volatile u8 dsp_echo_on;                /* 1: echo (for the control to come, and the tests) */
+volatile u8 dsp_echo_on;                /* 1: echo */
 u16 dsp_echo_units;                     /* the delay being sent, 4 frames each */
 u32 dsp_echo_sends;                     /* sends that carried the echo */
 
 static u8 de_high;                      /* the next send carries the high half */
+
+static void dsp_echo_key_filter(const u16 *k, const u16 *p, u16 *own)
+{
+    if (C850_JOG_MODE_VINYL == 1u || !c850_ui_shift(k, p, own, C850_K0_REV))
+        return;
+    dsp_echo_on = !dsp_echo_on;
+    c850_ui_flash(dsp_echo_on ? "ECHO ON" : "ECHO OFF");
+}
+C850_UI_KEY_FILTER(dsp_echo_key_filter);
 
 /* For the backspin, which drives the echo itself while it lasts (weak there). The
  * pair starts again with the low half after it. */
@@ -70,7 +82,13 @@ u32 dsp_echo_delay_units(u32 tenths, s32 pitch)
  * stale half behind for long. */
 void dsp_echo_pre_send(void)
 {
-    u32 sr = c850_irq_save(), w = C850_DSP_WORD0_FLAGS, on = dsp_echo_on, b = 0;
+    u32 sr, w, on, b = 0;
+
+    if (C850_JOG_MODE_VINYL == 1u)
+        dsp_echo_on = 0;
+    sr = c850_irq_save();
+    w = C850_DSP_WORD0_FLAGS;
+    on = dsp_echo_on;
 
     if (w & DE_OTHER_FX) {              /* a jog effect has the word: its depth byte */
         de_high = 0;
