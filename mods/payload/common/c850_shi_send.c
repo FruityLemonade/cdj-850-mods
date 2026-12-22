@@ -11,7 +11,7 @@
  *
  *   backspin_shi_send  (mods/backspin)  during a spin the whole command is its
  *                                       own (speed, mute): the others wait
- *   dsp_echo_pre_send  (mods/dsp_echo)  the echo's half of the depth byte, only
+ *   dsp_echo_pre_send  (mods/dsp_echo)  the echo's values in the depth byte, only
  *                                       while no jog effect has word 0
  *   jog_fx_shi_send    (mods/jog_fx)    TRANS gate, ROLL's Master Tempo, and the
  *                                       stock builder

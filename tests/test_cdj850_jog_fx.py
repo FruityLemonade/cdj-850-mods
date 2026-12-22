@@ -282,13 +282,19 @@ def test_echo_sounds_while_held_or_on_hold_and_hides_only_the_touched_jog():
     s0 = f.step()["shown"]
     assert not call("jog_fx_echo_sounds") and call("jog_fx_led_bits", 250) == 7     # selected: lit
     r = f.step(40, touch=True)
-    assert call("jog_fx_echo_sounds") and r["bits"] == 0 and r["acc"] == 0           # dsp_echo sends the bits
+    assert call("jog_fx_echo_sounds") and r["bits"] == 0                             # dsp_echo sends the bits
+    assert call("jog_fx_echo_depth") == 40 * GAIN_Q8 >> 8
+    f.step(-120, touch=True)
+    assert call("jog_fx_echo_depth") == (-80 * GAIN_Q8 >> 8) & 0xFFFFFFFF            # backwards: negative
+    r = f.step(120, touch=True)
     assert r["shown"] == s0 and r["period"] == 0 and r["btn"] == 0x0100              # no pitch bend
     assert (call("jog_fx_led_bits", 0), call("jog_fx_led_bits", 250)) == (7, 0)      # sounding: blinks
     r = f.step(30)
     assert not call("jog_fx_echo_sounds") and (r["shown"] - s0) & 0xFFFF == 30       # released: stock bends
+    assert r["acc"] == 0
     f.set("jog_fx_hold", 1)
-    f.step()
+    f.step(80, touch=True)
+    assert f.step()["acc"] == 80 * GAIN_Q8                                           # HOLD keeps the depth
     assert call("jog_fx_echo_sounds")
     f.set("jog_fx_running", 0)                                                       # paused
     assert not call("jog_fx_echo_sounds")

@@ -26,7 +26,7 @@ import payloadbuild
 import validate
 from sh2a import Memory, Sh2a
 
-SITE, BASE = 0x0895, 0x0090
+SITE, BASE = 0x0895, 0x0080
 
 
 def _blob():
@@ -53,10 +53,11 @@ def test_routine_fits_and_ends_with_the_replaced_instruction():
     org, words = make_bin.parse(open(make_bin.SRC).read())
     assert org == BASE and BASE + len(words) <= 0x00FE
     assert words[-2:] == [0x4E5813, 0x00000C]          # CLR a y0,y:(r0)+ ; RTS
-    # echo off: the gates jump to the counter reset, which falls through to the replaced instruction
-    off = org + len(words) - 6
-    assert words[8] == 0x0C0000 | off and words[10:17:2] == [off] * 4
-    assert words[off - org:off - org + 4] == [0x56F400, 0xFFF800, 0x547000, 0x001005]
+    # echo off: the gates jump to the counter reset, which only restores the registers
+    off = words.index(0xFFF800) - 1
+    assert words[off:off + 4] == [0x56F400, 0xFFF800, 0x547000, 0x001005]
+    assert words[off + 5:off + 11] == [0x0A22E8, org + off, 0x0A22E9, org + off, 0x0A22EB, org + off]
+    assert words[off + 4] == 0x0C0000 | org + len(words) - 8
 
 
 def test_patch_applies_once_and_validates():
@@ -72,7 +73,7 @@ def test_patch_applies_once_and_validates():
     segs = dsppatch.shi_segments(blob, 4)
     data = 0x40 + segs[3][3]
     word = lambda img, i: int.from_bytes(img[data + 3 * i:data + 3 * i + 3], "big")
-    assert word(patched, SITE) == 0x0D0090             # JSR $0090
+    assert word(patched, SITE) == 0x0D0080             # JSR $0080
     assert word(patched, BASE) == 0x647000             # first word of the routine
 
     rep = validate.Report()
@@ -104,6 +105,7 @@ def test_patch_refuses_other_firmware_word():
 
 WORD0, BPM_TENTHS, PITCH = 0x0CE6C938, 0x0C9D23EC, 0x0CE6CA50
 VINYL = 0x0CE6D0DE
+TICK = 0x0CE49F54
 STATE_USB, RX_BTN = 0x0CE6D25F, 0x0CE6C960 + 13
 JOG_FX = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll", "jog_fx_flash", "jog_fx_leds"]
 REVERSE = 0x0C7F666C
@@ -177,8 +179,8 @@ class Send:
             self.combo()
 
 
-def _decode(lo, hi):
-    assert lo & 0xC0 == 0x80 and hi & 0xC0 == 0xC0
+def _decode(lo, hi, fb=0x40 | 32):
+    assert lo & 0xC0 == 0x80 and hi & 0xC0 == 0xC0 and fb & 0xC0 == 0x40
     return ((hi & 63) << 6 | lo & 63) * 4
 
 
@@ -199,56 +201,108 @@ def test_delay_is_half_a_pitched_beat():
 
 @needs_toolchain
 @pytest.mark.parametrize("mods", [("dsp_echo",), ("dsp_echo", "jog_fx")])
-def test_sends_carry_the_delay_in_two_halves_and_follow_the_tempo(mods):
+def test_sends_carry_the_delay_and_the_feedback_and_follow_the_tempo(mods):
     s = Send(mods)
     s.u16(BPM_TENTHS, 1280)
     s.u16(WORD0, 0x8400)
     assert s.send() == 0x8400                                             # off at boot: stock's word
     s.on(1)
-    a, b, c = s.send(), s.send(), s.send()
-    assert (a | b | c) & 0xFF00 == 0x8400                                 # HOLD and reverse kept
-    assert abs(_decode(a, b) - _frames(128.0)) <= 2 and c == a
-    s.u16(PITCH, 600)                                                     # between the halves:
-    assert s.send() == b                                                  # the pair stays whole
-    assert abs(_decode(s.send(), s.send()) - _frames(128.0, 6.0)) <= 2
-    s.on(0)
-    assert s.send() == 0x8400
+    a, b, f, c = s.send(), s.send(), s.send(), s.send()
+    assert (a | b | f) & 0xFF00 == 0x8400                                 # HOLD and reverse kept
+    assert abs(_decode(a, b, f) - _frames(128.0)) <= 2 and c == a and f & 63 == 32
+    s.u16(PITCH, 600)                                                     # between them:
+    assert (s.send(), s.send()) == (b, f)                                 # the three stay whole
+    assert abs(_decode(s.send(), s.send(), s.send()) - _frames(128.0, 6.0)) <= 2
+
+
+@needs_toolchain
+def test_turning_the_jog_shapes_the_echo():
+    s = Send(("dsp_echo", "jog_fx"))
+    s.u16(BPM_TENTHS, 1280)
+    s.on(1)
+
+    def at(depth):
+        s.mem.put32(s.sym("jog_fx_acc"), depth * 256 & 0xFFFFFFFF)
+        lo, hi, fb = s.send(), s.send(), s.send()
+        return _frames(128.0) / _decode(lo, hi, fb), fb & 63
+    got = [at(d) for d in (0, 40, 60, 130, 200, 255)]
+    assert all(abs(r - want) < 0.02 for (r, _), want in zip(got, (1, 1, 2, 4, 8, 8))), got   # always on the beat
+    fb = [f for _, f in got]
+    assert fb == sorted(fb) and fb[0] == fb[1] == 32 and fb[-1] == 48
+    back = [at(-d) for d in (0, 60, 130, 255)]
+    assert all(abs(r - 1) < 0.02 for r, _ in back)                        # backwards: the same time, rings longer
+    fb = [f for _, f in back]
+    assert fb == sorted(set(fb)) and fb[0] == 32 and fb[-1] == 51
 
 
 @needs_toolchain
 @pytest.mark.parametrize("mods", [("dsp_echo",), ("dsp_echo", "jog_fx")])
-def test_it_sounds_only_while_armed_playing_and_touched(mods):
+def test_it_sounds_while_touched_and_rings_out_after(mods):
     s = Send(mods)
+    now = [1000]
+
+    def later(ms):
+        now[0] += ms
+        s.mem.put32(TICK, now[0])
+    later(0)
     s.touch(1)
     assert s.send() == 0                                                  # not armed
     s.combo()
-    assert s.send() & 0x80
-    s.touch(0)
-    assert s.send() == 0 and s.send() == 0                                # released: off with the next send
-    s.touch(1, state=5)
-    assert s.send() == 0                                                  # paused
+    for release in (lambda: s.touch(0), lambda: s.touch(1, state=5), s.combo):     # let go, pause, disarm
+        s.touch(1)
+        assert s.send() & 0xC0 == 0x80
+        release()
+        assert (s.send() & 0xC0, s.send() & 0xC0) == (0xC0, 0x40)         # the values are finished first
+        assert s.send() == 0x20                                           # then the repeats ring out
+        ms = s.mem.u32(s.sym("dsp_echo_tail_len"))
+        assert abs(ms - 10 * _frames(130.0) / 44.1) < 10                  # 0.5 a repeat: 10 repeats for 60 dB
+        later(ms - 20)
+        assert s.send() == 0x20
+        later(40)
+        assert s.send() == 0
+        later(500)
+        assert s.send() == 0
     s.touch(1)
-    assert s.send() & 0xC0 == 0x80                                        # again, low half first
+    assert s.send() == 0                                                  # it was disarmed
+    s.combo()
+    s.send(), s.send(), s.send()
+    s.touch(0)
+    assert s.send() == 0x20
+    s.touch(1)
+    assert s.send() & 0xC0 == 0x80                                        # touched again in the tail
+    s.send(), s.send()
     if "jog_fx" in mods:
         s.mem.write(s.sym("jog_fx_hold"), b"\1")
         s.touch(0)
-        assert s.send() & 0x80                                            # HOLD keeps it
+        assert s.send() & 0xC0 == 0x80                                    # HOLD keeps it
+        s.send(), s.send()
         s.mem.write(s.sym("jog_fx_hold"), b"\0")
-        assert s.send() == 0
-        s.touch(1)
-    s.combo()
-    assert s.send() == 0                                                  # disarmed
+        assert s.send() == 0x20
+    s.touch(0)
+    assert s.send() == 0x20
+    s.u16(WORD0, 0x0164)                                                  # another effect cuts the tail
+    assert s.send() == 0x0164
+    s.u16(WORD0, 0)
+    assert s.send() == 0
+
+
+@needs_toolchain
+@pytest.mark.parametrize("feedback", [32, 38, 45, 48, 51])
+def test_tail_length_is_60_db(feedback):
+    import math
+    want = math.log(1000) / math.log(64 / feedback) * 4000 * 4 / 44.1
+    assert abs(Send().call("dsp_echo_tail_ms", 4000, feedback) - want) < 400
 
 
 @needs_toolchain
 def test_vinyl_jog_mode_switches_it_off():
     s = Send()
     s.on(1)
-    assert s.send() & 0x80
+    s.send(), s.send(), s.send()
     s.mem.write(VINYL, b"\1")
-    assert s.send() == 0
+    assert s.send() == 0x20                                               # rings out
     s.mem.write(VINYL, b"\0")
-    assert s.send() == 0                                                  # and it stays off
+    assert s.send() == 0x20                                               # and it stays off
 
 
 @needs_toolchain
@@ -309,20 +363,33 @@ def test_dsp_program_plays_the_delay_the_halves_ask_for(tmp_path):
 
     dry, _ = play(stock, "stock", "0")
     assert play(out, "off", "0")[0] == dry                                # off: bit-identical
-    for delay in (4096, 10336, 16380):
-        u = delay // 4
-        left, right = play(out, "d%d" % delay, "%x,%x" % (0x80 | u & 63, 0xC0 | u >> 6))
+    assert play(stock, "ign", "81,e5,70,20,0,20")[0] == dry               # stock ignores the depth byte
+    three = lambda delay, fb: ["%x" % (0x80 | delay // 4 & 63), "%x" % (0xC0 | delay // 4 >> 6), "%x" % (0x40 | fb)]
+    for delay, fb in ((4096, 32), (10336, 32), (16380, 32), (4096, 51)):
+        left, right = play(out, "d%d" % delay, ",".join(three(delay, fb)))
         assert left == right
-        err = max(abs(left[n] - dry[n] - left[n - delay] / 2) for n in range(60000, 100000))
-        assert err <= 1.0, (delay, err)
+        n = [n for n in range(60000, 100000) if abs(left[n]) < 32000]     # the sum is limited
+        assert len(n) > 35000
+        err = max(abs(left[n] - dry[n] - left[n - delay] * fb / 64) for n in n)
+        assert err <= 1.0, (delay, fb, err)
+
+    # the tail: the repeats go on by themselves, and what plays meanwhile is not repeated
+    delay = 2048
+    left, right = play(out, "ring", ",".join(three(delay, 32) + ["%x" % (0x40 | 32)] * 5 + ["20"] * 6 + ["0"] * 2), 4410)
+    e = [a - b for a, b in zip(left, dry)]
+    span = range(44100, 100000)
+    ring = [n for n in span if abs(e[n] - e[n - delay] / 2) <= 1 and abs(e[n] - left[n - delay] / 2) > 1]
+    both = [n for n in span if abs(e[n] - left[n - delay] / 2) <= 1]
+    assert left == right and len(ring) > 15000 and len(both) > 10000
+    assert len([n for n in span if e[n]]) - len(ring) - len(both) < 2000    # nothing else is ever heard
 
     # the backspin's use: the delay, WAH + bit 14 (hold), the mute + bit 7: the repeats ring on alone.
     # 16 commands of 50 ms, over and over; the stock program ignores both bits.
-    delay, slots = 2048, 4410
-    seq = ["%x" % (0x80 | delay // 4 & 63), "%x" % (0xC0 | delay // 4 >> 6)] + ["5250"] * 6 + ["4880"] * 5 + ["0"] * 3
-    plain = ["0"] * 2 + ["1250"] * 6 + ["4800"] * 5 + ["0"] * 3
+    slots = 4410
+    seq = three(delay, 32) + ["5250"] * 6 + ["4880"] * 5 + ["0"] * 2
+    plain = ["0"] * 3 + ["1250"] * 6 + ["4800"] * 5 + ["0"] * 2
     want, want_r = play(stock, "plain", ",".join(plain), slots)
-    assert play(stock, "bits", ",".join(["0"] * 2 + seq[2:]), slots)[0] == want
+    assert play(stock, "bits", ",".join(["0"] * 3 + seq[3:]), slots)[0] == want
     assert play(out, "wah", ",".join(plain), slots)[0] == want            # without the bits: no echo
     left, right = play(out, "tail", ",".join(seq), slots)
     quiet = [n for n in range(44100, len(want) - 2000) if not any(want[n - 40:n + 40:8] + want_r[n - 40:n + 40:8])]
@@ -396,8 +463,10 @@ def test_live_a_touch_plays_the_echo_at_the_tempo(tmp_path, jog_fx):
         def halves():
             """The delay from both halves as they pass through word 0."""
             seen = {}
-            wait(lambda: seen.update({(w := d.rh(WORD0) & 0xFF) >> 6: w}) or {2, 3} <= set(seen), 20)
-            return _decode(seen[2], seen[3])
+            wait(lambda: seen.update({(w := d.rh(WORD0) & 0xFF) >> 6: w}) or {1, 2, 3} <= set(seen), 20)
+            return _decode(seen[2], seen[3], seen[1])
+
+        off = lambda: d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0           # noqa: E731
 
         d.wait_line("mode=0x0a", timeout=300)
         assert wait(lambda: d.rb(0x0CE6D25F) == 3, 120)
@@ -414,7 +483,8 @@ def test_live_a_touch_plays_the_echo_at_the_tempo(tmp_path, jog_fx):
         d.hold("jog_touch")
         assert wait(lambda: d.rb(on) == 1, 10)
         d.release("jog_touch")
-        assert wait(lambda: d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)
+        assert wait(lambda: d.rh(WORD0) & 0xFF == 0x20, 5) and d.rb(on) == 0         # the last repeats ring out
+        assert wait(off, 15)
         d.hold("jog_touch")
         assert wait(lambda: d.rb(on) == 1, 10)
         time.sleep(0.5)
@@ -428,7 +498,7 @@ def test_live_a_touch_plays_the_echo_at_the_tempo(tmp_path, jog_fx):
         time.sleep(1)
         assert abs(halves() - _frames(d.rh(BPM_TENTHS) / 10, 2.55)) <= 2
         d.release("jog_touch")
-        assert wait(lambda: d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)
+        assert wait(off, 15)
         if jog_fx:
             hold = payloadbuild.lookup(syms, "jog_fx_hold")
             d.key("beat_8", dur=150)                                      # HOLD: on without a hand on the jog
@@ -436,15 +506,15 @@ def test_live_a_touch_plays_the_echo_at_the_tempo(tmp_path, jog_fx):
             assert d.rb(STATE_USB) == 3                                   # no stock beat loop
             time.sleep(0.6)
             d.key("beat_8", dur=150)
-            assert wait(lambda: d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)
+            assert wait(off, 15)
         switch()                                                          # disarmed: a touch is stock's
         d.hold("jog_touch")
         time.sleep(1)
-        assert d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0
+        assert off()
         switch()
         assert wait(lambda: d.rb(on) == 1, 10)
         d.key("vinyl", dur=150)
-        assert wait(lambda: d.rb(VINYL) == 1 and d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)
+        assert wait(lambda: d.rb(VINYL) == 1 and off(), 15)
         d.release("jog_touch")
         time.sleep(0.6)
         d.key("vinyl", dur=150)

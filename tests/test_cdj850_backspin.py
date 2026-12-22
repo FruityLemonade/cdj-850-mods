@@ -256,7 +256,9 @@ def test_cdj_jog_mode_has_no_backspin(echo):
         d.mem.write(RX_BTN, b"\x20")
         assert d.send()[0] & 0x80 and _u8(d.mem, on) == 1
         d.press()
-        assert d.send()[0] == 0 and _u8(d.mem, on) == 0
+        while d.send()[0] & 0xC0:                            # its three values, then the last repeats ring out
+            pass
+        assert d.send()[0] == 0x20 and _u8(d.mem, on) == 0
     assert (d.sym("backspin_starts"), d.sym("backspin_refused")) == (0, 0) and not d.call("backspin_busy")
 
 
@@ -275,7 +277,7 @@ def test_the_echo_bits_with_and_without_dsp_echo():
     assert strip == [w for _, w in dry]                      # the rest of the spin is the same
     assert not any(w & 0x4000 and w & 0x0200 or w & 0x4080 == 0x4080 for _, w in dry)
     halves = [w & 0xFF for _, w in wet if not w & 0x5A00]
-    assert halves[0] & 0xC0 == 0x80 and halves[1] & 0xC0 == 0xC0     # a whole pair before the low-pass
+    assert [h >> 6 for h in halves[:3]] == [2, 3, 1] and halves[2] & 63 == 32      # all three before the low-pass
     delay = ((halves[1] & 63) << 6 | halves[0] & 63) * 4 / 44.1
     assert abs(delay - 468.75 / 2) < 1
     hold = [t for t, w in wet if w & 0x4200 == 0x4200]

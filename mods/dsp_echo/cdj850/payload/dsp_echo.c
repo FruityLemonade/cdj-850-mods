@@ -2,19 +2,29 @@
 /*
  * dsp_echo (prototype), MAIN side: the echo's delay follows the track's tempo.
  *
- * The DSP routine (../dsp_dspecho.s) takes the delay from the depth byte of SHI
+ * The DSP routine (../dsp_dspecho.s) takes its values from the depth byte of SHI
  * word 0 while no jog effect is selected. Before each runtime send
- * (c850_shi_send, DjControlTask) this puts one half of the delay there, low
- * half first, so a new delay is complete after two sends (about 19 ms):
+ * (c850_shi_send, DjControlTask) this puts one of three there, in turn, so new
+ * values are complete after three sends (about 28 ms):
  *
- *   bit 7     echo on
- *   bit 6     0: bits 5..0 are the low 6 bits, 1: the high 6 bits
- *   delay   = the 12 bits x 4 frames (at 44.1 kHz)
+ *   10llllll  the low 6 bits of the delay (12 bits x 4 frames at 44.1 kHz)
+ *   11hhhhhh  the high 6 bits
+ *   01ffffff  the feedback, 1/64 each
+ *   00100000  tail: the repeats ring on, nothing new goes in
  *
- * Both halves of a pair come from one calculation. The delay is half a beat at
- * the tempo heard: the base BPM (0x0C9D23EC, tenths) times the pitch
- * (0x0CE6CA50, 1/100 %). The DSP holds 16380 frames (371 ms), so below 80.8 BPM
- * it is a quarter beat (and so on). Without a BPM it is 130.0, as for ROLL.
+ * All three come from one calculation. The delay is half a beat at the tempo
+ * heard: the base BPM (0x0C9D23EC, tenths) times the pitch (0x0CE6CA50, 1/100 %).
+ * The DSP holds 16380 frames (371 ms), so below 80.8 BPM it is a quarter beat (and
+ * so on). Without a BPM it is 130.0, as for ROLL.
+ *
+ * The jog, turned while touched, shapes it (dsp_echo_shape; a full depth is about
+ * one turn). Forward the repeats come faster, in steps that stay on the beat: a
+ * half, a quarter, an eighth and a sixteenth of it, with more feedback so they last.
+ * Backwards they stay at half a beat and ring longer, feedback 0.5 to 0.8.
+ *
+ * When the echo stops sounding the last repeats ring out: the tail, with the delay
+ * and feedback of that moment, until they are 60 dB down. A new touch goes on from
+ * there; another jog effect cuts it.
  *
  * BEAT SELECT + REV in CDJ jog mode arms the echo, or disarms it (off at boot); it
  * sounds only while the jog is touched. With jog_fx in the build it is one of that
@@ -28,8 +38,12 @@
 #include "c850.h"
 #include "c850_ui.h"
 
-#define DE_ON           0x80u
-#define DE_HIGH         0x40u
+#define DE_LOW          0x80u
+#define DE_HIGH         0xC0u
+#define DE_FEED         0x40u
+#define DE_TAIL         0x20u
+#define DE_FB           32u             /* 1/64: 0.5 */
+#define DE_FB_MAX       51u             /* 0.8 */
 #define DE_UNITS_MAX    4095u           /* 12 bits; x 4 frames = 16380 */
 #define DE_BPM0         1300u           /* tenths, without a BPM */
 #define DE_MBPM_MIN     20000u          /* 20 BPM: WIDE goes down to -100 % */
@@ -42,7 +56,12 @@ u8 dsp_echo_armed;                      /* without jog_fx: a touch plays the ech
 u16 dsp_echo_units;                     /* the delay being sent, 4 frames each */
 u32 dsp_echo_sends;                     /* sends that carried the echo */
 
-static u8 de_high;                      /* the next send carries the high half */
+u8 dsp_echo_feedback;                   /* the feedback being sent, 1/64 */
+volatile u8 dsp_echo_tail;              /* 1: the echo sounded at the last send, 2: its last repeats ring out */
+u32 dsp_echo_tail_len;                  /* ... for so many ms */
+
+static u8 de_step;                      /* what the next send carries: 0 low, 1 high, 2 feedback */
+static u32 de_tail_t0;
 
 void jog_fx_echo_key(void) __attribute__((weak, noinline));
 void jog_fx_echo_key(void)
@@ -64,6 +83,13 @@ int jog_fx_echo_sounds(void)
            (C850_U8(C850_RX_RAW + C850_RX1_BTN_HI) & C850_RX1_BTN_TOUCH) != 0;
 }
 
+/* The jog depth, -255..255 (jog_fx keeps it; without that mod the jog does not shape the echo). */
+s32 jog_fx_echo_depth(void) __attribute__((weak, noinline));
+s32 jog_fx_echo_depth(void)
+{
+    return 0;
+}
+
 static void dsp_echo_key_filter(const u16 *k, const u16 *p, u16 *own)
 {
     if (C850_JOG_MODE_VINYL != 1u && c850_ui_shift(k, p, own, C850_K0_REV))
@@ -72,10 +98,11 @@ static void dsp_echo_key_filter(const u16 *k, const u16 *p, u16 *own)
 C850_UI_KEY_FILTER(dsp_echo_key_filter);
 
 /* For the backspin, which drives the echo itself while it lasts (weak there). The
- * pair starts again with the low half after it. */
+ * values start again with the low half after it, and no old tail comes back. */
 int dsp_echo_built(void)
 {
-    de_high = 0;
+    de_step = 0;
+    dsp_echo_tail = 0;
     return 1;
 }
 
@@ -97,30 +124,74 @@ u32 dsp_echo_delay_units(u32 tenths, s32 pitch)
     return u;
 }
 
+/* The jog's part: how often the delay is halved (returned) and the feedback. */
+u32 dsp_echo_shape(s32 depth, u32 *feedback)
+{
+    static const u8 fb[4] = { DE_FB, 38, 45, 48 };
+    u32 n;
+
+    if (depth < 0) {
+        *feedback = DE_FB + (u32)-depth * (DE_FB_MAX - DE_FB) / 255u;
+        return 0;
+    }
+    n = depth < 48 ? 0u : depth < 112 ? 1u : depth < 176 ? 2u : 3u;
+    *feedback = fb[n];
+    return n;
+}
+
+/* How long the repeats take to fall by 60 dB, ms. */
+u32 dsp_echo_tail_ms(u32 units, u32 feedback)
+{
+    u32 level = 1u << 16, n = 0;
+
+    while (level > 65u) {
+        level = level * feedback / 64u;
+        n++;
+    }
+    return n * units * 40u / 441u;
+}
+
 /* c850_shi_send's first hook, before every runtime send in deck playback. The
  * depth byte without effect bits is only ever the echo's, so off means zero: a
  * read-modify-write of the word that the playertask had begun cannot leave a
  * stale half behind for long. */
 void dsp_echo_pre_send(void)
 {
-    u32 sr, w, on, b = 0;
+    u32 sr, w, on, n, units = 0, fb = 0, b = 0;
 
     on = jog_fx_echo_sounds() != 0;
     dsp_echo_on = (u8)on;
+    if (on) {
+        n = dsp_echo_shape(jog_fx_echo_depth(), &fb);
+        units = dsp_echo_delay_units(C850_BPM_BASE_TENTHS, C850_PITCH) >> n;
+    }
     sr = c850_irq_save();
     w = C850_DSP_WORD0_FLAGS;
 
     if (w & DE_OTHER_FX) {              /* a jog effect has the word: its depth byte */
-        de_high = 0;
+        de_step = 0;
+        dsp_echo_tail = 0;
     } else {
-        if (!on) {
-            de_high = 0;
-        } else {
-            if (!de_high)
-                dsp_echo_units = (u16)dsp_echo_delay_units(C850_BPM_BASE_TENTHS, C850_PITCH);
-            b = de_high ? DE_ON | DE_HIGH | (dsp_echo_units >> 6) : DE_ON | (dsp_echo_units & 63u);
-            de_high = !de_high;
+        if (on || de_step) {            /* a released echo finishes its three values first */
+            if (de_step == 0) {
+                dsp_echo_units = (u16)units;
+                dsp_echo_feedback = (u8)fb;
+            }
+            b = de_step == 0 ? DE_LOW | (dsp_echo_units & 63u) :
+                de_step == 1 ? DE_HIGH | (dsp_echo_units >> 6) : DE_FEED | dsp_echo_feedback;
+            de_step = de_step == 2 ? 0 : de_step + 1;
+            dsp_echo_tail = 1;
+            de_tail_t0 = C850_TICK_MS;
             dsp_echo_sends++;
+        } else if (dsp_echo_tail) {
+            if (dsp_echo_tail == 1) {
+                dsp_echo_tail = 2;
+                dsp_echo_tail_len = dsp_echo_tail_ms(dsp_echo_units, dsp_echo_feedback);
+            }
+            if (C850_TICK_MS - de_tail_t0 >= dsp_echo_tail_len)
+                dsp_echo_tail = 0;
+            else
+                b = DE_TAIL;
         }
         if ((w & C850_W0_DEPTH_MASK) != b)
             C850_DSP_WORD0_FLAGS = (u16)((w & ~C850_W0_DEPTH_MASK) | b);

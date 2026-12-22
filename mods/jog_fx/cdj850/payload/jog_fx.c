@@ -96,9 +96,10 @@
  * ECHO (CDJ jog mode, with the dsp_echo mod in the build). BEAT SELECT + REV
  * selects it, or turns it off again, and arms FX mode if that was off, so BEAT 8
  * is HOLD; FX mode armed that way goes off with the echo. It sounds while the
- * platter is held or on HOLD. Turns while held set nothing and are hidden, as
- * ROLL's. dsp_echo reads jog_fx_echo_sounds before each send and puts the delay
- * in word 0; this file writes no bits for it. VINYL jog mode turns it off.
+ * platter is held or on HOLD. Turns while held set the depth and are hidden, as
+ * ROLL's; the release clears it unless HOLD is on. dsp_echo reads
+ * jog_fx_echo_sounds and jog_fx_echo_depth before each send and puts the echo's
+ * values in word 0; this file writes no bits for it. VINYL jog mode turns it off.
  *
  * Off: FX mode disarmed (also by hot-cue mode), the source or the track
  * (length) changes; TRANS on CD when the jog mode goes to CDJ (ROLL is USB
@@ -291,10 +292,13 @@ u32 jog_fx_frame(u8 *f, u32 now_ms, u32 vinyl)
         jog_fx_vinyl_on = (u8)(touched || jog_fx_hold);
     } else if (jog_fx_effect == JF_ROLL || jog_fx_effect == JF_ECHO) {
         /* only turns while touched count (and are hidden); release clears,
-         * and untouched turns bend as stock. The echo has no depth */
+         * and untouched turns bend as stock. HOLD keeps the echo's depth */
         mask = touched;
         jog_fx_engaged = 0;
-        jog_fx_acc = touched && jog_fx_effect == JF_ROLL ? jf_add(delta) : 0;
+        if (touched)
+            jog_fx_acc = jf_add(delta);
+        else if (jog_fx_effect == JF_ROLL || !jog_fx_hold)
+            jog_fx_acc = 0;
     } else {
         /* CDJ mode JET, WAH (effect_jog_update_3f4f8): a touch arms the
          * depth, turns move it, and once the hand is off and the jog stopped
@@ -352,6 +356,12 @@ static void jf_echo_disarm(void)
 int jog_fx_echo_sounds(void)
 {
     return jog_fx_running && jog_fx_effect == JF_ECHO && (jog_fx_touched || jog_fx_hold);
+}
+
+/* The echo's depth, -255..255: dsp_echo makes the delay and the feedback of it (weak there). */
+s32 jog_fx_echo_depth(void)
+{
+    return jog_fx_acc / 256;
 }
 
 /* BEAT SELECT + REV in CDJ jog mode, from dsp_echo's key filter (weak there). */

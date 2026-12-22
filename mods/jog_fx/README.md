@@ -48,7 +48,8 @@ the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, w
     the effect at once.
 - **ECHO** (CDJ jog mode, with [`dsp_echo`](../dsp_echo/README.md) in the build) has no BEAT key:
   BEAT SELECT + REV selects it (`ECHO ON`) or turns it off (`ECHO OFF`), and arms FX mode if it was
-  off. It sounds while the top is touched, or on HOLD; the turn sets nothing. BEAT 1, 2 and 4 light
+  off. It sounds while the top is touched, or on HOLD, and its last repeats ring out
+  after that. Turning forward makes the repeats faster, backwards longer. BEAT 1, 2 and 4 light
   together for it. VINYL jog mode turns it off.
 - **Changing the jog mode** keeps the effect on its key, as the CDJ-400 does: JET and BUBBLE swap,
   TRANS becomes ROLL (on CD it turns off with `ROLL: USB ONLY`) and ROLL becomes TRANS, and WAH

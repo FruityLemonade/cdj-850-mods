@@ -77,7 +77,7 @@ static u32 bs_park;                  /* play frame in the pause */
 static u8 bs_parked;
 static volatile u32 bs_echo_units;   /* the echo's delay, 4 frames each; 0: no echo */
 static volatile u32 bs_echo_ms;      /* tick after the key it starts to record */
-static u8 bs_echo_high;              /* the next brake command carries the high half */
+static u8 bs_echo_step;              /* what the next brake command carries of dsp_echo's three values */
 static volatile u8 bs_muted;         /* mute commands sent, to BS_MUTE_SENDS */
 
 /* evidence for tests */
@@ -201,7 +201,7 @@ static int bs_start(void)
         if (peak <= BS_PEAK_MIN)
             return 0;
     bs_peak = peak;
-    bs_echo_high = 0u;
+    bs_echo_step = 0u;
     bs_echo_units = dsp_echo_built() ? backspin_echo_units(beat) : 0u;
     bs_echo_ms = beat - bs_echo_units * 40u / 441u - BS_ECHO_WAIT_MS;   /* heard from the second beat on */
     bs_muted = 0u;
@@ -389,9 +389,10 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
     w0 = C850_DSP_WORD0_FLAGS & C850_W0_REVERSE;
     if (ph == BS_BRAKE) {
         w1 = el >= BS_BRAKE_MS ? BS_CREEP : BS_ONE - (BS_ONE - BS_CREEP) / BS_BRAKE_MS * el;
-        if (bs_echo_units != 0u) {   /* the delay, in dsp_echo's two halves */
-            w0 |= (u16)(bs_echo_high ? 0xC0u | bs_echo_units >> 6 : 0x80u | (bs_echo_units & 63u));
-            bs_echo_high = !bs_echo_high;
+        if (bs_echo_units != 0u) {   /* the delay in two halves, and the feedback (0.5) */
+            w0 |= (u16)(bs_echo_step == 0u ? 0x80u | (bs_echo_units & 63u) :
+                        bs_echo_step == 1u ? 0xC0u | bs_echo_units >> 6 : 0x40u | 32u);
+            bs_echo_step = bs_echo_step == 2u ? 0u : bs_echo_step + 1u;
         }
     } else if (ph == BS_SPIN && el < bs_spin_ms) {
         u32 up = now - bs_t_rev;

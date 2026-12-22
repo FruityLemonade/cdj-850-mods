@@ -3,7 +3,7 @@
 
 * dspecho: the DSP routine. Segment 4, P:0895 is `CLR a y0,y:(r0)+`, the last stage of the output
   path: y0 and y1 hold the left and right sample on their way to the ESAI TX ring. It becomes
-  `JSR $0090`; the routine at P:0090 (zeroed vector space, P:0080..P:00FD) mixes in the echo when
+  `JSR $0080`; the routine at P:0080 (zeroed vector space, P:0080..P:00FD) mixes in the echo when
   SHI word 0 asks for it and runs the replaced instruction itself before it returns.
 * dsp_echo_send: pool 0x0C014EDC (dsp_build_runtime_shi_command 0x0C005D54), DjControlTask's runtime
   SHI send in deck playback, read only by the mov.l at 0x0C014E08: the shared c850_shi_send (jog_fx),
@@ -18,11 +18,11 @@ PAYLOAD_COMMON = ('c850_ui', 'c850_shi_send')
 
 MODS = {
     'dspecho': DspMod(
-        what='DSP56371 echo: a feedback delay of up to 16380 frames, set by the depth byte of SHI word 0',
+        what='DSP56371 echo: a feedback delay of up to 16380 frames, set by SHI word 0',
         target='dsp',
         fw_versions=('1.13',),
-        edits=((0x0895, 0x4E5813, 0x0D0090),),
-        code=((0x0090, 'dspecho'),),
+        edits=((0x0895, 0x4E5813, 0x0D0080),),
+        code=((0x0080, 'dspecho'),),
     ),
     # the jog_fx_send word (mods/jog_fx/cdj850/patch.py)
     'dsp_echo_send': PoolRedirect(
