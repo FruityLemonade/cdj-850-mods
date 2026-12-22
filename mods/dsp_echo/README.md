@@ -29,9 +29,9 @@ The delay is **half a beat at the tempo heard**: base BPM (`0x0C9D23EC`) times t
 below 80.8 BPM the echo is a quarter beat (below 40.4 an eighth). Without a BPM it is 130.0, as for
 `jog_fx`'s ROLL. The jog halves it up to three times. Jog bends and scratching do not change the delay.
 
-A new delay is reached at one frame of delay per 4 output frames: from 1/2 to 1/4 beat takes about half
-a second at 128 BPM, and the repeats rise in pitch by a third on the way, as on a tape echo, instead of
-clicking. (The step is a dropped or doubled sample, so it is a little rough while it moves.)
+A new delay is taken in one step, so the pitch of the repeats never moves: the DSP lets the echo's level
+fall to nothing in about 8 ms, changes the delay and brings the level back in 2 ms. MAIN sends a jog step at
+once and the change of a moving tempo fader at most four times a second.
 
 ## The DSP side (`dspecho`)
 
@@ -41,7 +41,7 @@ left and right samples headed for the ESAI TX ring. It becomes `JSR $0080`; the 
 
 - The left channel is recorded in `X:0xC000..0xFFFF` and the right in `Y:0xC000..0xFFFF`, which the
   stock program never touches (checked by tracing clean, JET, WAH, BUBBLE and ROLL). The state is at
-  `X:0x1000..0x1008`.
+  `X:0x1000..0x1009`.
 - `r4`, `r5` and `x0` are saved and restored; `a` and `x1` are free at the hook.
 - After switching on, the echo stays silent for the delay plus 2048 frames (46 ms), so nothing recorded
   before is replayed.
@@ -82,7 +82,8 @@ In the emulator's DSP core alone, white noise in, real 1.13 program:
 - The tail: `echo = feedback * echo[-delay]` within one step, and what plays meanwhile is not repeated.
 - Hold: through WAH and then the mute, `out = 0.5 * out[-delay]` within one step; the bits change
   nothing in the stock program.
-- A tempo change glides to the new delay; switching off and on again replays nothing old.
+- A new delay: at every moment the echo is a repeat at the old or the new delay, never one in between;
+  switching off and on again replays nothing old.
 
 In the whole emulated deck (stock MAIN 1.13, a white-noise track, the echo switched on),
 the delay measured in the recorded sound: 10176 frames without a BPM, 10336 at 128.0, 10080 with the

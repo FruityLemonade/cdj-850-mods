@@ -211,7 +211,10 @@ def test_sends_carry_the_delay_and_the_feedback_and_follow_the_tempo(mods):
     assert (a | b | f) & 0xFF00 == 0x8400                                 # HOLD and reverse kept
     assert abs(_decode(a, b, f) - _frames(128.0)) <= 2 and c == a and f & 63 == 32
     s.u16(PITCH, 600)                                                     # between them:
+    s.mem.put32(TICK, 200)
     assert (s.send(), s.send()) == (b, f)                                 # the three stay whole
+    assert (s.send(), s.send(), s.send()) == (a, b, f)                    # a moving fader: four times a second
+    s.mem.put32(TICK, 250)
     assert abs(_decode(s.send(), s.send(), s.send()) - _frames(128.0, 6.0)) <= 2
 
 
@@ -371,7 +374,23 @@ def test_dsp_program_plays_the_delay_the_halves_ask_for(tmp_path):
         n = [n for n in range(60000, 100000) if abs(left[n]) < 32000]     # the sum is limited
         assert len(n) > 35000
         err = max(abs(left[n] - dry[n] - left[n - delay] * fb / 64) for n in n)
-        assert err <= 1.0, (delay, fb, err)
+        assert err <= 1.2, (delay, fb, err)                               # the level stops up to 2^-18 short
+
+    # a new delay is taken in one step: the echo is a repeat at the one or the other delay, scaled by its
+    # level, and never one in between (that would shift its pitch)
+    one, two = 4096, 2048
+    left, _ = play(out, "step", ",".join(three(one, 32) * 2 + three(two, 32) * 2), 8820)     # 0.6 s each
+    steps = 0
+    for n in range(60000, 100000, 64):
+        part = range(n, n + 64)
+        e = [left[i] - dry[i] for i in part]
+        fits = []
+        for delay in (one, two):
+            y = [left[i - delay] for i in part]
+            k = sum(a * b for a, b in zip(e, y)) / sum(b * b for b in y)
+            fits.append(max(abs(a - k * b) for a, b in zip(e, y)) / 6000 if 0 <= k < 0.51 else 9)
+        steps += min(fits) > 0.01
+    assert steps < 40, steps                                              # only the fades themselves
 
     # the tail: the repeats go on by themselves, and what plays meanwhile is not repeated
     delay = 2048

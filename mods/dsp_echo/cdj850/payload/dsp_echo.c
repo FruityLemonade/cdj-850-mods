@@ -45,6 +45,7 @@
 #define DE_FB           32u             /* 1/64: 0.5 */
 #define DE_FB_MAX       51u             /* 0.8 */
 #define DE_UNITS_MAX    4095u           /* 12 bits; x 4 frames = 16380 */
+#define DE_UNITS_MS     250u
 #define DE_BPM0         1300u           /* tenths, without a BPM */
 #define DE_MBPM_MIN     20000u          /* 20 BPM: WIDE goes down to -100 % */
 /* half a beat in units of 4 frames = 60 s / 2 x 44100 / 4 / BPM, here per 1/1000 BPM */
@@ -61,6 +62,8 @@ volatile u8 dsp_echo_tail;              /* 1: the echo sounded at the last send,
 u32 dsp_echo_tail_len;                  /* ... for so many ms */
 
 static u8 de_step;                      /* what the next send carries: 0 low, 1 high, 2 feedback */
+static u8 de_shape;                     /* the jog's step in dsp_echo_units */
+static u32 de_units_t0;                 /* when dsp_echo_units was last taken */
 static u32 de_tail_t0;
 
 void jog_fx_echo_key(void) __attribute__((weak, noinline));
@@ -157,7 +160,7 @@ u32 dsp_echo_tail_ms(u32 units, u32 feedback)
  * stale half behind for long. */
 void dsp_echo_pre_send(void)
 {
-    u32 sr, w, on, n, units = 0, fb = 0, b = 0;
+    u32 sr, w, on, n = 0, units = 0, fb = 0, b = 0;
 
     on = jog_fx_echo_sounds() != 0;
     dsp_echo_on = (u8)on;
@@ -174,7 +177,14 @@ void dsp_echo_pre_send(void)
     } else {
         if (on || de_step) {            /* a released echo finishes its three values first */
             if (de_step == 0) {
-                dsp_echo_units = (u16)units;
+                /* the DSP dips the echo for some 10 ms at every new delay: at once for
+                 * the jog's steps, not more often than this for a moving tempo fader */
+                if (on && (dsp_echo_tail != 1 || n != de_shape ||
+                           C850_TICK_MS - de_units_t0 >= DE_UNITS_MS)) {
+                    dsp_echo_units = (u16)units;
+                    de_shape = (u8)n;
+                    de_units_t0 = C850_TICK_MS;
+                }
                 dsp_echo_feedback = (u8)fb;
             }
             b = de_step == 0 ? DE_LOW | (dsp_echo_units & 63u) :
