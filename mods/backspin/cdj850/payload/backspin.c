@@ -3,8 +3,8 @@
  * backspin: one key makes the same backspin every time on CDJ-850 MAIN 1.13
  * (see ../patch.py and ../../README.md).
  *
- *   BEAT SELECT + REV   (USB, VINYL jog mode, playing) the record is thrown back at about 4x,
- *                       runs down over four beats and the deck stops: it is
+ *   BEAT SELECT + REV   (USB, VINYL jog mode, playing) the record is thrown back at 3.5x,
+ *                       holds that until 3/4 of a beat, runs down until the fourth and the deck stops: it is
  *                       paused where the record came to rest.
  *
  * How. The stock REV key turns the feeder round: it plays the PCM ring
@@ -16,7 +16,8 @@
  *
  *   ms after the key   0 ............... 4 beats ...........
  *   heard              brake, spin back  nothing, or the echo dying away
- *   low-pass           off   opening     off (muted)
+ *   speed              3.5x to 3/4 beat, then down
+ *   low-pass           off   as the speed off (muted)
  *   echo               off   3rd beat    rings on
  *   phase              BRAKE  SPIN       EXIT, STOP, TAIL     IDLE
  *   deck               playing           paused
@@ -32,12 +33,14 @@
 #include "c850_ui.h"
 
 #define BS_ONE               0x080000u              /* 1.0x in SHI word 1 */
-#define BS_PEAK              (5u * BS_ONE)          /* steady reverse is clean to 5x with MAIN 0.2 ms late */
+#define BS_PEAK              (7u * BS_ONE / 2u)     /* held: clean at 3.5x, breaks now and then at 4x, often at 5x [emu] */
+#define BS_PEAK_STEP         (BS_ONE / 2u)
 #define BS_PEAK_MIN          (2u * BS_ONE)          /* less than this is no backspin */
 #define BS_CREEP             (BS_ONE / 16u)         /* never 0: the feeder must keep turning */
 #define BS_BRAKE_MS          40u                    /* 1x down to the creep, forward */
 #define BS_THROW_MS          40u                    /* the creep up to the peak, backwards */
 #define BS_BEATS             4u                     /* halved when there is too little track behind */
+#define BS_HOLD_BEATS(beat)  ((beat) * 3u / 4u)     /* from the key at full speed, then it runs down */
 #define BS_ECHO_FEEDBACK     40u                    /* 1/64, in the spin: low, so the peaks do not clip */
 #define BS_TAIL_FEEDBACK     54u                    /* in the pause: each repeat 0.84 of the last */
 #define BS_TAIL_SENDS        4u                     /* the command of the pause that carries it */
@@ -72,6 +75,7 @@ static u8 bs_key_pulse;
 static volatile u32 bs_t0;           /* 1 ms tick of the key */
 static volatile u32 bs_t_rev;        /* tick the audio turned round */
 static volatile u32 bs_spin_ms;
+static volatile u32 bs_hold_ms;      /* of these, at full speed */
 static u32 bs_tail_ms;
 static volatile u32 bs_peak;
 static u32 bs_len;                   /* track length at the start: another track aborts */
@@ -156,7 +160,7 @@ u32 backspin_speed(u32 peak, u32 left, u32 total)
     return v < BS_CREEP ? BS_CREEP : v;
 }
 
-/* Word 0's low-pass bits `el` of `total` ms into the spin. */
+/* Word 0's low-pass bits `el` of `total` ms into the run-down. */
 u32 backspin_lowpass(u32 el, u32 total)
 {
     if (el > total)
@@ -164,10 +168,10 @@ u32 backspin_lowpass(u32 el, u32 total)
     return BS_LP_BITS | (BS_LP_FROM - (BS_LP_FROM - BS_LP_TO) * el / total);
 }
 
-/* Blocks the spin runs back: 5/12 of peak * time (the area of the curve). */
-static u32 bs_blocks(u32 peak, u32 ms)
+/* Blocks the spin runs back: peak * the hold, then 5/12 of peak * time (the area of the curve). */
+static u32 bs_blocks(u32 peak, u32 hold, u32 ms)
 {
-    return (peak >> 12) * ms / (BS_ONE >> 12) * 5u / 12u * 525u / 1000u;
+    return (peak >> 12) * (hold + (ms - hold) * 5u / 12u) / (BS_ONE >> 12) * 525u / 1000u;
 }
 
 /* That much track behind the read pointer, in the ring? */
@@ -191,7 +195,7 @@ static int bs_playing(void)
 
 static int bs_start(void)
 {
-    u32 pos, beat, beats = BS_BEATS, peak = BS_PEAK;
+    u32 pos, beat, hold, beats = BS_BEATS, peak = BS_PEAK;
 
     if (!bs_playing() || C850_AUDIO_STATE != 3u || C850_AUDIO_REVERSE != 0u ||
         C850_SPEED_SUBSTATE != 0u || C850_LOOP_ACTIVE == 1u || loop_roll_busy() ||
@@ -199,10 +203,11 @@ static int bs_start(void)
         return 0;
     pos = c850_read_pos();
     beat = backspin_beat_ms(C850_BPM_BASE_TENTHS, c850_effective_pitch());
+    hold = BS_HOLD_BEATS(beat);
     bs_tail_ms = beat * BS_TAIL_BEATS;
-    while (!bs_have_behind(pos, bs_blocks(peak, beat * beats))) {   /* slower, then shorter */
+    while (!bs_have_behind(pos, bs_blocks(peak, hold, beat * beats))) {   /* slower, then shorter */
         if (peak > BS_PEAK_MIN)
-            peak -= BS_ONE;
+            peak -= BS_PEAK_STEP;
         else if (beats == BS_BEATS) {
             beats /= 2u;
             peak = BS_PEAK;
@@ -210,6 +215,7 @@ static int bs_start(void)
             return 0;
     }
     bs_spin_ms = beat * beats;
+    bs_hold_ms = hold;
     bs_peak = peak;
     bs_echo_step = 0u;
     bs_tail_sends = 0u;
@@ -408,10 +414,10 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
     } else if (ph == BS_SPIN && el < bs_spin_ms) {
         u32 up = now - bs_t_rev;
 
-        w1 = backspin_speed(bs_peak, bs_spin_ms - el, bs_spin_ms);
+        w1 = backspin_speed(bs_peak, bs_spin_ms - el, bs_spin_ms - bs_hold_ms);
         if (up < BS_THROW_MS)
             w1 = BS_CREEP + (w1 - BS_CREEP) / BS_THROW_MS * up;
-        w0 |= (u16)backspin_lowpass(el, bs_spin_ms);
+        w0 |= (u16)backspin_lowpass(el > bs_hold_ms ? el - bs_hold_ms : 0u, bs_spin_ms - bs_hold_ms);
         if (bs_echo_units != 0u && el >= bs_echo_ms)
             w0 |= BS_W0_HOLD;
     } else if (ph == BS_TAIL && bs_echo_units != 0u && bs_tail_sends < BS_TAIL_SENDS &&

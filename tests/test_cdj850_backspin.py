@@ -191,7 +191,11 @@ def test_a_whole_spin(pitch):
         assert len(log) < 1500
     beat = 60000 / (128 * (1 + pitch / 10000))
     spin = [x for x in log if not x[1] & 0x4800]
-    assert abs(spin[-1][0] - 4 * beat) <= 26 and 4.0 < max(x[2] for x in spin) <= 5.0
+    assert abs(spin[-1][0] - 4 * beat) <= 26 and 3.49 < max(x[2] for x in spin) <= 3.5
+    full = [x[0] for x in spin if x[2] > 3.49]               # up to speed, then down from 3/4 of a beat
+    assert full[0] < 130 and abs(full[-1] - 0.75 * beat) <= 26, full
+    fall = [x[2] for x in spin if x[0] > full[-1]]
+    assert all(a > b for a, b in zip(fall, fall[1:]) if a > 0.07)
     assert all(not x[2] * ONE >= 1 << 22 for x in spin)      # never the Master Tempo bit
     lp = [x[1] & 0x1BFF for x in log if x[1] & 0x0300]
     assert all(v & 0x1B00 == 0x1200 for v in lp) and lp == sorted(lp, reverse=True)    # it only opens
@@ -205,7 +209,7 @@ def test_a_whole_spin(pitch):
     assert stop - 4 * beat < 100 and abs(log[-1][0] - stop - 24 * beat) < 40
     assert (d.sym("backspin_stops"), d.sym("backspin_aborts")) == (1, 0)
     assert _u8(d.mem, STATE_USB) == 5 and _u8(d.mem, REVERSE) == 0
-    assert p0 - d.pos > 2.9 * 525 and abs(d.pos - d.sym("backspin_low_pos")) < 4 # paused where it came to rest
+    assert p0 - d.pos > 3.0 * 525 * beat / 468.75 and abs(d.pos - d.sym("backspin_low_pos")) < 4 # paused where it came to rest
     assert d.step() == (0, stock)
 
 
@@ -318,7 +322,7 @@ def test_refusals():
     d = Spin(sector=20)                                      # 1 s into the track: nowhere to spin to
     d.press()
     assert d.sym("backspin_refused") == 1 and not d.call("backspin_busy")
-    d = Spin(sector=130)                                     # 2.4 s: a slower one of two beats fits
+    d = Spin(sector=160)                                     # 2.9 s: a slower one of two beats fits
     d.press()
     assert d.mem.u32(payloadbuild.lookup(d.p.symbols, "backspin_start_tick")) == int(d.ms)
     assert d.sym("backspin_starts") == 1
@@ -491,7 +495,8 @@ def test_live_backspin_is_heard_and_stops_the_deck(tmp_path, monkeypatch, also):
     starts = [fast[0]] + [b for a_, b in zip(fast, fast[1:]) if b - a_ > 200]
     assert len(starts) == 2
     for start, spin in zip(starts, stops):
-        assert 3800 < f[start:start + 100].max() < 5100          # thrown back at about 4x
+        assert 3400 < f[start:start + 100].max() < 3600          # thrown back at 3.5x
+        assert (abs(f[start + 5:start + 23] - 3500) < 60).all() and f[start + 45] < 3300       # held to 3/4 of a beat (352 ms)
         # the noise loses its highs: energy above 4 kHz against 300 Hz..2 kHz, while still faster than 1x
         assert abs(highs(start - 40)) < 2 and highs(start) < -10, (highs(start - 40), highs(start))
         assert highs(start + 110) > highs(start) + 5, (highs(start), highs(start + 110))     # open again
