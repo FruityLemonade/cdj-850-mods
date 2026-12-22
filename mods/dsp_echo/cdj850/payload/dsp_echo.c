@@ -16,7 +16,8 @@
  * (0x0CE6CA50, 1/100 %). The DSP holds 16380 frames (371 ms), so below 80.8 BPM
  * it is a quarter beat (and so on). Without a BPM it is 130.0, as for ROLL.
  *
- * dsp_echo_on is the switch: nothing sets it yet (off at boot).
+ * dsp_echo_on is the switch: nothing sets it yet (off at boot). The backspin mod
+ * uses the DSP routine without it (dsp_echo_built).
  *
  * Integer only (no FPU).
  */
@@ -36,6 +37,14 @@ u16 dsp_echo_units;                     /* the delay being sent, 4 frames each *
 u32 dsp_echo_sends;                     /* sends that carried the echo */
 
 static u8 de_high;                      /* the next send carries the high half */
+
+/* For the backspin, which drives the echo itself while it lasts (weak there). The
+ * pair starts again with the low half after it. */
+int dsp_echo_built(void)
+{
+    de_high = 0;
+    return 1;
+}
 
 /* The delay in units of 4 frames for a base tempo (tenths of BPM) and pitch (1/100 %). */
 u32 dsp_echo_delay_units(u32 tenths, s32 pitch)

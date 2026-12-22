@@ -7,7 +7,7 @@
 
 The .s is not assembly for a tool: it is a listing of opcode words (`.word 0x0a22c7, exit`), a `.org`
 and labels, one instruction per line with its mnemonic in the comment. A label used as a word is the
-DSP program address it stands for.
+DSP program address it stands for; `0x0c0000+exit` adds it to an opcode (short jumps).
 """
 import os
 import re
@@ -43,15 +43,16 @@ def parse(text):
                     if not 0 <= value < 1 << 24:
                         raise SystemExit('%s is not a 24-bit word' % tok)
                     words.append(value)
-                else:
-                    fixups.append((len(words), tok))
-                    words.append(0)
+                else:                       # label, or opcode+label (a jump with a 12-bit address)
+                    base, _, name = tok.rpartition('+')
+                    fixups.append((len(words), name))
+                    words.append(int(base, 0) if base else 0)
         else:
             raise SystemExit('unknown directive %r' % op)
     for at, name in fixups:
         if name not in labels:
             raise SystemExit('unknown label %r' % name)
-        words[at] = labels[name]
+        words[at] += labels[name]
     if org is None:
         raise SystemExit('no .org')
     return org, words

@@ -3,9 +3,9 @@
 
 * static: the shared pool words, composition with every mod that shares them, no FPU code;
 * interpreter: the beat and the speed curve, a whole spin (speed and mute of each DSP command, the
-  landing, the correction in the silence), refusals, a pause in the middle, loop_roll standing aside;
+  landing, the correction in the silence), the echo's bits, refusals, a pause in the middle, loop_roll standing aside;
 * live (QEMU, recorded audio): the sound really runs backwards faster than 1x and loses its highs, one
-  beat is silent with no burst before it, and
+  beat is silent with no burst before it (or holds only the falling echo, with dsp_echo), and
   the track comes back within 2 ms of where it would have been, with slip mode armed too.
 """
 import os
@@ -223,6 +223,32 @@ def test_every_spin_waits_for_the_mute():
 
 
 @needs_toolchain
+def test_the_echo_bits_with_and_without_dsp_echo():
+    log = {}
+    for folders in (("backspin",), ("backspin", "dsp_echo")):
+        d = Spin(folders=folders)
+        d.press()
+        words = log[folders] = []
+        while d.call("backspin_busy"):
+            words.append((d.ms - d.sym("backspin_start_tick"), d.step()[0]))
+        assert d.step()[0] & 0x5BFF == 0                     # off again with the track
+    dry, wet = log.values()
+    strip = [w & ~0x4000 if w & 0x0200 else w & ~0x0080 if w & 0x4000 else w & ~0x00FF for _, w in wet]
+    assert strip == [w for _, w in dry]                      # the rest of the spin is the same
+    assert not any(w & 0x4000 and w & 0x0200 or w & 0x4080 == 0x4080 for _, w in dry)
+    halves = [w & 0xFF for _, w in wet if not w & 0x5A00]
+    assert halves[0] & 0xC0 == 0x80 and halves[1] & 0xC0 == 0xC0     # a whole pair before the low-pass
+    delay = ((halves[1] & 63) << 6 | halves[0] & 63) * 4 / 44.1
+    assert abs(delay - 468.75 / 2) < 1
+    hold = [t for t, w in wet if w & 0x4200 == 0x4200]
+    assert abs(hold[0] + 46 + delay - 468.75) < 16           # first heard one beat in
+    assert all(w & 0x4080 == 0x4080 for t, w in wet if t > hold[-1])
+    for beat in (300, 371, 372, 500, 743, 744, 1000):
+        ms = d.call("backspin_echo_units", beat) * 4 / 44.1
+        assert ms <= 371.5 and min(abs(ms * k - beat) for k in (2, 4, 8)) < 1.5
+
+
+@needs_toolchain
 def test_refusals():
     d = Spin(sector=20)                                      # 1 s into the track: nowhere to spin to
     d.press()
@@ -298,8 +324,8 @@ def _where(np, src, x):
 
 @needs_main
 @needs_toolchain
-@pytest.mark.parametrize("slip", [False, True])
-def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, slip):
+@pytest.mark.parametrize("also", ["alone", "slip", "echo"])
+def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, also):
     np = pytest.importorskip("numpy")
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
@@ -309,6 +335,7 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, slip)
     if "esai_rx_master" not in (EMU / "hw" / "cdj" / "common" / "dsp56300.h").read_text():
         pytest.skip("this emulator feeds the DSP at 1.8x at most")
     import emu
+    slip, echo = also == "slip", also == "echo"
     fs, wav = 44100, tmp_path / "out.wav"
     noise = np.random.default_rng(3).normal(0, 3500, 60 * fs).clip(-16000, 16000).astype("<i2")
     tone = (8000 * np.sin(2 * np.pi * 1000 * np.arange(60 * fs) / fs)).astype("<i2")
@@ -326,7 +353,7 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, slip)
     import cdj850_trace as tr
     stick, flash = tmp_path / "stick.img", tmp_path / "flash.bin"
     emu._build_fat16_usb_image(stick, ("NOISE.wav",), track_seconds=60)
-    names = MODS + (SLIP if slip else [])
+    names = MODS + (SLIP if slip else []) + (["dspecho", "dsp_echo_send"] if echo else [])
     flash.write_bytes(patch_main.patch_flash(FLASH.read_bytes(), names, "cdj850"))
     syms = payloadbuild.build(patch_main.payload_folders(names, "cdj850"), "cdj850").symbols
 
@@ -359,12 +386,13 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, slip)
             time.sleep(4 if n == 1 else 1.5)
         assert (ev("backspin_lands"), ev("backspin_misses"), ev("backspin_aborts")) == (2, 0, 0)
         assert d.rb(STATE_USB) == 3 and d.rb(REVERSE) == 0
+        whole = (ev("backspin_end_tick") - ev("backspin_start_tick")) // 10     # of the last spin, 10 ms
         if slip:
             assert ev("loop_roll_slip_starts") == 0
     a = np.fromfile(wav, "<i2")[22:]
     a = a[:len(a) // 2 * 2].reshape(-1, 2).astype(float)
     w = 441                                                  # 10 ms
-    level = np.array([a[i:i + w, 1].std() for i in range(0, len(a) - w, w)])
+    level_l, level = (np.array([a[i:i + w, c].std() for i in range(0, len(a) - w, w)]) for c in (0, 1))
 
     def hz(i):
         s = a[i * w:i * w + 1323, 1]
@@ -382,16 +410,23 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, slip)
     assert len(starts) == 2
     for start in starts:
         assert 3800 < f[start:start + 100].max() < 5100          # thrown back at about 4x
-        quiet = np.flatnonzero(level[start:start + 300] < 5) + start
-        runs = np.split(quiet, np.flatnonzero(np.diff(quiet) > 1) + 1)
-        gap = max(runs, key=len)
-        assert 0.2 < len(gap) * 0.01 < 1.1
         # the noise loses its highs: energy above 4 kHz against 300 Hz..2 kHz, while still faster than 1x
         assert abs(highs(start - 40)) < 2 and highs(start + 45) < -8, (highs(start - 40), highs(start + 45))
-        # and nothing but the slow, dull end of the spin before the silence
-        end = a[gap[0] * w - 1323:gap[0] * w, 0]
-        assert np.abs(np.diff(end)).max() < 1000
-        before, after = (start - 60) * w, (gap[-1] + 20) * w
+        if echo:                                             # it rings on through the beat, and falls
+            tail = level_l[start + whole * 2 // 3 + 2:start + whole - 12]
+            dry = level_l[start - 60:start - 20].mean()
+            assert (tail > dry / 40).all() and tail.max() < dry / 2 and tail[-5:].mean() < tail[:5].mean() * 0.7, tail
+            back = start + whole
+        else:
+            quiet = np.flatnonzero(level[start:start + 300] < 5) + start
+            runs = np.split(quiet, np.flatnonzero(np.diff(quiet) > 1) + 1)
+            gap = max(runs, key=len)
+            assert 0.2 < len(gap) * 0.01 < 1.1
+            # and nothing but the slow, dull end of the spin before the silence
+            end = a[gap[0] * w - 1323:gap[0] * w, 0]
+            assert np.abs(np.diff(end)).max() < 1000
+            back = gap[-1]
+        before, after = (start - 60) * w, (back + 20) * w
         src = noise.astype(float)
         p0, c0 = _where(np, src, a[before:before + 8192, 0])
         p1, c1 = _where(np, src, a[after:after + 8192, 0])

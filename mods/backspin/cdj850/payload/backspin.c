@@ -18,6 +18,7 @@
  *   ms after the key   0 ............... 2 beats .......... 3 beats
  *   heard              brake, spin back  silence            the track, in time
  *   low-pass           off   closing     off (muted)        off
+ *   echo               off   2nd beat    rings on           off
  *   phase              BRAKE  SPIN       EXIT, SYNC         IDLE
  *
  * In time means to a block (1.9 ms). One reading of the read pointer is up to a
@@ -28,7 +29,7 @@
  * and the difference jumped (bs_trim).
  *
  * The low-pass is the DSP's own WAH, turned on while the record stands still and off
- * under the mute. The echo is to come. Integer only (no FPU).
+ * under the mute. The echo needs the dsp_echo mod; without it the beat is silent. Integer only (no FPU).
  */
 #include "c850.h"
 #include "c850_ui.h"
@@ -56,6 +57,13 @@
 #define BS_LP_FROM           0x28u
 #define BS_LP_TO             0xB0u
 
+/* The echo at the end is dsp_echo's (when that mod is built too): MAIN sends it the delay
+ * during the brake, bit 14 beside the effect keeps it on under the low-pass, and bit 7
+ * beside the mute lets it ring on alone (mods/dsp_echo/cdj850/dsp_dspecho.s). */
+#define BS_W0_HOLD           0x4000u                /* with WAH: stock ignores it */
+#define BS_W0_TAIL           0x0080u                /* with the mute: stock ignores it */
+#define BS_ECHO_WAIT_MS      46u                    /* the routine stays silent for 2048 frames + the delay */
+
 #define BS_TRACK_MIN         32u                    /* player cycles (~0.4 s) before the mean counts */
 #define BS_TRACK_MAX         (4 * 256)              /* 4 blocks off: a jump, start again */
 #define BS_SETTLE_MS         100u                   /* landing to the first reading */
@@ -78,6 +86,9 @@ static u32 bs_mean_n;
 static s32 bs_base;                  /* the same at the key, 1/256 block */
 static s32 bs_sum;
 static u32 bs_reads, bs_t_land;
+static volatile u32 bs_echo_units;   /* the echo's delay, 4 frames each; 0: no echo */
+static volatile u32 bs_echo_ms;      /* tick after the key it starts to record */
+static u8 bs_echo_high;              /* the next brake command carries the high half */
 static volatile u8 bs_muted;         /* mute commands sent, to BS_MUTE_SENDS */
 
 /* evidence for tests */
@@ -103,6 +114,23 @@ int loop_roll_busy(void) __attribute__((weak, noinline));
 int loop_roll_busy(void)
 {
     return 0;
+}
+
+/* 1 when the DSP has the echo routine (mods/dsp_echo). */
+int dsp_echo_built(void) __attribute__((weak, noinline));
+int dsp_echo_built(void)
+{
+    return 0;
+}
+
+/* Half a beat in units of 4 frames, halved until the DSP's 16380 frames hold it. */
+u32 backspin_echo_units(u32 beat_ms)
+{
+    u32 u = beat_ms * 441u / 80u;
+
+    while (u > 4095u)
+        u = (u + 1u) / 2u;
+    return u;
 }
 
 /* A beat at the tempo heard, 300..1000 ms (a half or double beat outside). */
@@ -234,6 +262,9 @@ static int bs_start(void)
         if (peak <= BS_PEAK_MIN)
             return 0;
     bs_peak = peak;
+    bs_echo_high = 0u;
+    bs_echo_units = dsp_echo_built() ? backspin_echo_units(beat) : 0u;
+    bs_echo_ms = beat - bs_echo_units * 40u / 441u - BS_ECHO_WAIT_MS;   /* heard from the second beat on */
     if (bs_mean_n >= BS_TRACK_MIN) {
         c850_slip_clock(&bs_pos, &bs_rem, &bs_last);
         bs_base = bs_mean / 16;
@@ -446,6 +477,10 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
     w0 = C850_DSP_WORD0_FLAGS & C850_W0_REVERSE;
     if (ph == BS_BRAKE) {
         w1 = el >= BS_BRAKE_MS ? BS_CREEP : BS_ONE - (BS_ONE - BS_CREEP) / BS_BRAKE_MS * el;
+        if (bs_echo_units != 0u) {   /* the delay, in dsp_echo's two halves */
+            w0 |= (u16)(bs_echo_high ? 0xC0u | bs_echo_units >> 6 : 0x80u | (bs_echo_units & 63u));
+            bs_echo_high = !bs_echo_high;
+        }
     } else if (ph == BS_SPIN && el < bs_spin_ms) {
         u32 up = now - bs_t_rev;
 
@@ -453,10 +488,14 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
         if (up < BS_THROW_MS)
             w1 = BS_CREEP + (w1 - BS_CREEP) / BS_THROW_MS * up;
         w0 |= (u16)backspin_lowpass(el, bs_spin_ms);
+        if (bs_echo_units != 0u && el >= bs_echo_ms)
+            w0 |= BS_W0_HOLD;
     } else if (ph == BS_SYNC && el >= bs_end_ms) {
         return 0;                    /* the beat: stock again, not a player cycle later */
     } else {
         w0 |= C850_W0_VARIANT | C850_W0_MUTE;
+        if (bs_echo_units != 0u)
+            w0 |= BS_W0_TAIL;
         if (ph != BS_SYNC)
             w1 = bs_muted >= BS_MUTE_SENDS ? BS_ONE : BS_CREEP;
         if (bs_muted < BS_MUTE_SENDS) /* from SPIN on: a command can go out before the tick sees the end */

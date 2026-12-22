@@ -53,9 +53,9 @@ def test_routine_fits_and_ends_with_the_replaced_instruction():
     org, words = make_bin.parse(open(make_bin.SRC).read())
     assert org == BASE and BASE + len(words) <= 0x00FE
     assert words[-2:] == [0x4E5813, 0x00000C]          # CLR a y0,y:(r0)+ ; RTS
-    # echo off: every gate jumps to the counter reset, which falls through to the replaced instruction
-    off = words[1]
-    assert words[1:8:2] == [off] * 4 and off == org + len(words) - 6
+    # echo off: the gates jump to the counter reset, which falls through to the replaced instruction
+    off = org + len(words) - 6
+    assert words[8] == 0x0C0000 | off and words[10:17:2] == [off] * 4
     assert words[off - org:off - org + 4] == [0x56F400, 0xFFF800, 0x547000, 0x001005]
 
 
@@ -73,7 +73,7 @@ def test_patch_applies_once_and_validates():
     data = 0x40 + segs[3][3]
     word = lambda img, i: int.from_bytes(img[data + 3 * i:data + 3 * i + 3], "big")
     assert word(patched, SITE) == 0x0D0090             # JSR $0090
-    assert word(patched, BASE) == 0x0A22C7             # first word of the routine
+    assert word(patched, BASE) == 0x647000             # first word of the routine
 
     rep = validate.Report()
     flat = validate.check_writes("main", image, patched, patch_main.PATCH_SETS["cdj850"].profile,
@@ -236,7 +236,7 @@ def test_dsp_program_plays_the_delay_the_halves_ask_for(tmp_path):
     assert report["dspecho"][0] == "applied"
     at = 0x0C155B28 - 0x0C000000
 
-    def play(image, tag, seq):
+    def play(image, tag, seq, slots=820):
         paths = []
         for i, seg in enumerate(dsppatch.shi_segments(image[at:at + 0x3879], 4)):
             paths.append(tmp_path / ("%s%d" % (tag, i)))
@@ -244,7 +244,7 @@ def test_dsp_program_plays_the_delay_the_halves_ask_for(tmp_path):
             paths[-1].write_bytes(image[data - 6:data + 3 * seg[1]])
         raw = tmp_path / (tag + ".raw")
         subprocess.run([str(tmp_path / "fx"), *map(str, paths), "0000", "e2", "2.5", str(raw), "850"], check=True,
-                       capture_output=True, env=dict(os.environ, FX_SRC="2", FX_CMD_SLOTS="820", FX_W0_SEQ=seq))
+                       capture_output=True, env=dict(os.environ, FX_SRC="2", FX_CMD_SLOTS=str(slots), FX_W0_SEQ=seq))
         pcm = array.array("h", raw.read_bytes())
         return pcm[0::2], pcm[1::2]
 
@@ -256,6 +256,23 @@ def test_dsp_program_plays_the_delay_the_halves_ask_for(tmp_path):
         assert left == right
         err = max(abs(left[n] - dry[n] - left[n - delay] / 2) for n in range(60000, 100000))
         assert err <= 1.0, (delay, err)
+
+    # the backspin's use: the delay, WAH + bit 14 (hold), the mute + bit 7: the repeats ring on alone.
+    # 16 commands of 50 ms, over and over; the stock program ignores both bits.
+    delay, slots = 2048, 4410
+    seq = ["%x" % (0x80 | delay // 4 & 63), "%x" % (0xC0 | delay // 4 >> 6)] + ["5250"] * 6 + ["4880"] * 5 + ["0"] * 3
+    plain = ["0"] * 2 + ["1250"] * 6 + ["4800"] * 5 + ["0"] * 3
+    want, want_r = play(stock, "plain", ",".join(plain), slots)
+    assert play(stock, "bits", ",".join(["0"] * 2 + seq[2:]), slots)[0] == want
+    assert play(out, "wah", ",".join(plain), slots)[0] == want            # without the bits: no echo
+    left, right = play(out, "tail", ",".join(seq), slots)
+    quiet = [n for n in range(44100, len(want) - 2000) if not any(want[n - 40:n + 40:8] + want_r[n - 40:n + 40:8])]
+    rings = [n for n in quiet if left[n] or left[n - 1] or left[n + 1]]
+    assert len(rings) > 6000                                              # 0.2 s of each 0.8 s cycle, two cycles
+    silent = set(quiet)
+    held = [n for n in rings if n - delay in silent]
+    for ch in left, right:                                                # stock's WAH makes them differ a little
+        assert len(held) > 2000 and max(abs(ch[n] - ch[n - delay] / 2) for n in held) <= 1.0
 
 
 # ---- the whole deck in the emulator ----

@@ -2,8 +2,8 @@
 
 A stereo echo inside the DSP56371 audio program, in time with the track. MAIN uploads that program at
 every boot (SHI, segment 4 = `P:0000..0EEF`), so it can be patched like MAIN itself. Off by default,
-and **no key or jog control switches the echo on yet**: `dsp_echo_on` (a byte in the payload) is 0 at
-boot and nothing sets it.
+and **no key or jog control switches the echo on by itself yet**: `dsp_echo_on` (a byte in the payload)
+is 0 at boot and nothing sets it. [`backspin`](../backspin/README.md) uses it for the tail of its spin.
 
 ## What it does
 
@@ -20,8 +20,8 @@ about 0.2 s and bends the pitch of the repeats a little on the way, instead of c
 ## The DSP side (`dspecho`)
 
 `P:0895` is the last stage of the steady-state output path: `CLR a y0,y:(r0)+`, with `y0`/`y1` the
-left and right samples headed for the ESAI TX ring. It becomes `JSR $0090`; the 106-word routine is at
-`P:0090..00F9` (unused vector space; `P:0080..00FD` is free).
+left and right samples headed for the ESAI TX ring. It becomes `JSR $0090`; the 104-word routine is at
+`P:0090..00F7` (unused vector space; `P:0080..00FD` is free).
 
 - The left channel is recorded in `X:0xC000..0xFFFF` and the right in `Y:0xC000..0xFFFF`, which the
   stock program never touches (checked by tracing clean, JET, WAH, BUBBLE and ROLL). The state is at
@@ -35,7 +35,8 @@ effect is selected, so the echo uses it:
 
 | Bits | Meaning |
 |---|---|
-| 11, 9, 8 | any set: a jog effect has the word, no echo |
+| 14 | set with bit 11 clear (WAH + bit 14), or with bits 11 and 7 (TRANS's mute + bit 7): hold, the echo stays on with the delay it has. Stock ignores both. The mute is upstream, so the repeats ring on alone |
+| 11, 9, 8 | any set otherwise: a jog effect has the word, no echo |
 | 7 | echo on |
 | 6 | 0: bits 5..0 are the low 6 bits of the delay (kept until the high half comes); 1: the high 6 bits |
 | 5..0 | half of the delay, in units of 4 frames |
@@ -57,6 +58,8 @@ In the emulator's DSP core alone, white noise in, real 1.13 program:
   change in timing does that, also a hook that does nothing.)
 - Echo on at delays of 4096, 7348, 10336, 14700 and 16380 frames: `out = in + 0.5 * out[-delay]` within
   one 16-bit step, L = R.
+- Hold: through WAH and then the mute, `out = 0.5 * out[-delay]` within one step; the bits change
+  nothing in the stock program.
 - A tempo change glides to the new delay; switching off and on again replays nothing old.
 
 In the whole emulated deck (stock MAIN 1.13, a white-noise track, `dsp_echo_on` set by the debugger),
