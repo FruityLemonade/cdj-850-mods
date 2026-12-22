@@ -181,7 +181,7 @@ def test_a_whole_spin(pitch):
         w0, w1 = d.step()
         log.append((d.ms - t0, w0, w1 / ONE, _u8(d.mem, STATE_USB)))
         assert d.mem.u32(WORD1) == stock and d.mem.u16(WORD0) == 0   # the player's own words are back
-        assert len(log) < 600
+        assert len(log) < 1000
     beat = 60000 / (128 * (1 + pitch / 10000))
     spin = [x for x in log if not x[1] & 0x4800]
     assert abs(spin[-1][0] - 2 * beat) <= 26 and 4.0 < max(x[2] for x in spin) <= 5.0
@@ -195,7 +195,7 @@ def test_a_whole_spin(pitch):
     assert all(x[1] == 0x4800 or x[1] == 0x4C00 for x in after)          # muted to the end, filter off
     assert all(x[2] < 0.1 for x in after if x[3] == 3)       # and standing still until it is paused
     stop = next(x[0] for x in log if x[3] == 5)
-    assert stop - 2 * beat < 100 and abs(log[-1][0] - stop - 6 * beat) < 40
+    assert stop - 2 * beat < 100 and abs(log[-1][0] - stop - 14 * beat) < 40
     assert (d.sym("backspin_stops"), d.sym("backspin_aborts")) == (1, 0)
     assert _u8(d.mem, STATE_USB) == 5 and _u8(d.mem, REVERSE) == 0
     assert p0 - d.pos > 1.2 * 525 and abs(d.pos - d.sym("backspin_low_pos")) < 4 # paused where it came to rest
@@ -273,6 +273,7 @@ def test_the_echo_bits_with_and_without_dsp_echo():
             words.append((d.ms - d.sym("backspin_start_tick"), d.step()[0]))
         assert d.step()[0] & 0x5BFF == 0                     # all off once it has died away
     dry, wet = log.values()
+    dry = [(t, w if v & 0x5AC0 != 0x40 or t < 900 else v & ~0xFF) for (t, w), (_, v) in zip(dry, wet)]
     strip = [w & ~0x4000 if w & 0x0200 else w & ~0x0080 if w & 0x4000 else w & ~0x00FF for _, w in wet]
     assert strip == [w for _, w in dry]                      # the rest of the spin is the same
     assert not any(w & 0x4000 and w & 0x0200 or w & 0x4080 == 0x4080 for _, w in dry)
@@ -282,7 +283,8 @@ def test_the_echo_bits_with_and_without_dsp_echo():
     assert abs(delay - 468.75 / 2) < 1
     hold = [t for t, w in wet if w & 0x4200 == 0x4200]
     assert abs(hold[0] + 46 + delay - 468.75) < 16           # first heard one beat in
-    assert all(w & 0x4080 == 0x4080 for t, w in wet if t > hold[-1])
+    rest = [w for t, w in wet if t > hold[-1]]               # the mute and the echo, and once the longer tail's feedback
+    assert [w & 0x5BFF for w in rest if w & 0x4080 != 0x4080] == [0x40 | 48] and halves[-1] == 0x40 | 48
     for beat in (300, 371, 372, 500, 743, 744, 1000):
         ms = d.call("backspin_echo_units", beat) * 4 / 44.1
         assert ms <= 371.5 and min(abs(ms * k - beat) for k in (2, 4, 8)) < 1.5
@@ -471,8 +473,11 @@ def test_live_backspin_is_heard_and_stops_the_deck(tmp_path, monkeypatch, also):
         rest = level_l[start + spin:start + spin + 130]      # the first 1.3 s of the pause
         dry = level_l[start - 60:start - 20].mean()
         if echo:                                             # it rings on, and falls
-            assert (rest[:40] > dry / 40).all() and rest.max() < dry / 2
-            assert rest[35:45].mean() < rest[:10].mean() * 0.7 and rest[-10:].mean() < dry / 100, rest
+            tail = level_l[start + spin:start + spin + 280]          # 2.8 s, then PLAY
+            parts = [tail[i:i + 47].mean() for i in range(0, 280 - 47, 47)]      # a beat each: 0.75 * 0.75
+            print("tail", dry, parts)
+            assert (rest > dry / 40).all() and rest.max() < dry
+            assert all(0.4 < b / a < 0.75 for a, b in zip(parts, parts[1:])) and parts[-1] > dry / 200, parts
         else:
             assert (rest[5:] < 2).all(), rest
             gap = start + int(np.flatnonzero(level_l[start:start + 200] < 5)[0])

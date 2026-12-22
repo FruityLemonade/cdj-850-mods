@@ -38,7 +38,10 @@
 #define BS_BRAKE_MS          40u                    /* 1x down to the creep, forward */
 #define BS_THROW_MS          40u                    /* the creep up to the peak, backwards */
 #define BS_BEATS             2u
-#define BS_TAIL_BEATS        6u                     /* 12 repeats of the echo: 72 dB down */
+#define BS_ECHO_FEEDBACK     32u                    /* 1/64, in the spin: low, so the peaks do not clip */
+#define BS_TAIL_FEEDBACK     48u                    /* in the pause: each repeat 0.75 of the last */
+#define BS_TAIL_SENDS        4u                     /* the command of the pause that carries it */
+#define BS_TAIL_BEATS        14u                    /* 28 repeats of the echo: 70 dB down */
 #define BS_BPM0              1300u                  /* tenths, without a BPM (as ROLL and the echo) */
 #define BS_REV_TIMEOUT_MS    500u                   /* the stock reverse did not start */
 #define BS_STOP_TIMEOUT_MS   1000u                  /* the deck did not pause */
@@ -77,6 +80,7 @@ static u32 bs_park;                  /* play frame in the pause */
 static u8 bs_parked;
 static volatile u32 bs_echo_units;   /* the echo's delay, 4 frames each; 0: no echo */
 static volatile u32 bs_echo_ms;      /* tick after the key it starts to record */
+static u8 bs_tail_sends;             /* commands sent in the pause, to BS_TAIL_SENDS */
 static u8 bs_echo_step;              /* what the next brake command carries of dsp_echo's three values */
 static volatile u8 bs_muted;         /* mute commands sent, to BS_MUTE_SENDS */
 
@@ -202,6 +206,7 @@ static int bs_start(void)
             return 0;
     bs_peak = peak;
     bs_echo_step = 0u;
+    bs_tail_sends = 0u;
     bs_echo_units = dsp_echo_built() ? backspin_echo_units(beat) : 0u;
     bs_echo_ms = beat - bs_echo_units * 40u / 441u - BS_ECHO_WAIT_MS;   /* heard from the second beat on */
     bs_muted = 0u;
@@ -389,9 +394,9 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
     w0 = C850_DSP_WORD0_FLAGS & C850_W0_REVERSE;
     if (ph == BS_BRAKE) {
         w1 = el >= BS_BRAKE_MS ? BS_CREEP : BS_ONE - (BS_ONE - BS_CREEP) / BS_BRAKE_MS * el;
-        if (bs_echo_units != 0u) {   /* the delay in two halves, and the feedback (0.5) */
+        if (bs_echo_units != 0u) {   /* the delay in two halves, and the feedback */
             w0 |= (u16)(bs_echo_step == 0u ? 0x80u | (bs_echo_units & 63u) :
-                        bs_echo_step == 1u ? 0xC0u | bs_echo_units >> 6 : 0x40u | 32u);
+                        bs_echo_step == 1u ? 0xC0u | bs_echo_units >> 6 : 0x40u | BS_ECHO_FEEDBACK);
             bs_echo_step = bs_echo_step == 2u ? 0u : bs_echo_step + 1u;
         }
     } else if (ph == BS_SPIN && el < bs_spin_ms) {
@@ -403,6 +408,9 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
         w0 |= (u16)backspin_lowpass(el, bs_spin_ms);
         if (bs_echo_units != 0u && el >= bs_echo_ms)
             w0 |= BS_W0_HOLD;
+    } else if (ph == BS_TAIL && bs_echo_units != 0u && bs_tail_sends < BS_TAIL_SENDS &&
+               ++bs_tail_sends == BS_TAIL_SENDS) {
+        w0 |= 0x40u | BS_TAIL_FEEDBACK;     /* no room for it beside the mute; the paused deck is silent */
     } else {
         w0 |= C850_W0_VARIANT | C850_W0_MUTE;
         if (bs_echo_units != 0u)

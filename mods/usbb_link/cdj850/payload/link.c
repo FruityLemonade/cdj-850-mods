@@ -231,6 +231,12 @@ static int link_active(void)
            usbb_link_status != SWITCH_VIA_HOST;
 }
 
+/* USB+PC is on: from the switch to the B port until the way back starts. */
+int usbb_link_mode(void)
+{
+    return link_active();
+}
+
 static void pipe_restart(unsigned pipe)
 {
     PIPECTR(pipe) = 0;                          /* NAK */

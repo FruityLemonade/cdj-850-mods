@@ -28,12 +28,13 @@ are off while it spins. `loop_roll`'s slip mode stands aside: PLAY after a spin 
 - **Echo (needs `dsp_echo`):** the brake's commands carry the delay (half a beat; a quarter below about
   81 BPM). Bit 14 beside the WAH bits then keeps the echo on under the low-pass, and bit 7 beside the
   mute keeps it on in the silence. The mute comes before the echo in the DSP, so only the repeats are
-  left, each at half the level of the last. Without
+  left. The feedback is 0.5 in the spin, so the sum does not clip, and goes to 0.75 with one command
+  in the pause: each repeat is then at three quarters of the last. Without
   `dsp_echo` none of these bits are sent.
 - **Mute after an effect:** the DSP leaves the effect on the first mute command and mutes on the
   second, so the record stays almost still from the end of the spin until the deck is paused.
 - **Stop:** muted, the mod presses REV (forward again) and then PLAY (pause). MAIN goes on sending
-  commands in the pause, so the mute and the echo stay the mod's for six beats, or until the deck is used.
+  commands in the pause, so the mute and the echo stay the mod's for fourteen beats, or until the deck is used.
 - **Why 5x:** on the DSP bench steady reverse is clean to 7.9x if MAIN answers a block request at once,
   7x at 0.1 ms, 5x at 0.2 ms and 2.5x at 0.5 ms. MAIN's delay on a real deck has not been measured.
 
@@ -44,8 +45,8 @@ are off while it spins. `loop_roll`'s slip mode stands aside: PLAY after a spin 
 - Against the same spin without the filter (noise, 7 to 11 kHz): -7 dB at 50 ms, -15 at 250, -26 at
   450. Below 1 kHz within about 4 dB until the last 100 ms.
 - The deck is paused 13 to 25 ms after the spin's end, within a block or two of where it came to rest,
-  and stays silent. With the echo the pause starts about 12 dB below the track and has died away in
-  about 2.5 s.
+  and stays silent. With the echo the pause starts about 8 dB below the track and has died away in
+  about 6 s.
 - `tests/test_cdj850_backspin.py` repeats this alone, with slip mode armed and with the echo.
 
 The emulator needs the DSP input clock fix (`esai_rx_master`); older ones feed the DSP at 1.8x at most.

@@ -100,6 +100,10 @@ static void pm_strip_records(void)
         PM_REC_COUNT(rec) = (u8)n;
         if (PM_REC_TRACK(rec) == C850_INFO_TRACK) {
             C850_INFO_COUNT = (u8)n;
+            if (C850_INFO_CURSOR >= page + 3)     /* stay on the same item */
+                C850_INFO_CURSOR -= 3u;
+            else if (C850_INFO_CURSOR > page)
+                C850_INFO_CURSOR = (u8)page;
             if (C850_INFO_CURSOR >= (u8)n)
                 C850_INFO_CURSOR = (u8)(n - 1);
         }
@@ -324,7 +328,8 @@ void usbb_phase_display(u32 *regs, u32 *sp)
     (void)regs;
     (void)sp;
     pm_open = 0;
-    if (c850_ui_flag(C850_UI_FLAG_PHASE_METER_OFF)) {
+    /* The page is there in link mode only: a stick's INFO pages are the stock ones. */
+    if (!usbb_link_mode() || c850_ui_flag(C850_UI_FLAG_PHASE_METER_OFF)) {
         if (C850_IS_USB_MODE == 1)
             pm_strip_records();
         goto leave;
