@@ -17,6 +17,7 @@
  *
  *   ms after the key   0 ............... 2 beats .......... 3 beats
  *   heard              brake, spin back  silence            the track, in time
+ *   low-pass           off   closing     off (muted)        off
  *   phase              BRAKE  SPIN       EXIT, SYNC         IDLE
  *
  * In time means to a block (1.9 ms). One reading of the read pointer is up to a
@@ -26,7 +27,8 @@
  * during the silence, once the DSP has settled, the distance is measured again
  * and the difference jumped (bs_trim).
  *
- * The filter and the echo are to come. Integer only (no FPU).
+ * The low-pass is the DSP's own WAH, turned on while the record stands still and off
+ * under the mute. The echo is to come. Integer only (no FPU).
  */
 #include "c850.h"
 #include "c850_ui.h"
@@ -43,8 +45,16 @@
 #define BS_BPM0              1300u                  /* tenths, without a BPM (as ROLL and the echo) */
 #define BS_REV_TIMEOUT_MS    500u                   /* the stock reverse did not start */
 #define BS_LAND_TIMEOUT_MS   3000u
+#define BS_MUTE_SENDS        2u                     /* the DSP leaves the effect on the first, mutes on the second */
 #define BS_MARGIN            (75u * C850_BLOCKS_PER_FRAME)  /* 1 s of track kept in hand */
 #define BS_BEHIND_MAX        990u                   /* sectors behind the pointer the ring keeps (~1000) */
+
+/* The DSP's WAH turned backwards (sign bit) is a low-pass: -3 dB at 7.3 kHz at depth
+ * 0x40, 3.7 at 0x60, 2.0 at 0x80, 1.2 at 0xA0 [bench]. Even steps of depth close it
+ * by even musical intervals, about. */
+#define BS_LP_BITS           0x1200u
+#define BS_LP_FROM           0x28u
+#define BS_LP_TO             0xB0u
 
 #define BS_TRACK_MIN         32u                    /* player cycles (~0.4 s) before the mean counts */
 #define BS_TRACK_MAX         (4 * 256)              /* 4 blocks off: a jump, start again */
@@ -68,6 +78,7 @@ static u32 bs_mean_n;
 static s32 bs_base;                  /* the same at the key, 1/256 block */
 static s32 bs_sum;
 static u32 bs_reads, bs_t_land;
+static volatile u8 bs_muted;         /* mute commands sent, to BS_MUTE_SENDS */
 
 /* evidence for tests */
 volatile u32 backspin_starts;
@@ -124,6 +135,14 @@ u32 backspin_speed(u32 peak, u32 left, u32 total)
     f = (x + x * x / 1024u) / 2u;
     v = (peak >> 10) * f;
     return v < BS_CREEP ? BS_CREEP : v;
+}
+
+/* Word 0's low-pass bits `el` of `total` ms into the spin. */
+u32 backspin_lowpass(u32 el, u32 total)
+{
+    if (el > total)
+        el = total;
+    return BS_LP_BITS | (BS_LP_FROM + (BS_LP_TO - BS_LP_FROM) * el / total);
 }
 
 /* Blocks the spin runs back: 5/12 of peak * time (the area of the curve). */
@@ -225,6 +244,7 @@ static int bs_start(void)
         bs_base = 0;
     }
     bs_mean_n = 0u;
+    bs_muted = 0u;
     bs_t0 = C850_TICK_MS;
     bs_len = C850_TRACK_LENGTH;
     backspin_start_pos = pos;
@@ -378,13 +398,13 @@ static void backspin_tick(void)
             break;
         backspin_low_pos = c850_read_pos();
         backspin_exit_tick = bs_t_exit = now;
-        bs_phase = BS_EXIT;          /* muted from the next command on */
+        bs_phase = BS_EXIT;          /* mute from the next command on, at the creep until it holds */
         pressed = (u8)bs_rev_press();
         break;
     case BS_EXIT:
         if (C850_AUDIO_REVERSE != 0u && !pressed)
             pressed = (u8)bs_rev_press();
-        r = bs_land();
+        r = bs_muted >= BS_MUTE_SENDS ? bs_land() : -1;
         if (r > 0) {
             backspin_land_pos = bs_pos;
             backspin_land_tick = bs_t_land = now;
@@ -432,12 +452,15 @@ int backspin_shi_send(u32 a, u32 b, u32 c, u32 d, u32 *r)
         w1 = backspin_speed(bs_peak, bs_spin_ms - el, bs_spin_ms);
         if (up < BS_THROW_MS)
             w1 = BS_CREEP + (w1 - BS_CREEP) / BS_THROW_MS * up;
+        w0 |= (u16)backspin_lowpass(el, bs_spin_ms);
     } else if (ph == BS_SYNC && el >= bs_end_ms) {
         return 0;                    /* the beat: stock again, not a player cycle later */
     } else {
         w0 |= C850_W0_VARIANT | C850_W0_MUTE;
         if (ph != BS_SYNC)
-            w1 = BS_ONE;
+            w1 = bs_muted >= BS_MUTE_SENDS ? BS_ONE : BS_CREEP;
+        if (bs_muted < BS_MUTE_SENDS) /* from SPIN on: a command can go out before the tick sees the end */
+            bs_muted++;
     }
     backspin_word1 = w1;
     sr = c850_irq_save();

@@ -4,7 +4,8 @@
 * static: the shared pool words, composition with every mod that shares them, no FPU code;
 * interpreter: the beat and the speed curve, a whole spin (speed and mute of each DSP command, the
   landing, the correction in the silence), refusals, a pause in the middle, loop_roll standing aside;
-* live (QEMU, recorded audio): the sound really runs backwards faster than 1x, one beat is silent and
+* live (QEMU, recorded audio): the sound really runs backwards faster than 1x and loses its highs, one
+  beat is silent with no burst before it, and
   the track comes back within 2 ms of where it would have been, with slip mode armed too.
 """
 import os
@@ -185,12 +186,40 @@ def test_a_whole_spin(pitch, lag):
     spin = [x for x in log if not x[1] & 0x4800]
     assert abs(spin[-1][0] - 2 * beat) <= 26 and 4.0 < max(x[2] for x in spin) <= 5.0
     assert all(x[1] & 0x4800 == 0x4800 for x in log if 2 * beat + 26 < x[0] < 3 * beat - 14)
+    lp = [x[1] & 0x1BFF for x in log if x[1] & 0x0300]
+    assert all(v & 0x1B00 == 0x1200 for v in lp) and lp == sorted(lp)    # the low-pass only closes
+    assert lp[0] & 0xFF < 0x40 and 0xA8 < lp[-1] & 0xFF <= 0xB0
+    on = [i for i, x in enumerate(log) if x[1] & 0x0300]
+    assert on[-1] - on[0] + 1 == len(on) and not any(x[1] & 0x13FF for x in log if x[1] & 0x4000)
+    quiet = [x[2] for x in log if x[1] & 0x4000]             # the DSP mutes one command late
+    assert max(quiet[:2]) < 0.1 and quiet[3] > 0.8
     assert all(not x[2] * ONE >= 1 << 22 for x in spin)      # never the Master Tempo bit
     assert _u8(d.mem, REVERSE) == 0 and d.sym("backspin_lands") == 1 and d.sym("backspin_aborts") == 0
     assert p0 - d.sym("backspin_low_pos") > 1.2 * 525        # it did go back
     want = p0 + (d.ms - t0) * 0.525 * (1 + pitch / 10000)
     assert abs(d.pos - want) <= 1.0, (d.pos, want)           # blocks of 1.9 ms
     assert d.step()[1] == stock
+
+
+@needs_toolchain
+def test_every_spin_waits_for_the_mute():
+    """Commands go out between player ticks too: none may start the track before two mute commands."""
+    d = Spin()
+    for n in range(3):
+        d.press()
+        end = d.sym("backspin_start_tick") + 2 * 469
+        while d.ms + 12 < end:
+            d.step()
+        d.ms = end + 1
+        d.mem.put32(TICK, int(d.ms))                         # the spin is over, the tick has not run yet
+        w = [d.send() for _ in range(3)]
+        assert all(x[0] & 0x4800 == 0x4800 for x in w), n
+        assert max(w[0][1], w[1][1]) < ONE // 10 and w[2][1] == ONE, n
+        while d.call("backspin_busy"):
+            d.step()
+        for _ in range(100):
+            d.step()
+    assert d.sym("backspin_lands") == 3
 
 
 @needs_toolchain
@@ -324,10 +353,11 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, slip)
             shifted("loop_out")
             assert wait(lambda: ev("loop_roll_toggles") == 1, 10)
             time.sleep(1)
-        shifted("rev")
-        assert wait(lambda: ev("backspin_end_tick"), 30)
-        time.sleep(1.5)
-        assert (ev("backspin_lands"), ev("backspin_misses"), ev("backspin_aborts")) == (1, 0, 0)
+        for n in (1, 2):                                     # the second starts from the first one's leftovers
+            shifted("rev")
+            assert wait(lambda: ev("backspin_lands") == n and ev("backspin_end_tick") > ev("backspin_land_tick"), 30)
+            time.sleep(4 if n == 1 else 1.5)
+        assert (ev("backspin_lands"), ev("backspin_misses"), ev("backspin_aborts")) == (2, 0, 0)
         assert d.rb(STATE_USB) == 3 and d.rb(REVERSE) == 0
         if slip:
             assert ev("loop_roll_slip_starts") == 0
@@ -341,15 +371,29 @@ def test_live_backspin_is_heard_and_returns_in_time(tmp_path, monkeypatch, slip)
         return np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 16)).argmax() * fs / 65536 if s.std() > 50 else 0
 
     f = np.array([hz(i) for i in range(len(level) - 3)])
-    start = int(np.flatnonzero(f > 1600)[0])
-    assert 3800 < f[start:start + 100].max() < 5100          # thrown back at 4-5x
-    quiet = np.flatnonzero(level[start:start + 300] < 5) + start
-    runs = np.split(quiet, np.flatnonzero(np.diff(quiet) > 1) + 1)
-    gap = max(runs, key=len)
-    assert 0.2 < len(gap) * 0.01 < 1.1
-    before, after = (start - 60) * w, (gap[-1] + 20) * w
-    src = noise.astype(float)
-    p0, c0 = _where(np, src, a[before:before + 8192, 0])
-    p1, c1 = _where(np, src, a[after:after + 8192, 0])
-    assert c0 > 0.95 and c1 > 0.95
-    assert abs((p1 - p0) - (after - before)) <= 0.002 * fs, (p1 - p0) - (after - before)
+
+    def highs(i):
+        p = np.abs(np.fft.rfft(a[i * w:(i + 12) * w, 0] * np.hanning(12 * w))) ** 2
+        q = np.fft.rfftfreq(12 * w, 1 / fs)
+        return 10 * np.log10(p[(q > 4000) & (q < 12000)].mean() / p[(q > 300) & (q < 2000)].mean())
+
+    fast = np.flatnonzero(f > 1600)
+    starts = [fast[0]] + [b for a_, b in zip(fast, fast[1:]) if b - a_ > 200]
+    assert len(starts) == 2
+    for start in starts:
+        assert 3800 < f[start:start + 100].max() < 5100          # thrown back at about 4x
+        quiet = np.flatnonzero(level[start:start + 300] < 5) + start
+        runs = np.split(quiet, np.flatnonzero(np.diff(quiet) > 1) + 1)
+        gap = max(runs, key=len)
+        assert 0.2 < len(gap) * 0.01 < 1.1
+        # the noise loses its highs: energy above 4 kHz against 300 Hz..2 kHz, while still faster than 1x
+        assert abs(highs(start - 40)) < 2 and highs(start + 45) < -8, (highs(start - 40), highs(start + 45))
+        # and nothing but the slow, dull end of the spin before the silence
+        end = a[gap[0] * w - 1323:gap[0] * w, 0]
+        assert np.abs(np.diff(end)).max() < 1000
+        before, after = (start - 60) * w, (gap[-1] + 20) * w
+        src = noise.astype(float)
+        p0, c0 = _where(np, src, a[before:before + 8192, 0])
+        p1, c1 = _where(np, src, a[after:after + 8192, 0])
+        assert c0 > 0.95 and c1 > 0.95
+        assert abs((p1 - p0) - (after - before)) <= 0.002 * fs, (p1 - p0) - (after - before)
