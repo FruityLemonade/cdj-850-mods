@@ -16,6 +16,12 @@
  *   jog_fx_shi_send    (mods/jog_fx)    TRANS gate, ROLL's Master Tempo, and the
  *                                       stock builder
  *
+ * The task also sends one command out of turn, through dsp_send_runtime_shi_now
+ * (0x0C005F24: the same builder, then the transfer): before it acts on a play
+ * command (pool 0x0C0149F4) and on event bit 2 (pool 0x0C01543C). Those two go
+ * to c850_shi_send_now, or a stock word would cut the mods' off for a moment:
+ * enough to end the DSP echo and its buffer.
+ *
  * The weak versions below stand in for a mod that is not built. The builder
  * gets the caller's r4..r7 unchanged.
  */
@@ -52,4 +58,11 @@ u32 c850_shi_send(u32 a, u32 b, u32 c, u32 d)
         return r;
     dsp_echo_pre_send();
     return jog_fx_shi_send(a, b, c, d);
+}
+
+/* Pools 0x0C0149F4 and 0x0C01543C: dsp_send_runtime_shi_now with the mods' word. */
+void c850_shi_send_now(u32 a, u32 b, u32 c, u32 d)
+{
+    c850_shi_send(a, b, c, d);
+    C850_FN(C850_DSP_SHI_TRANSFER, void, (u32, u32, u32, s32))(C850_DSP_SHI_TX, C850_DSP_SHI_RX, 6u, (s16)a);
 }

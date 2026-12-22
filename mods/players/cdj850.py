@@ -57,6 +57,9 @@ MAIN_PROFILE = ImageProfile(
 #   0x0C014EDC  dsp_build_runtime_shi_command (0x0C005D54), read only at 0x0C014E08,
 #               DjControlTask's runtime SHI send in deck playback (jog_fx_send,
 #               dsp_echo_send and backspin_send: c850_shi_send, bits before the stock builder).
+#   0x0C0149F4, 0x0C01543C  dsp_send_runtime_shi_now (0x0C005F24), read only at 0x0C014836 and
+#               0x0C01521A, the same task's sends out of turn (dsp_echo_now*, backspin_now*:
+#               c850_shi_send_now).
 #   0x0C063130  display_pack_saved_cues (0x0C06664E), read only at 0x0C062FF2 in
 #               display_stage_status, right after display_stage_navigation_leds
 #               (jog_fx_leds, the BEAT LEDs in FX mode).
@@ -73,7 +76,8 @@ EXFAT_POOLS = frozenset((
 ))
 GATED_BOOT_POOLS = frozenset((0x0C063124, 0x0C063128, 0x0C064DD8, 0x0C064DDC, 0x0C0F54D8,
                               0x0C014E8C, 0x0C014E90, 0x0C0BE0CC, 0x0C064DBC, 0x0C10B3A8,
-                              0x0C0E4CF4, 0x0C014EDC, 0x0C063130)) | EXFAT_POOLS
+                              0x0C0E4CF4, 0x0C014EDC, 0x0C0149F4, 0x0C01543C,
+                              0x0C063130)) | EXFAT_POOLS
 
 # The DSP56371 program MAIN uploads over SHI as four contiguous big-endian
 # segments (0x0C155B28..0x0C1593A1, 0x3879 bytes). Segments 1-3 are stage

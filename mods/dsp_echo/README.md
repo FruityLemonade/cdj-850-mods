@@ -66,7 +66,9 @@ ramp. [bench]
 
 `payload/dsp_echo.c` runs before each runtime SHI send in deck playback (pool `0x0C014EDC`, about every
 9.3 ms) and sends the two halves and the feedback in turn, all from one calculation, so a new delay is in
-the DSP after three sends. The pool word points at the shared `c850_shi_send`
+the DSP after three sends. The task also sends out of turn (`0x0C005F24`, pools
+`0x0C0149F4` and `0x0C01543C`); a stock word there would end the echo, so those go through
+`c850_shi_send_now`. The pool word points at the shared `c850_shi_send`
 (`mods/payload/common/c850_shi_send.c`), which `jog_fx` uses too. While a jog effect is on, the word is
 its own and the echo stops.
 

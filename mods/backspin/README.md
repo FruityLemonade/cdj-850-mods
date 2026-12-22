@@ -4,9 +4,9 @@ Prototype, default off, USB only. Tested in the emulator only, not on a real dec
 
 | On the deck | What happens |
 |---|---|
-| VINYL jog mode: hold BEAT SELECT, press REV while playing | the track is braked and thrown back at about 4x, runs down over two beats while a low-pass closes, and the deck is paused where the record came to rest. PLAY goes on from there |
-| the same with [`dsp_echo`](../dsp_echo/README.md) in the build | an echo of half a beat joins in at the second beat and dies away over the pause |
-| the same early in the track | a slower throw (down to 2x) if there is too little track behind; `NO SPIN` if not even that fits |
+| VINYL jog mode: hold BEAT SELECT, press REV while playing | the track is braked and thrown back at about 4x, runs down over four beats while a low-pass opens, and the deck is paused where the record came to rest. PLAY goes on from there |
+| the same with [`dsp_echo`](../dsp_echo/README.md) in the build | an echo of half a beat joins in at the third beat and dies away over the pause |
+| the same early in the track | a slower throw (down to 2x), then one of two beats, if there is too little track behind; `NO SPIN` if not even that fits |
 | the same while paused or already in reverse | `NO SPIN` |
 | PLAY/PAUSE during the spin | the spin ends and the deck pauses; the next PLAY goes forward from there |
 | PLAY, CUE, a search, a touch of the jog or CDJ jog mode while the echo dies away | the echo ends and the deck does as always |
@@ -20,33 +20,37 @@ are off while it spins. `loop_roll`'s slip mode stands aside: PLAY after a spin 
 
 - **Reverse:** the mod presses the stock REV key itself. The stock feeder then plays the PCM ring
   backwards, one block per DSP request, as fast as SHI word 1 (the speed) says.
-- **Speed and mute:** the shared SHI send hook (`c850_shi_send`, pool `0x0C014EDC`) puts the spin's
+- **Speed and mute:** the shared SHI send hook (`c850_shi_send`, pool `0x0C014EDC`, and
+  `c850_shi_send_now` for the task's sends out of turn, pools `0x0C0149F4` and `0x0C01543C`) puts the spin's
   speed and later the mute into each command, and leaves the player's own words alone.
 - **Low-pass:** the DSP's own WAH with the sign bit set (word 0 `0x1200 | depth`) is a low-pass. The
-  depth goes from `0x28` to `0xB0` over the spin (-3 dB from about 10 kHz to 1 kHz on the bench). It
+  depth goes from `0x86` to `0x28` over the spin (-3 dB from about 1.5 kHz to 8 kHz on the bench): it
+  takes the shrill highs off the fast throw and opens as the record slows down. It
   comes on as the audio turns round and goes off with the mute command.
 - **Echo (needs `dsp_echo`):** the brake's commands carry the delay (half a beat; a quarter below about
   81 BPM). Bit 14 beside the WAH bits then keeps the echo on under the low-pass, and bit 7 beside the
   mute keeps it on in the silence. The mute comes before the echo in the DSP, so only the repeats are
-  left. The feedback is 0.5 in the spin, so the sum does not clip, and goes to 0.75 with one command
-  in the pause: each repeat is then at three quarters of the last. Without
+  left. The feedback is 0.63 in the spin, so the sum does not clip, and goes to 0.84 with one command
+  in the pause: each repeat is then that much of the last. Without
   `dsp_echo` none of these bits are sent.
 - **Mute after an effect:** the DSP leaves the effect on the first mute command and mutes on the
   second, so the record stays almost still from the end of the spin until the deck is paused.
 - **Stop:** muted, the mod presses REV (forward again) and then PLAY (pause). MAIN goes on sending
-  commands in the pause, so the mute and the echo stay the mod's for fourteen beats, or until the deck is used.
+  commands in the pause, so the mute and the echo stay the mod's for 24 beats, or until the deck is used.
 - **Why 5x:** on the DSP bench steady reverse is clean to 7.9x if MAIN answers a block request at once,
   7x at 0.1 ms, 5x at 0.2 ms and 2.5x at 0.5 ms. MAIN's delay on a real deck has not been measured.
 
 ## Results in the emulator (recorded audio, 128 BPM)
 
-- Peak about 3.9x, then 3.3, 2.4, 1.7, 1.0, 0.5, 0.1 at 100 ms steps. The speed curve starts at 5x, but
-  the brake and the throw take up its first 90 ms.
-- Against the same spin without the filter (noise, 7 to 11 kHz): -7 dB at 50 ms, -15 at 250, -26 at
-  450. Below 1 kHz within about 4 dB until the last 100 ms.
-- The deck is paused 13 to 25 ms after the spin's end, within a block or two of where it came to rest,
-  and stays silent. With the echo the pause starts about 8 dB below the track and has died away in
-  about 6 s.
+- Peak about 4x, then 3.9, 3.2, 2.6, 2.0, 1.5, 1.0, 0.6, 0.3 at 200 ms steps. The speed curve starts at
+  5x, but the brake and the throw take up its first part.
+- Against the same spin without the filter (noise, 7 to 11 kHz): -22 dB at 50 ms, -16 at 450, -10 at
+  750, -5 at 1400. Below 1 kHz within about 1.5 dB throughout.
+- The deck is paused right after the spin's end, within a block or two of where it came to rest, and
+  stays silent. With the echo the pause starts about 5 dB below the track (music), is 50 dB below it
+  after about 6.5 s and gone after about 9 s. No sample clips.
+- The echo's trail rang until PLAY or its end in 18 of 18 spins. Before `c850_shi_send_now`, about one
+  in four was cut off after a second.
 - `tests/test_cdj850_backspin.py` repeats this alone, with slip mode armed and with the echo.
 
 The emulator needs the DSP input clock fix (`esai_rx_master`); older ones feed the DSP at 1.8x at most.

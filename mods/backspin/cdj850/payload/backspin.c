@@ -4,7 +4,7 @@
  * (see ../patch.py and ../../README.md).
  *
  *   BEAT SELECT + REV   (USB, VINYL jog mode, playing) the record is thrown back at about 4x,
- *                       runs down over two beats and the deck stops: it is
+ *                       runs down over four beats and the deck stops: it is
  *                       paused where the record came to rest.
  *
  * How. The stock REV key turns the feeder round: it plays the PCM ring
@@ -14,10 +14,10 @@
  * muted, a second REV press turns the deck forward again (almost standing
  * still, so the place is kept) and a PLAY press pauses it.
  *
- *   ms after the key   0 ............... 2 beats ...........
+ *   ms after the key   0 ............... 4 beats ...........
  *   heard              brake, spin back  nothing, or the echo dying away
- *   low-pass           off   closing     off (muted)
- *   echo               off   2nd beat    rings on
+ *   low-pass           off   opening     off (muted)
+ *   echo               off   3rd beat    rings on
  *   phase              BRAKE  SPIN       EXIT, STOP, TAIL     IDLE
  *   deck               playing           paused
  *
@@ -37,11 +37,11 @@
 #define BS_CREEP             (BS_ONE / 16u)         /* never 0: the feeder must keep turning */
 #define BS_BRAKE_MS          40u                    /* 1x down to the creep, forward */
 #define BS_THROW_MS          40u                    /* the creep up to the peak, backwards */
-#define BS_BEATS             2u
-#define BS_ECHO_FEEDBACK     32u                    /* 1/64, in the spin: low, so the peaks do not clip */
-#define BS_TAIL_FEEDBACK     48u                    /* in the pause: each repeat 0.75 of the last */
+#define BS_BEATS             4u                     /* halved when there is too little track behind */
+#define BS_ECHO_FEEDBACK     40u                    /* 1/64, in the spin: low, so the peaks do not clip */
+#define BS_TAIL_FEEDBACK     54u                    /* in the pause: each repeat 0.84 of the last */
 #define BS_TAIL_SENDS        4u                     /* the command of the pause that carries it */
-#define BS_TAIL_BEATS        14u                    /* 28 repeats of the echo: 70 dB down */
+#define BS_TAIL_BEATS        24u                    /* 48 repeats of the echo: 70 dB down */
 #define BS_BPM0              1300u                  /* tenths, without a BPM (as ROLL and the echo) */
 #define BS_REV_TIMEOUT_MS    500u                   /* the stock reverse did not start */
 #define BS_STOP_TIMEOUT_MS   1000u                  /* the deck did not pause */
@@ -50,12 +50,12 @@
 #define BS_MARGIN            (75u * C850_BLOCKS_PER_FRAME)  /* 1 s of track kept in hand */
 #define BS_BEHIND_MAX        990u                   /* sectors behind the pointer the ring keeps (~1000) */
 
-/* The DSP's WAH turned backwards (sign bit) is a low-pass: -3 dB at 7.3 kHz at depth
- * 0x40, 3.7 at 0x60, 2.0 at 0x80, 1.2 at 0xA0 [bench]. Even steps of depth close it
- * by even musical intervals, about. */
+/* The DSP's WAH turned backwards (sign bit) is a low-pass: -3 dB at 8.4 kHz at depth
+ * 0x28, 5.3 at 0x40, 3.2 at 0x60, 1.6 at 0x80, 1.45 at 0x88 [bench]. It takes away the
+ * shrill highs of the fast throw, so it starts low and opens as the record slows down. */
 #define BS_LP_BITS           0x1200u
-#define BS_LP_FROM           0x28u
-#define BS_LP_TO             0xB0u
+#define BS_LP_FROM           0x86u                  /* 1.5 kHz */
+#define BS_LP_TO             0x28u
 
 /* The echo at the end is dsp_echo's (when that mod is built too): MAIN sends it the delay
  * during the brake, bit 14 beside the effect keeps it on under the low-pass, and bit 7
@@ -161,7 +161,7 @@ u32 backspin_lowpass(u32 el, u32 total)
 {
     if (el > total)
         el = total;
-    return BS_LP_BITS | (BS_LP_FROM + (BS_LP_TO - BS_LP_FROM) * el / total);
+    return BS_LP_BITS | (BS_LP_FROM - (BS_LP_FROM - BS_LP_TO) * el / total);
 }
 
 /* Blocks the spin runs back: 5/12 of peak * time (the area of the curve). */
@@ -191,7 +191,7 @@ static int bs_playing(void)
 
 static int bs_start(void)
 {
-    u32 pos, beat, peak;
+    u32 pos, beat, beats = BS_BEATS, peak = BS_PEAK;
 
     if (!bs_playing() || C850_AUDIO_STATE != 3u || C850_AUDIO_REVERSE != 0u ||
         C850_SPEED_SUBSTATE != 0u || C850_LOOP_ACTIVE == 1u || loop_roll_busy() ||
@@ -199,16 +199,22 @@ static int bs_start(void)
         return 0;
     pos = c850_read_pos();
     beat = backspin_beat_ms(C850_BPM_BASE_TENTHS, c850_effective_pitch());
-    bs_spin_ms = beat * BS_BEATS;
     bs_tail_ms = beat * BS_TAIL_BEATS;
-    for (peak = BS_PEAK; !bs_have_behind(pos, bs_blocks(peak, bs_spin_ms)); peak -= BS_ONE)
-        if (peak <= BS_PEAK_MIN)
+    while (!bs_have_behind(pos, bs_blocks(peak, beat * beats))) {   /* slower, then shorter */
+        if (peak > BS_PEAK_MIN)
+            peak -= BS_ONE;
+        else if (beats == BS_BEATS) {
+            beats /= 2u;
+            peak = BS_PEAK;
+        } else
             return 0;
+    }
+    bs_spin_ms = beat * beats;
     bs_peak = peak;
     bs_echo_step = 0u;
     bs_tail_sends = 0u;
     bs_echo_units = dsp_echo_built() ? backspin_echo_units(beat) : 0u;
-    bs_echo_ms = beat - bs_echo_units * 40u / 441u - BS_ECHO_WAIT_MS;   /* heard from the second beat on */
+    bs_echo_ms = bs_spin_ms / 2u - bs_echo_units * 40u / 441u - BS_ECHO_WAIT_MS;   /* heard from half way on */
     bs_muted = 0u;
     bs_t0 = C850_TICK_MS;
     bs_len = C850_TRACK_LENGTH;

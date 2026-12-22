@@ -8,6 +8,8 @@
 * dsp_echo_send: pool 0x0C014EDC (dsp_build_runtime_shi_command 0x0C005D54), DjControlTask's runtime
   SHI send in deck playback, read only by the mov.l at 0x0C014E08: the shared c850_shi_send (jog_fx),
   whose hook dsp_echo_pre_send (payload/dsp_echo.c) puts the delay for the tempo in word 0.
+* dsp_echo_now1 / dsp_echo_now2: the task's sends out of turn (dsp_send_runtime_shi_now 0x0C005F24, pools
+  0x0C0149F4 and 0x0C01543C): a stock word there would end the echo.
 * dsp_echo_keys: BEAT SELECT + REV in CDJ jog mode arms the echo, on the shared key filter of c850_ui (pool 0x0C0ED038).
 * dsp_echo_flash: ECHO ON / ECHO OFF on the dot matrix (c850_ui_flash_hook, the shared span).
 """
@@ -30,6 +32,17 @@ MODS = {
         target='main', fw_versions=('1.13',),
         anchor=Anchor(sig=[0xD635, 0x6260, 0x2228, 0x8B07, 0xD334, 0x434B, 0xE606], index=4, literal=True),
         old=0x0C005D54, routine='payload:c850_shi_send'),
+    # the backspin_now1 / backspin_now2 words (mods/backspin/cdj850/patch.py)
+    'dsp_echo_now1': PoolRedirect(
+        what='dsp echo: the same on the send before a play command (shared)',
+        target='main', fw_versions=('1.13',),
+        anchor=Anchor(sig=[0xD36F, 0x430B, 0x64D3, 0xE200, 0x64E3, 0xD66D, 0x2620, 0x65D3, 0x4DF4], index=0, literal=True),
+        old=0x0C005F24, routine='payload:c850_shi_send_now'),
+    'dsp_echo_now2': PoolRedirect(
+        what='dsp echo: the same on the send for event bit 2 (shared)',
+        target='main', fw_versions=('1.13',),
+        anchor=Anchor(sig=[0x2668, 0x8F17, 0x2750, 0xD388, 0x430B, 0x64E3, 0xA012], index=3, literal=True),
+        old=0x0C005F24, routine='payload:c850_shi_send_now'),
     # 0x0C0ECEF8: the hot_cues key-filter word (mods/hot_cues/cdj850/patch.py)
     'dsp_echo_keys': PoolRedirect(
         what='dsp echo: BEAT SELECT + REV in CDJ jog mode (shared key filter)',

@@ -109,7 +109,7 @@ TICK = 0x0CE49F54
 STATE_USB, RX_BTN = 0x0CE6D25F, 0x0CE6C960 + 13
 JOG_FX = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll", "jog_fx_flash", "jog_fx_leds"]
 REVERSE = 0x0C7F666C
-MODS = ["dspecho", "dsp_echo_send", "dsp_echo_keys", "dsp_echo_flash"]
+MODS = ["dspecho", "dsp_echo_send", "dsp_echo_now1", "dsp_echo_now2", "dsp_echo_keys", "dsp_echo_flash"]
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
 MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 needs_main = pytest.mark.skipif(not MAIN.is_file(), reason="extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
@@ -333,6 +333,14 @@ def test_applies_to_stock_main_alone_and_with_jog_fx(extra):
     pool = 0x0C014EDC - 0x0C000000
     assert struct.unpack_from(">I", stock, pool)[0] == 0x0C005D54
     assert struct.unpack_from(">I", out, pool)[0] == payloadbuild.lookup(p.symbols, payloadbuild.gate_name("c850_shi_send"))
+    # the sends out of turn: every pool word of dsp_send_runtime_shi_now, each with one reader, through the gate
+    from test_cdj850_jog_fx import _readers
+    from players.cdj850 import GATED_BOOT_POOLS
+    pools = [o for o in range(0, len(stock) - 3, 4) if struct.unpack_from(">I", stock, o)[0] == 0x0C005F24]
+    assert pools == [0x149F4, 0x1543C] and {0x0C000000 + o for o in pools} <= GATED_BOOT_POOLS
+    assert [_readers(stock, 0x0C000000 + o) for o in pools] == [[0x0C014836], [0x0C01521A]]
+    now = payloadbuild.lookup(p.symbols, payloadbuild.gate_name("c850_shi_send_now"))
+    assert all(struct.unpack_from(">I", out, o)[0] == now for o in pools)
 
 
 # ---- the DSP side, in the emulator's DSP core ----
