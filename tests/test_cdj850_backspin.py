@@ -32,6 +32,7 @@ MODS = ["backspin_send", "backspin_keys", "backspin_tick", "backspin_flash"]
 SLIP = ["loop_roll", "loop_roll_keys", "loop_roll_tick", "loop_roll_flash"]
 ECHO = ["dspecho", "dsp_echo_send", "dsp_echo_keys", "dsp_echo_flash"]
 ONE = 0x080000
+RX_BTN = 0x0CE6C960 + 13                                     # the panel frame's jog bits
 K0, TICK, REVERSE, WORD0, WORD1 = 0x0CE6CA08, 0x0CE49F54, 0x0C7F666C, 0x0CE6C938, 0x0CE6C940
 READ_SECTOR, READ_PTR, RING = 0x0C7F645C, 0x0C7F6470, 0x0C1E8E5C
 VINYL, TOUCHED = 0x0CE6D0DE, 0x0CE6D0F3
@@ -78,7 +79,7 @@ class Spin:
         _pitch_cmd(m, 0x0CE6CA50)
         m.add(0x0C7F6400, bytes(0x400))
         m.add(TICK, bytes(4))
-        m.add(0x0CE6C930, bytes(0x20))
+        m.add(0x0CE6C930, bytes(0x80))
         m.add(0x0DDFE000, bytes(0x10))
         m.write(0x0C7F6627, b"\x03")
         m.put32(0x0C7F650C, 20000)
@@ -251,9 +252,11 @@ def test_cdj_jog_mode_has_no_backspin(echo):
     assert bool(d.press() & REV) != echo                     # the echo's switch, or the stock key
     if echo:
         on = payloadbuild.lookup(d.p.symbols, "dsp_echo_on")
-        assert _u8(d.mem, on) == 1 and d.send()[0] & 0x80
+        assert d.send()[0] == 0 and _u8(d.mem, on) == 0      # armed: it waits for a touch
+        d.mem.write(RX_BTN, b"\x20")
+        assert d.send()[0] & 0x80 and _u8(d.mem, on) == 1
         d.press()
-        assert _u8(d.mem, on) == 0 and d.send()[0] == 0
+        assert d.send()[0] == 0 and _u8(d.mem, on) == 0
     assert (d.sym("backspin_starts"), d.sym("backspin_refused")) == (0, 0) and not d.call("backspin_busy")
 
 
@@ -437,7 +440,7 @@ def test_live_backspin_is_heard_and_stops_the_deck(tmp_path, monkeypatch, also):
         shifted("rev")
         assert ev("backspin_starts") == 2
         assert d.rb(REVERSE) == (0 if echo else 1)           # the echo's switch, or stock's key
-        assert not echo or d.rb(payloadbuild.lookup(syms, "dsp_echo_on")) == 1
+        assert not echo or d.rb(payloadbuild.lookup(syms, "dsp_echo_armed")) == 1
         if slip:
             assert ev("loop_roll_slip_jumps") == 0
     a = np.fromfile(wav, "<i2")[22:]

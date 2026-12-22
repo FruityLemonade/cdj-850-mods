@@ -104,6 +104,8 @@ def test_patch_refuses_other_firmware_word():
 
 WORD0, BPM_TENTHS, PITCH = 0x0CE6C938, 0x0C9D23EC, 0x0CE6CA50
 VINYL = 0x0CE6D0DE
+STATE_USB, RX_BTN = 0x0CE6D25F, 0x0CE6C960 + 13
+JOG_FX = ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll", "jog_fx_flash", "jog_fx_leds"]
 REVERSE = 0x0C7F666C
 MODS = ["dspecho", "dsp_echo_send", "dsp_echo_keys", "dsp_echo_flash"]
 needs_toolchain = pytest.mark.skipif(not payloadbuild.have_toolchain(), reason="sh-elf toolchain not installed")
@@ -123,6 +125,7 @@ class Send:
     """The payload in interpreter memory, with a stand-in for the stock builder that returns r4."""
 
     def __init__(self, mods=("dsp_echo",)):
+        self.mods = mods
         self.p = payloadbuild.build(list(mods), "cdj850")
         self.mem = Memory()
         self.mem.add(0x0DE00020, self.p.blob)
@@ -132,8 +135,10 @@ class Send:
             self.mem.add(f, struct.pack(">HH", 0x000B, 0x0009))
         self.mem.add(0x0C9D2000, bytes(0x1000))
         self.mem.add(0x0CE6C000, bytes(0x1000))
+        self.mem.add(0x0CE6D000, bytes(0x1000))                            # CDJ jog mode, all else 0
+        self.mem.write(0x0CE6D252, b"\2")                                  # source: USB
+        self.mem.add(0x0C7F6000, bytes(0x1000))
         self.mem.add(0x0CE49F00, bytes(0x100))
-        self.mem.add(VINYL, bytes(1))                                      # CDJ jog mode
 
     def sym(self, name):
         return payloadbuild.lookup(self.p.symbols, name)
@@ -153,8 +158,23 @@ class Send:
         assert self.call("c850_shi_send", 0x1234, 2, 3, 4) == 0x1234     # the builder ran, r4 unchanged
         return struct.unpack(">H", self.mem.read(WORD0, 2))[0]
 
+    def combo(self):
+        """BEAT SELECT + REV, past the key filter."""
+        self.call("jog_fx_echo_key")
+
+    def touch(self, v, state=3):
+        """The deck in `state` and a panel frame with the jog touched or not (jog_fx: through its own unpack)."""
+        self.mem.write(STATE_USB, bytes([state]))
+        if "jog_fx" in self.mods:
+            for n, b in (("jog_fx_running", state == 3), ("jog_fx_touched", v)):
+                self.mem.write(self.sym(n), bytes([b]))
+        else:
+            self.mem.write(RX_BTN, bytes([0x20 * v]))
+
     def on(self, v):
-        self.mem.write(self.sym("dsp_echo_on"), bytes([v]))
+        self.touch(v)
+        if v:
+            self.combo()
 
 
 def _decode(lo, hi):
@@ -196,6 +216,31 @@ def test_sends_carry_the_delay_in_two_halves_and_follow_the_tempo(mods):
 
 
 @needs_toolchain
+@pytest.mark.parametrize("mods", [("dsp_echo",), ("dsp_echo", "jog_fx")])
+def test_it_sounds_only_while_armed_playing_and_touched(mods):
+    s = Send(mods)
+    s.touch(1)
+    assert s.send() == 0                                                  # not armed
+    s.combo()
+    assert s.send() & 0x80
+    s.touch(0)
+    assert s.send() == 0 and s.send() == 0                                # released: off with the next send
+    s.touch(1, state=5)
+    assert s.send() == 0                                                  # paused
+    s.touch(1)
+    assert s.send() & 0xC0 == 0x80                                        # again, low half first
+    if "jog_fx" in mods:
+        s.mem.write(s.sym("jog_fx_hold"), b"\1")
+        s.touch(0)
+        assert s.send() & 0x80                                            # HOLD keeps it
+        s.mem.write(s.sym("jog_fx_hold"), b"\0")
+        assert s.send() == 0
+        s.touch(1)
+    s.combo()
+    assert s.send() == 0                                                  # disarmed
+
+
+@needs_toolchain
 def test_vinyl_jog_mode_switches_it_off():
     s = Send()
     s.on(1)
@@ -221,8 +266,7 @@ def test_a_jog_effect_keeps_the_word_and_the_pair_restarts_low():
 
 @needs_main
 @needs_toolchain
-@pytest.mark.parametrize("extra", [[], ["jog_fx_keys", "jog_fx_unpack", "jog_fx_send", "jog_fx_tick", "jog_fx_roll",
-                                        "jog_fx_flash", "jog_fx_leds"]])
+@pytest.mark.parametrize("extra", [[], JOG_FX])
 def test_applies_to_stock_main_alone_and_with_jog_fx(extra):
     names = MODS + extra
     stock, report, spans = MAIN.read_bytes(), {}, {}
@@ -300,8 +344,10 @@ def _free_tcp_port():
 
 @needs_main
 @needs_toolchain
-def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
-    """Stock MAIN plays a track; BEAT SELECT + REV in CDJ jog mode switches the echo, the debugger sets the BPM."""
+@pytest.mark.parametrize("jog_fx", [False, True], ids=["alone", "jog_fx"])
+def test_live_a_touch_plays_the_echo_at_the_tempo(tmp_path, jog_fx):
+    """Stock MAIN plays a track; BEAT SELECT + REV in CDJ jog mode arms the echo, a touch plays it (or, with
+    jog_fx, HOLD); the debugger sets the BPM."""
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
     binary, stock_flash = qemu_eb(), EMU / "extract" / "cdj850" / "flash_cdj850.bin"
@@ -314,9 +360,9 @@ def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
 
     stick, flash = tmp_path / "stick.img", tmp_path / "flash.bin"
     _build_fat16_usb_image(stick, ("ALPHA.wav",), track_seconds=60)
-    names = MODS
+    names = MODS + (JOG_FX if jog_fx else [])
     flash.write_bytes(patch_main.patch_flash(stock_flash.read_bytes(), names, "cdj850"))
-    syms = payloadbuild.build(["dsp_echo"], "cdj850").symbols
+    syms = payloadbuild.build(patch_main.payload_folders(names, "cdj850"), "cdj850").symbols
     on = payloadbuild.lookup(syms, "dsp_echo_on")
     port = _free_tcp_port()
 
@@ -363,8 +409,15 @@ def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
         d.key("vinyl", dur=150)
         assert wait(lambda: d.rb(VINYL) == 0, 10)
         switch()
-        assert d.rb(on) == 1 and d.rb(REVERSE) == 0
         time.sleep(1)
+        assert d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0 and d.rb(REVERSE) == 0      # armed, silent
+        d.hold("jog_touch")
+        assert wait(lambda: d.rb(on) == 1, 10)
+        d.release("jog_touch")
+        assert wait(lambda: d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)
+        d.hold("jog_touch")
+        assert wait(lambda: d.rb(on) == 1, 10)
+        time.sleep(0.5)
         assert abs(halves() - _frames((d.rh(BPM_TENTHS) or 1300) / 10)) <= 2
         poke(BPM_TENTHS, struct.pack(">H", 1280))
         time.sleep(1)
@@ -374,9 +427,28 @@ def test_live_main_sends_the_delay_for_the_track_and_the_fader(tmp_path):
         assert wait(lambda: d.rh(PITCH) == 255, 30)                       # +2.55 %
         time.sleep(1)
         assert abs(halves() - _frames(d.rh(BPM_TENTHS) / 10, 2.55)) <= 2
-        switch()
-        assert d.rb(on) == 0 and wait(lambda: d.rh(WORD0) & 0xFF == 0, 10)
-        switch()
-        assert d.rb(on) == 1
-        d.key("vinyl", dur=150)
+        d.release("jog_touch")
         assert wait(lambda: d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)
+        if jog_fx:
+            hold = payloadbuild.lookup(syms, "jog_fx_hold")
+            d.key("beat_8", dur=150)                                      # HOLD: on without a hand on the jog
+            assert wait(lambda: d.rb(on) == 1, 10) and d.rb(hold) == 1
+            assert d.rb(STATE_USB) == 3                                   # no stock beat loop
+            time.sleep(0.6)
+            d.key("beat_8", dur=150)
+            assert wait(lambda: d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)
+        switch()                                                          # disarmed: a touch is stock's
+        d.hold("jog_touch")
+        time.sleep(1)
+        assert d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0
+        switch()
+        assert wait(lambda: d.rb(on) == 1, 10)
+        d.key("vinyl", dur=150)
+        assert wait(lambda: d.rb(VINYL) == 1 and d.rb(on) == 0 and d.rh(WORD0) & 0xFF == 0, 10)
+        d.release("jog_touch")
+        time.sleep(0.6)
+        d.key("vinyl", dur=150)
+        assert wait(lambda: d.rb(VINYL) == 0, 10)
+        d.hold("jog_touch")
+        time.sleep(1)
+        assert d.rb(on) == 0                                              # VINYL disarmed it

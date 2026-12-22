@@ -8,7 +8,7 @@
 * dsp_echo_send: pool 0x0C014EDC (dsp_build_runtime_shi_command 0x0C005D54), DjControlTask's runtime
   SHI send in deck playback, read only by the mov.l at 0x0C014E08: the shared c850_shi_send (jog_fx),
   whose hook dsp_echo_pre_send (payload/dsp_echo.c) puts the delay for the tempo in word 0.
-* dsp_echo_keys: BEAT SELECT + REV in CDJ jog mode, on the shared key filter of c850_ui (pool 0x0C0ED038).
+* dsp_echo_keys: BEAT SELECT + REV in CDJ jog mode arms the echo, on the shared key filter of c850_ui (pool 0x0C0ED038).
 * dsp_echo_flash: ECHO ON / ECHO OFF on the dot matrix (c850_ui_flash_hook, the shared span).
 """
 from dsppatch import DspMod

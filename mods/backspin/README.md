@@ -10,7 +10,7 @@ Prototype, default off, USB only. Tested in the emulator only, not on a real dec
 | the same while paused or already in reverse | `NO SPIN` |
 | PLAY/PAUSE during the spin | the spin ends and the deck pauses; the next PLAY goes forward from there |
 | PLAY, CUE, a search, a touch of the jog or CDJ jog mode while the echo dies away | the echo ends and the deck does as always |
-| CDJ jog mode: BEAT SELECT + REV | no backspin: switches the echo on and off with `dsp_echo` in the build, else REV reverses as in stock |
+| CDJ jog mode: BEAT SELECT + REV | no backspin: arms the jog's echo with `dsp_echo` in the build, else REV reverses as in stock |
 | REV alone | stock |
 
 The beats follow the track's BPM and the pitch fader (130 BPM if the track has none). The jog effects

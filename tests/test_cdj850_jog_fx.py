@@ -53,7 +53,7 @@ POOLS = [(0x0C0ED038, 0x0C0DD492, 0x0C0ECEFC, "c850_ui_keys", False),
 SEND_B = 0x0C0159BC                  # the USB-audio (mode 2) send: left stock
 RX_POOL, RX_RAW, RX_POOL_READER = 0x0C0D62EC, 0x0CE6C960, 0x0C0D610E
 WORD0 = 0x0CE6C938
-JET, WAH, BUBBLE, TRANS, ROLL = 1, 2, 3, 4, 5
+JET, WAH, BUBBLE, TRANS, ROLL, ECHO = 1, 2, 3, 4, 5, 6
 GAIN_Q8, DECAY_Q8 = 32, 285
 JF_FREE_MS = 48
 
@@ -266,6 +266,54 @@ def test_vinyl_mode_scratch_effects_sound_while_held_at_a_fixed_depth(effect, he
     assert r["bits"] == hold
     r = f.step(30, touch=True)
     assert r["bits"] == held
+
+
+@needs_toolchain
+def test_echo_sounds_while_held_or_on_hold_and_hides_only_the_touched_jog():
+    f = Frames(ECHO)
+
+    def call(name, *args):
+        cpu = Sh2a(f.mem)
+        cpu.r[15] = 0x0DDFFF00
+        for i, a in enumerate(args):
+            cpu.r[4 + i] = a
+        cpu.run(f.sym(name), Sh2a.RET)
+        return cpu.r[0]
+    s0 = f.step()["shown"]
+    assert not call("jog_fx_echo_sounds") and call("jog_fx_led_bits", 250) == 7     # selected: lit
+    r = f.step(40, touch=True)
+    assert call("jog_fx_echo_sounds") and r["bits"] == 0 and r["acc"] == 0           # dsp_echo sends the bits
+    assert r["shown"] == s0 and r["period"] == 0 and r["btn"] == 0x0100              # no pitch bend
+    assert (call("jog_fx_led_bits", 0), call("jog_fx_led_bits", 250)) == (7, 0)      # sounding: blinks
+    r = f.step(30)
+    assert not call("jog_fx_echo_sounds") and (r["shown"] - s0) & 0xFFFF == 30       # released: stock bends
+    f.set("jog_fx_hold", 1)
+    f.step()
+    assert call("jog_fx_echo_sounds")
+    f.set("jog_fx_running", 0)                                                       # paused
+    assert not call("jog_fx_echo_sounds")
+
+
+@needs_toolchain
+def test_the_echo_key_brings_fx_mode_and_takes_it_away_again():
+    f = Frames(0)
+    f.mem.add(0x0C9D2000, bytes(0x10000))
+    for a in (0x0C7F6000, 0x0CE6C000, 0x0CE6D000):
+        f.mem.add(a, bytes(0x1000))
+    f.mem.add(0x0CE49F00, bytes(0x100))
+
+    def key():
+        cpu = Sh2a(f.mem)
+        cpu.r[15] = 0x0DDFFF00
+        cpu.run(f.sym("jog_fx_echo_key"), Sh2a.RET)
+        return tuple(f.mem.read(f.sym(n), 1)[0] for n in ("jog_fx_effect", "ui_jog_fx_armed", "jog_fx_hold"))
+    assert key() == (ECHO, 1, 0)
+    f.set("jog_fx_hold", 1)
+    assert key() == (0, 0, 0)                          # HOLD goes with it
+    f.set("ui_jog_fx_armed", 1)                        # FX mode armed by its own combo stays
+    f.set("jog_fx_effect", JET)
+    assert key() == (ECHO, 1, 0)
+    assert key() == (0, 1, 0)
 
 
 @needs_toolchain

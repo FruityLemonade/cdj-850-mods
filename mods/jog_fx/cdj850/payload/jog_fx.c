@@ -93,6 +93,13 @@
  * cycles gives up. The touch does not brake: the jog is masked as for the
  * other effects.
  *
+ * ECHO (CDJ jog mode, with the dsp_echo mod in the build). BEAT SELECT + REV
+ * selects it, or turns it off again, and arms FX mode if that was off, so BEAT 8
+ * is HOLD; FX mode armed that way goes off with the echo. It sounds while the
+ * platter is held or on HOLD. Turns while held set nothing and are hidden, as
+ * ROLL's. dsp_echo reads jog_fx_echo_sounds before each send and puts the delay
+ * in word 0; this file writes no bits for it. VINYL jog mode turns it off.
+ *
  * Off: FX mode disarmed (also by hot-cue mode), the source or the track
  * (length) changes; TRANS on CD when the jog mode goes to CDJ (ROLL is USB
  * only). Not playing or looping (state 3, or 4 on USB: on CD 4 is a pause)
@@ -111,6 +118,7 @@
 #define JF_BUBBLE           3u
 #define JF_TRANS            4u
 #define JF_ROLL             5u
+#define JF_ECHO             6u
 
 /* ROLL: a stock loop the mod wraps, read faster or slower by the DSP (word 0 0x0300) */
 #define JF_ROLL_BPM0        1300u       /* tenths when the deck has no BPM (the CDJ-400's 130.0) */
@@ -176,6 +184,7 @@ volatile u32 jog_fx_roll_ms0;           /* tick at the first block */
 volatile u32 jog_fx_roll_tshadow;       /* the clock's shadow at the landing */
 volatile u32 jog_fx_roll_mt_clears;     /* sends with Master Tempo cleared */
 
+static u8 jf_echo_armed;                /* FX mode was armed by the echo's combo: goes off with it */
 static u8 jf_seeded;
 static u8 jf_vinyl_at;                  /* jog mode when the effect was picked */
 static u8 jf_source_at;
@@ -280,11 +289,12 @@ u32 jog_fx_frame(u8 *f, u32 now_ms, u32 vinyl)
         jog_fx_acc = 0;
         jog_fx_engaged = 0;
         jog_fx_vinyl_on = (u8)(touched || jog_fx_hold);
-    } else if (jog_fx_effect == JF_ROLL) {
+    } else if (jog_fx_effect == JF_ROLL || jog_fx_effect == JF_ECHO) {
         /* only turns while touched count (and are hidden); release clears,
-         * and untouched turns bend as stock */
+         * and untouched turns bend as stock. The echo has no depth */
         mask = touched;
-        jog_fx_acc = touched ? jf_add(delta) : 0;
+        jog_fx_engaged = 0;
+        jog_fx_acc = touched && jog_fx_effect == JF_ROLL ? jf_add(delta) : 0;
     } else {
         /* CDJ mode JET, WAH (effect_jog_update_3f4f8): a touch arms the
          * depth, turns move it, and once the hand is off and the jog stopped
@@ -328,6 +338,40 @@ static void jf_select(u32 effect)
     jog_fx_selects++;
 }
 
+/* FX mode goes off with the echo if the echo's combo had armed it. */
+static void jf_echo_disarm(void)
+{
+    if (jf_echo_armed) {
+        c850_ui_set_jog_fx_armed(0);
+        jog_fx_hold = 0;
+    }
+    jf_echo_armed = 0;
+}
+
+/* dsp_echo asks before each send (weak there): the echo sounds while the platter is held or on HOLD. */
+int jog_fx_echo_sounds(void)
+{
+    return jog_fx_running && jog_fx_effect == JF_ECHO && (jog_fx_touched || jog_fx_hold);
+}
+
+/* BEAT SELECT + REV in CDJ jog mode, from dsp_echo's key filter (weak there). */
+void jog_fx_echo_key(void)
+{
+    if (jog_fx_effect == JF_ECHO) {
+        jog_fx_effect = JF_NONE;
+        jf_echo_disarm();
+        c850_ui_flash("ECHO OFF");
+        return;
+    }
+    if (!c850_ui_jog_fx_armed()) {
+        c850_ui_set_jog_fx_armed(1);
+        jog_fx_hold = 0;
+        jf_echo_armed = 1;
+    }
+    jf_select(JF_ECHO);
+    c850_ui_flash("ECHO ON");
+}
+
 static void jf_off_conditions(void)
 {
     if (jog_fx_effect == JF_NONE)
@@ -337,6 +381,7 @@ static void jf_off_conditions(void)
         jog_fx_effect = JF_NONE;
         jog_fx_acc = 0;
         jog_fx_hold = 0;                /* a new start: HOLD does not carry over */
+        jf_echo_disarm();
         return;
     }
     if (C850_JOG_MODE_VINYL != jf_vinyl_at) {
@@ -353,6 +398,10 @@ static void jf_off_conditions(void)
             e = JF_TRANS, name = "TRANS";
         else if (e == JF_TRANS && !v)
             e = C850_IS_USB_MODE == 1u ? JF_ROLL : JF_NONE, name = e ? "ROLL" : "ROLL: USB ONLY";
+        else if (e == JF_ECHO && v) {
+            e = JF_NONE, name = "ECHO OFF";
+            jf_echo_disarm();
+        }
         jog_fx_effect = (u8)e;
         jog_fx_acc = 0;
         jog_fx_engaged = 0;
@@ -694,7 +743,7 @@ u32 jog_fx_led_passes;
 
 /* The BEAT LED nibble for FX mode: BEAT 1 JET/BUBBLE, BEAT 2 WAH, BEAT 4
  * ROLL/TRANS, lit while selected and blinking while the effect sounds (word-0
- * bits on), BEAT 8 HOLD. */
+ * bits on), BEAT 8 HOLD. ECHO: BEAT 1, 2 and 4 together. */
 u32 jog_fx_led_bits(u32 now)
 {
     u32 e = jog_fx_effect, m = 0;
@@ -705,7 +754,9 @@ u32 jog_fx_led_bits(u32 now)
         m = 2u;
     else if (e == JF_TRANS || e == JF_ROLL)
         m = 4u;
-    if (m && jog_fx_w0 && (now / JF_LED_BLINK_MS) & 1u)
+    else if (e == JF_ECHO)              /* no key of its own: the three effect keys */
+        m = 7u;
+    if (m && (jog_fx_w0 || jog_fx_echo_sounds()) && (now / JF_LED_BLINK_MS) & 1u)
         m = 0;
     if (jog_fx_hold)
         m |= 8u;
@@ -737,6 +788,7 @@ u32 jog_fx_leds(u32 a, u32 b, u32 c, u32 d)
 
 static void jf_effect_key(u32 effect, const char *name)
 {
+    jf_echo_armed = 0;                  /* FX mode is in use for itself now */
     if (jog_fx_effect == effect) {
         jog_fx_effect = JF_NONE;
         jog_fx_acc = 0;
@@ -755,6 +807,7 @@ static void jog_fx_key_filter(const u16 *k, const u16 *p, u16 *own)
     if (c850_ui_shift_k1(k, p, own, C850_K1_VINYL)) {
         int on = !c850_ui_jog_fx_armed();
 
+        jf_echo_armed = 0;
         c850_ui_set_jog_fx_armed(on);
         if (!on) {
             jog_fx_effect = JF_NONE;

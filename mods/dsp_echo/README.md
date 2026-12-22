@@ -5,10 +5,16 @@ every boot (SHI, segment 4 = `P:0000..0EEF`), so it can be patched like MAIN its
 
 | On the deck | What happens |
 |---|---|
-| CDJ jog mode: hold BEAT SELECT, press REV | the echo goes on (`ECHO ON`), the same again: off (`ECHO OFF`). Off at power-on, not saved |
-| change to VINYL jog mode | the echo goes off |
+| CDJ jog mode: hold BEAT SELECT, press REV | the echo is armed (`ECHO ON`), the same again: disarmed (`ECHO OFF`). Off at power-on, not saved |
+| touch the jog while the track plays | the echo sounds until the release. Turning the jog changes nothing in it |
+| BEAT 8 while armed (needs [`jog_fx`](../jog_fx/README.md) in the build) | `HOLD ON`: the echo goes on without a hand on the jog; again: `HOLD OFF` |
+| change to VINYL jog mode | the echo is disarmed |
 | VINYL jog mode: hold BEAT SELECT, press REV | not the echo's: [`backspin`](../backspin/README.md), which uses the echo for its tail, or stock |
-| a jog effect of `jog_fx` while the echo is on | the effect sounds, the echo waits until it is off |
+
+With `jog_fx` the echo is one of its effects: one effect at a time, a new track disarms it, turns of the
+touched jog do not bend the pitch, and the BEAT keys are effect keys while it is armed. The combo arms FX
+mode for that if it was off, and takes it away again. BEAT 1, 2 and 4 are lit together while the echo is
+armed and blink while it sounds. Without `jog_fx` there is no HOLD and a turn bends the pitch as in stock.
 
 ## What it does
 

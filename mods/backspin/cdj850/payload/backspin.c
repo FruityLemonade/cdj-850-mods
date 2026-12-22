@@ -216,7 +216,7 @@ static int bs_start(void)
 
 static void backspin_key_filter(const u16 *k, const u16 *p, u16 *own)
 {
-    /* CDJ jog mode: the two keys are dsp_echo's switch, or stock's */
+    /* CDJ jog mode: the two keys are dsp_echo's, or stock's */
     if (C850_JOG_MODE_VINYL == 1u && c850_ui_shift(k, p, own, C850_K0_REV)) {
         if (bs_phase == BS_IDLE && !bs_start()) {
             backspin_refused++;

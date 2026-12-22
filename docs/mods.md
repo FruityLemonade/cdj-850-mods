@@ -34,7 +34,7 @@ it on. All of them target CDJ-850 MAIN 1.13.
 | [`bpm_probe`](../mods/bpm_probe/README.md) | Hardware probe: the BPM box shows 199 and the frame digits cycle 75–99 (a test of the display segments on one deck). |
 | [`dsp_probe`](../mods/dsp_probe/cdj850/patch.py) | DSP56371 segment probe: routes a main-loop NOP slot in the audio DSP program through an unused vector subroutine (`P:$0080`). |
 | [`backspin`](../mods/backspin/README.md) | Prototype backspin (USB, emulator tested only): BEAT SELECT + REV in VINYL jog mode throws the track back at about 4x for two beats under a closing low-pass, then pauses the deck where the record came to rest (with `dsp_echo` an echo dies away over the pause). |
-| [`dsp_echo`](../mods/dsp_echo/README.md) | DSP56371 echo prototype: a 0.5-feedback echo of half a beat at the end of the audio DSP output path; MAIN keeps the delay on the track BPM and pitch. BEAT SELECT + REV in CDJ jog mode switches it on and off (`ECHO ON` / `ECHO OFF`); `backspin` uses it for its tail. |
+| [`dsp_echo`](../mods/dsp_echo/README.md) | DSP56371 echo prototype: a 0.5-feedback echo of half a beat at the end of the audio DSP output path; MAIN keeps the delay on the track BPM and pitch. BEAT SELECT + REV in CDJ jog mode arms it (`ECHO ON` / `ECHO OFF`); it sounds while the jog is touched, or on `jog_fx`'s HOLD (BEAT 8); `backspin` uses it for its tail. |
 
 See [CDJ-850 Reverse Engineering & Modding Reference](cdj850-modding.md) for the CDJ-850's memory map, code cave, DSP56371 SHI segments, and modding guide.
 
