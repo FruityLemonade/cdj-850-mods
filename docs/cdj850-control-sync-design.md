@@ -713,7 +713,7 @@ Step two compiled payload instances on `tests/sh2a.py` with a 1 ms virtual wire 
      return, since `JA2002` Sleeve is `CONT2`, not `GNDD`), then link `CONTROL` jacks with a
      3.5 mm mono TS cable.
    - Use **`UTILITY` → `CONTROL DIAG`** (appears right after `CONTROL SYNC` when `ON`) for zero-load
-     on-deck verification of what the SH7263 itself sees on `PF15` (`CONTI1`), cycling 6 pages on
+     on-deck verification of what the SH7263 itself sees on `PF15` (`CONTI1`), cycling 7 pages on
      encoder press:
      - Page 0: `TR <last>/<max> <R> P:<H|L>` — TX release RC rise time (`ms`, also recorded when
        `t_rise > 35 ms` alongside collision `X:<x>`), role (`L`/`M`/`F`), live `PF15` level.
@@ -722,7 +722,11 @@ Step two compiled payload instances on `tests/sh2a.py` with a 1 ms virtual wire 
      - Page 3: `L:<last> S:<stop> C:<claim>` — last RX/fault, `STOP`, and `CLAIM` widths (`--`).
      - Page 4: `BAD:0 F:<f> X:<x>` (or `B:<n>(<w>) F:<f> X:<x>`) — unclassified deadband pulses,
        stuck-LOW faults, and TX collisions.
-     - Page 5: `RESET STATS` — zeros all `csync_tel_*` / `csync_rx_*` counters and returns to Page 0.
+     - Page 5: `M:<bpm> <ms>ms` / `F:<bpm> <ms>ms` / `BPM --.-- --ms` — live TX (master) or decoded
+       RX (follower) BPM and beat period.
+     - Page 6: `RESET STATS` — zeros all `csync_tel_*` / `csync_rx_*` counters and returns to Page 0.
+   - Real-hardware bench result (CDJ-850): `TR 12/12 ms`, `BT 15–16 ms`, `DB 51–52 ms`, `S:91 ms`,
+     `BAD:0 X:0` (13–24 ms margin on every classified window; `CLAIM` check pending).
    - Optionally scope `CONT1` (Tip) referenced to RCA `GNDA`/`GNDD` during stock Relay Play (`100 ms`
      active-LOW) and during `4 / 40 / 80 / 165 ms` mod pulses; confirm `< 0.3 ms` fall time,
      `τ_rise ≈ 24.2 ms` (`t_rise ≈ 15 ms` typical, within `8..28 ms`), and clean classification.

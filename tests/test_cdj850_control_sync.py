@@ -769,6 +769,25 @@ def test_pulse_width_telemetry_and_diag_utility_item(csync_payload):
     assert a.role() == ROLE_MASTER
     assert b.role() == ROLE_FOLLOWER
 
+    # Page 5 shows live TX (master) and decoded RX (follower) BPM + beat period.
+    a.mem.write(CURSOR, b"\x09")
+    b.mem.write(CURSOR, b"\x09")
+    for _ in range(5):
+        _call(p, a.mem, "c850_ui_utility_select", 3, 9)
+        _call(p, b.mem, "c850_ui_utility_select", 3, 9)
+    a_title, a_bpm = _util_rows(p, a.mem)
+    b_title, b_bpm = _util_rows(p, b.mem)
+    assert a_title == "CONTROL DIAG" and a_bpm.startswith("M:128.00 ") and a_bpm.endswith("ms"), a_bpm
+    a_ms = int(a_bpm.split()[1][:-2])
+    assert 468 <= a_ms <= 470, a_bpm
+    assert b_title == "CONTROL DIAG" and b_bpm.startswith("F:") and b_bpm.endswith("ms"), b_bpm
+    b_bpm_val = float(b_bpm.split()[0][2:])
+    b_ms = int(b_bpm.split()[1][:-2])
+    assert 127.60 <= b_bpm_val <= 128.40 and 468 <= b_ms <= 470, b_bpm
+    # Advance Page 5 -> 6 -> 0 (resets B before pause/claim test below, so just reset A and B pages cleanly).
+    for d in (a, b):
+        d.mem.write(_sym(p, "csync_diag_page"), b"\x00")
+
     # Pause Deck A so Deck B receives STOP (80 + 18 = 98 ms).
     a.set_play(False)
     for t in range(3800, 4100):
@@ -827,6 +846,8 @@ def test_pulse_width_telemetry_and_diag_utility_item(csync_payload):
     _call(p, b.mem, "c850_ui_utility_select", 3, 9)
     assert _util_rows(p, b.mem) == ("CONTROL DIAG", "B:1(36) F:1 X:0")
     _call(p, b.mem, "c850_ui_utility_select", 3, 9)
+    assert _util_rows(p, b.mem) == ("CONTROL DIAG", "BPM --.-- --ms")
+    _call(p, b.mem, "c850_ui_utility_select", 3, 9)
     assert _util_rows(p, b.mem) == ("CONTROL DIAG", "RESET STATS")
 
     # Reset clears all telemetry and RX counters and returns to Page 0.
@@ -836,6 +857,7 @@ def test_pulse_width_telemetry_and_diag_utility_item(csync_payload):
         "csync_tel_rx_last_w", "csync_tel_beat_min", "csync_tel_beat_max",
         "csync_tel_db_min", "csync_tel_db_max", "csync_tel_stop_w", "csync_tel_claim_w",
         "csync_tel_rx_unclass", "csync_tel_rx_unclass_w",
+        "csync_tel_tx_bpm100", "csync_tel_tx_period_ms",
         "csync_rx_beats", "csync_rx_downbeats", "csync_rx_stops",
         "csync_rx_claims", "csync_rx_collisions", "csync_rx_faults",
     ):

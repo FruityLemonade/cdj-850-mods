@@ -53,12 +53,15 @@ reports the exact `PF15` (`CONTI1`) pulse widths and RC rise times measured by t
 | 2 | `DB <min>-<max> #<cnt>` | Received `DOWNBEAT` pulse widths (`ms`) and count (`DB --/-- #0` when empty) |
 | 3 | `L:<last> S:<stop> C:<claim>` | Last RX/fault width, last `STOP` width, last `CLAIM` width (`--` when 0) |
 | 4 | `BAD:0 F:<f> X:<x>` / `B:<n>(<w>) F:<f> X:<x>` | Unclassified deadband pulses (and last width), stuck-LOW faults, TX collisions |
-| 5 | `RESET STATS` | Press encoder to zero all counters and return to Page 0 |
+| 5 | `M:<bpm> <ms>ms` / `F:<bpm> <ms>ms` / `BPM --.-- --ms` | Live TX (master) or decoded RX (follower) BPM and beat period |
+| 6 | `RESET STATS` | Press encoder to zero all counters and return to Page 0 |
 
 - **Single-deck RC rise check:** enable `CONTROL SYNC`, play a gridded track, and read Page 0
   (`TR <last>/<max>`); if `t_rise > 35 ms`, Page 0 still shows the measured rise time alongside
   `X:<x>` on Page 4.
 - **Two-deck pulse-width check:** connect both decks with the 3.5 mm TS cable and shared RCA
-  ground, play/pause/claim on the master, and inspect Pages 1–4 on the follower.
+  ground, play/pause/claim on the master, and inspect Pages 1–5 on the follower.
+- **Measured on real CDJ-850 hardware:** `TR 12/12 ms`, `BT 15–16 ms`, `DB 51–52 ms`, `S:91 ms`,
+  `BAD:0 X:0` (`11–12 ms` rise time with `1 ms` jitter; `13–24 ms` margin inside every window).
 
 See [docs/cdj850-control-sync-design.md](../../docs/cdj850-control-sync-design.md) for full details.

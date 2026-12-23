@@ -61,6 +61,8 @@ volatile u32 csync_tel_stop_w;
 volatile u32 csync_tel_claim_w;
 volatile u32 csync_tel_rx_unclass;
 volatile u32 csync_tel_rx_unclass_w;
+volatile u32 csync_tel_tx_bpm100;
+volatile u32 csync_tel_tx_period_ms;
 
 /* ISR <-> playertask shared state. */
 static volatile u8 csync_isr_enabled;
@@ -157,6 +159,8 @@ static void csync_tel_reset(void)
     csync_tel_claim_w = 0u;
     csync_tel_rx_unclass = 0u;
     csync_tel_rx_unclass_w = 0u;
+    csync_tel_tx_bpm100 = 0u;
+    csync_tel_tx_period_ms = 0u;
     csync_rx_beats = 0u;
     csync_rx_downbeats = 0u;
     csync_rx_stops = 0u;
@@ -416,10 +420,16 @@ static void csync_clear_follower(void)
 
 static void csync_reset_all(void)
 {
+    u32 sr;
+
     csync_clear_tx_due();
     csync_clear_follower();
+    sr = c850_irq_save();
     csync_role = CSYNC_ROLE_LISTENING;
     csync_tx_beats = 0u;
+    csync_tel_tx_bpm100 = 0u;
+    csync_tel_tx_period_ms = 0u;
+    c850_irq_restore(sr);
     pt_last_synth_ms = 0u;
 }
 
@@ -486,15 +496,21 @@ static void csync_enter_master(u32 now)
 
 static void csync_enter_listening(u32 now, int emit_stop)
 {
+    u32 sr;
+
     if (emit_stop)
         csync_tx_cmd(CSYNC_TX_STOP_MS, 1);
     else
         csync_clear_tx_due();
     csync_clear_follower();
+    sr = c850_irq_save();
     csync_role = CSYNC_ROLE_LISTENING;
     csync_tx_beats = 0u;
     csync_revision ^= 1u;
+    csync_tel_tx_bpm100 = 0u;
+    csync_tel_tx_period_ms = 0u;
     pt_last_beat_ms = now;
+    c850_irq_restore(sr);
 }
 
 static void csync_set_deadline(u32 now, u32 due_ms, u8 len_ms)
@@ -843,6 +859,12 @@ void csync_sync_tick(int usbb_owns)
         if (!playing_gridded) {
             csync_enter_listening(now, 1);
         } else {
+            u32 bpm100 = 0u, clk = usbb_phase_sample(&bpm100);
+            u32 sr = c850_irq_save();
+
+            csync_tel_tx_bpm100 = bpm100;
+            csync_tel_tx_period_ms = clk & 0xFFFFu;
+            c850_irq_restore(sr);
             csync_update_tx_deadline(now);
         }
     }
@@ -895,6 +917,20 @@ static u32 csync_buf_opt(char *dst, u32 pos, u32 cap, int valid, u32 val, u32 ma
                  : csync_buf_str(dst, pos, cap, "--");
 }
 
+static u32 csync_buf_bpm100(char *dst, u32 pos, u32 cap, u32 bpm100)
+{
+    if (bpm100 > 99999u)
+        bpm100 = 99999u;
+    pos = csync_buf_u32(dst, pos, cap, bpm100 / 100u, 999u);
+    pos = csync_buf_str(dst, pos, cap, ".");
+    if (pos + 1u < cap)
+        dst[pos++] = (char)('0' + (bpm100 / 10u) % 10u);
+    if (pos + 1u < cap)
+        dst[pos++] = (char)('0' + bpm100 % 10u);
+    dst[pos] = '\0';
+    return pos;
+}
+
 static u8 csync_diag_page;
 static u8 csync_diag_slot;
 static char csync_diag_buf[2][24];
@@ -906,6 +942,7 @@ static const char *csync_diag_utility_value(void)
     u32 role, rise_last, rise_max, rise_cnt;
     u32 rx_last, bmin, bmax, bcnt, dmin, dmax, dcnt;
     u32 stop_w, claim_w, unclass, unclass_w, faults, cols;
+    u32 peer_period, peer_bpm_x25, tx_bpm100, tx_period;
     u32 pf15_high;
     int same = 1;
     char *cur;
@@ -931,6 +968,10 @@ static const char *csync_diag_utility_value(void)
     unclass_w = csync_tel_rx_unclass_w;
     faults = csync_rx_faults;
     cols = csync_rx_collisions;
+    peer_period = csync_peer_period_ms;
+    peer_bpm_x25 = csync_peer_bpm_x25;
+    tx_bpm100 = csync_tel_tx_bpm100;
+    tx_period = csync_tel_tx_period_ms;
     pf15_high = (C850_PFPRL & C850_PF_CONTI1_BIT) != 0u;
     c850_irq_restore(sr);
 
@@ -992,6 +1033,31 @@ static const char *csync_diag_utility_value(void)
         pos = csync_buf_str(tmp, pos, sizeof tmp, " X:");
         csync_buf_u32(tmp, pos, sizeof tmp, cols, 99u);
         break;
+    case 5u:
+        if (role == CSYNC_ROLE_FOLLOWER) {
+            if (peer_period && peer_bpm_x25) {
+                pos = csync_buf_str(tmp, pos, sizeof tmp, "F:");
+                pos = csync_buf_bpm100(tmp, pos, sizeof tmp, peer_bpm_x25 * 4u);
+                pos = csync_buf_str(tmp, pos, sizeof tmp, " ");
+                pos = csync_buf_u32(tmp, pos, sizeof tmp, peer_period, 9999u);
+                csync_buf_str(tmp, pos, sizeof tmp, "ms");
+            } else {
+                csync_buf_str(tmp, pos, sizeof tmp, "F:--.-- --ms");
+            }
+        } else if (role == CSYNC_ROLE_MASTER) {
+            if (tx_period && tx_bpm100) {
+                pos = csync_buf_str(tmp, pos, sizeof tmp, "M:");
+                pos = csync_buf_bpm100(tmp, pos, sizeof tmp, tx_bpm100);
+                pos = csync_buf_str(tmp, pos, sizeof tmp, " ");
+                pos = csync_buf_u32(tmp, pos, sizeof tmp, tx_period, 9999u);
+                csync_buf_str(tmp, pos, sizeof tmp, "ms");
+            } else {
+                csync_buf_str(tmp, pos, sizeof tmp, "M:--.-- --ms");
+            }
+        } else {
+            csync_buf_str(tmp, pos, sizeof tmp, "BPM --.-- --ms");
+        }
+        break;
     default:
         csync_buf_str(tmp, pos, sizeof tmp, "RESET STATS");
         break;
@@ -1023,7 +1089,7 @@ static const char *csync_diag_utility_value(void)
 
 static void csync_diag_utility_select(void)
 {
-    if (csync_diag_page >= 5u) {
+    if (csync_diag_page >= 6u) {
         csync_tel_reset();
         csync_diag_page = 0u;
     } else {
