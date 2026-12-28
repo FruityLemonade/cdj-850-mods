@@ -24,7 +24,8 @@
  *                                 OUT endpoint addresses. A pending request
  *                                 is sent again.
  *   bulk IN  EP5 (0x85)           requests: magic 0x25609513, drive source,
- *                                 type (0 read, 1 write, 2 list), handle,
+ *                                 type (0 read, 1 write, 2 list, 3 shared
+ *                                 metadata, 4 eject), handle,
  *                                 byte offset, length, as one 28-byte packet;
  *                                 a write's data follows in 64-byte packets.
  *   bulk OUT EP4 (0x04)           replies: magic 0x67446698, error, handle,
@@ -42,10 +43,13 @@ enum {
     TIMEOUT_MS = 5000, CHORD_MS = 250, RELEASE_MS = 60,
     MAX_DRIVES = 8, NAME_UNITS = 32, MATRIX_ROWS = 3,
     DRIVE_BYTES = 4 + NAME_UNITS * 2, LIST_BYTES = 4 + MAX_DRIVES * DRIVE_BYTES,
-    COMPUTER_DRIVE = 1, LIVE_LIST = 1, SHARE_METADATA = 2,
+    COMPUTER_DRIVE = 1, LIVE_LIST = 1, SHARE_METADATA = 2, CAN_EJECT = 4,
+    /* Stock USB STOP takes about this long on a USB-A stick. */
+    EJECT_HOLD_MS = 1500, EJECT_WAIT_MS = 30000, EJECT_POLL_MS = 100, EJECT_POLLS = 10, EJECT_DRAIN = 64,
+    NOTICE_MS = 3000, SAFE_NOTICE_MS = 10000,
 };
 
-enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_HOST };
+enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_HOST, EJECTING };
 
 /* --- MAIN 1.13 --- */
 #define VOL0            ((u8 *)0x0C8167E0)      /* slot 0's volume, 0x1E4 bytes */
@@ -59,6 +63,8 @@ enum { MOUNTED, OFF, SWITCHING, LIST, MOUNTING, DETACHING, EXITING, SWITCH_VIA_H
 #define USB_MODE        C850_U32(0x0CEE505C)    /* 1 host (USB-A), 2 function (USB-B), 3 paused */
 #define PANEL_SOURCES   C850_U16(0x0CE6C992)    /* panel word 3, PC=1 USB=2 DISC=4 */
 #define PANEL_ENTER     (C850_U16(0x0CE6C98C) & 0x100u)
+#define PANEL_USB_STOP  (C850_U16(0x0CE6C98E) & 0x100u)
+#define K2_USB_STOP     8u
 #define SELECT_KEYS     C850_U16(0x0CE6CA32)    /* rotary press at bit 8 */
 #define ROTARY          C850_U16(0x0CE6CA36)
 #define ROTARY_PREV     C850_U16(0x0CE6CA38)
@@ -160,7 +166,12 @@ enum {
 };
 
 enum { REQUEST_MAGIC = 0x25609513, REPLY_MAGIC = 0x67446698, HELLO_MAGIC = 0x55444A4C };
-enum { NBD_READ = 0, NBD_WRITE = 1, GET_DRIVES = 2, EXCHANGE_METADATA = 3 };
+enum { NBD_READ = 0, NBD_WRITE = 1, GET_DRIVES = 2, EXCHANGE_METADATA = 3, EJECT = 4 };
+/* An eject request's sector: ask first, while the export is still mounted,
+ * then eject. The reply is one word. EJECT_NOW is repeated until it is not
+ * EJECT_BUSY. */
+enum { EJECT_ASK = 0, EJECT_NOW = 1 };
+enum { EJECT_BUSY = 1, EJECT_OK = 2, EJECT_IN_USE = 3, EJECT_FAILED = 4, EJECT_UNSUPPORTED = 5 };
 enum { IDLE, PENDING, POSTED, DONE };
 
 #define V32(vol, off)   (*(volatile u32 *)((vol) + (off)))
@@ -216,6 +227,16 @@ struct drive_row {
 };
 static struct drive_row drive_lists[2][MAX_DRIVES];
 static volatile unsigned drive_bank;
+static volatile unsigned can_eject;
+/* The drive USB STOP chose (UI task), until the poll task has ejected it. */
+static volatile unsigned eject_drive;
+static struct drive_row eject_row;
+static unsigned stop_state;
+static u32 stop_since, stop_seen;
+static u32 eject_deadline;
+static u32 eject_reply __attribute__((aligned(4)));
+static const char *volatile notice;
+static volatile u32 notice_until;
 
 static u8 wire_list[LIST_BYTES] __attribute__((aligned(4)));
 static u8 check_buf[SECTOR] __attribute__((aligned(4)));
@@ -1102,6 +1123,7 @@ static int fetch_drives(void)
             return -1;
     live_list = wire_list[1] & LIVE_LIST;
     share_metadata = wire_list[1] & SHARE_METADATA;
+    can_eject = wire_list[1] & CAN_EJECT;
     return count;
 }
 
@@ -1116,6 +1138,85 @@ static void poll_shared_media(void)
     packet = shared_media_prepare(&cursor);
     if (packet && !xfer(EXCHANGE_METADATA, usbb_link_drive, cursor, packet, SHARED_MEDIA_BYTES))
         shared_media_received();
+}
+
+static void show_notice(const char *text, u32 ms)
+{
+    u32 sr = irq_save();
+
+    notice_until = C850_TICK_MS + ms;
+    notice = text;
+    irq_restore(sr);
+}
+
+static int notice_shown(void)
+{
+    return notice && (s32)(C850_TICK_MS - notice_until) < 0;
+}
+
+/* Ends the eject and says how it went. */
+static void eject_done(unsigned result)
+{
+    show_notice(result == EJECT_OK ? "SAFE TO REMOVE" :
+                result == EJECT_IN_USE ? "STILL IN USE" :
+                result == EJECT_UNSUPPORTED ? "CANNOT EJECT" : "EJECT FAILED",
+                result == EJECT_OK ? SAFE_NOTICE_MS : NOTICE_MS);
+    eject_drive = 0;
+}
+
+static unsigned eject_call(unsigned step)
+{
+    if (xfer(EJECT, eject_drive, step, (u8 *)&eject_reply, sizeof(eject_reply)))
+        return EJECT_FAILED;
+    return eject_reply;
+}
+
+/* Whether the computer lets the mounted export go. Nothing has stopped yet, so
+ * a refusal leaves the deck playing. Cue edits and History entries that still
+ * wait to be sent go first: detaching drops them. */
+static int eject_allowed(void)
+{
+    unsigned i, result;
+    u32 cursor;
+    u8 *packet;
+
+    result = eject_call(EJECT_ASK);
+    if (result != EJECT_OK) {
+        eject_done(result);
+        return 0;
+    }
+    for (i = 0; shared_media_pending(); i++) {
+        packet = shared_media_prepare(&cursor);
+        if (i == EJECT_DRAIN ||
+            xfer(EXCHANGE_METADATA, usbb_link_drive, cursor, packet, SHARED_MEDIA_BYTES)) {
+            eject_done(EJECT_FAILED);
+            return 0;
+        }
+        shared_media_received();
+    }
+    return 1;
+}
+
+/* With the export detached here: the computer unmounts the stick. */
+static void eject_poll(void)
+{
+    unsigned i, result = EJECT_BUSY;
+
+    for (i = 0; i < EJECT_POLLS && result == EJECT_BUSY; i++) {
+        if (i)
+            delay_ms(EJECT_POLL_MS);
+        if (want_exit || lost_host || (s32)(C850_TICK_MS - eject_deadline) >= 0)
+            result = EJECT_FAILED;
+        else
+            result = eject_call(EJECT_NOW);
+    }
+    if (result == EJECT_BUSY)
+        return;
+    eject_done(result);
+    usbb_link_drives = 0;
+    cursor = 0;
+    list_retry = C850_TICK_MS;
+    usbb_link_status = LIST;
 }
 
 static void show_drives(unsigned count)
@@ -1215,6 +1316,12 @@ void *usbb_link_poll(int idx)
                 }
             }
         }
+        if (usbb_link_status == MOUNTED && eject_drive && !lost_host && !want_exit &&
+            eject_allowed()) {
+            /* The stock UI may be on the playback screen of the ejected stick. */
+            reopen_browse = 1;
+            usbb_link_status = DETACHING;
+        }
         if (usbb_link_status == DETACHING || lost_host || want_exit) {
             release_volume(1);
             if (live_list) {
@@ -1223,9 +1330,18 @@ void *usbb_link_poll(int idx)
                 list_retry = C850_TICK_MS;
             }
             usbb_link_status = LIST;
+            if (lost_host || want_exit) {
+                eject_drive = 0;
+            } else if (eject_drive) {
+                eject_deadline = C850_TICK_MS + EJECT_WAIT_MS;
+                usbb_link_status = EJECTING;
+            }
         } else if (share_metadata) {
             poll_shared_media();
         }
+        break;
+    case EJECTING:
+        eject_poll();
         break;
     case EXITING:
         if (USB_MODE == MODE_HOST) {
@@ -1266,6 +1382,9 @@ static void start_link(void)
     live_list = 0;
     share_metadata = 0;
     reopen_browse = 0;
+    can_eject = 0;
+    eject_drive = 0;
+    notice = 0;
     usbb_link_mount_error = 0;
     if (USB_MODE == MODE_HOST) {
         usbb_link_status = SWITCHING;
@@ -1373,6 +1492,63 @@ static int at_export_root(void)
     return 0;
 }
 
+enum { STOP_UP, STOP_HELD, STOP_USED };
+
+/* USB STOP held for EJECT_HOLD_MS, once a press. Reads the newest panel frame
+ * and bridges its bounces, as debounce_keys does. */
+static int stop_held(void)
+{
+    u32 now = C850_TICK_MS;
+
+    if (PANEL_USB_STOP) {
+        stop_seen = now;
+        if (stop_state == STOP_UP) {
+            stop_state = STOP_HELD;
+            stop_since = now;
+        } else if (stop_state == STOP_HELD && now - stop_since >= EJECT_HOLD_MS) {
+            stop_state = STOP_USED;
+            return 1;
+        }
+    } else if (now - stop_seen >= RELEASE_MS) {
+        stop_state = STOP_UP;
+    }
+    return 0;
+}
+
+/* The mounted export, or the highlighted one in the drive list. */
+static void start_eject(void)
+{
+    unsigned i, j, drive;
+    u32 sr;
+
+    if (usbb_link_status == LIST && notice_shown()) {
+        notice = 0;             /* the list is hidden: do not eject from it unseen */
+        return;
+    }
+    sr = irq_save();
+    if (can_eject && !eject_drive && usbb_link_drives && host_ready && !want_exit && !lost_host &&
+        (usbb_link_status == MOUNTED || usbb_link_status == LIST)) {
+        drive = usbb_link_status == MOUNTED ? usbb_link_drive
+                                            : drive_lists[drive_bank][cursor].source;
+        for (i = 0; i < usbb_link_drives; i++) {
+            const struct drive_row *row = &drive_lists[drive_bank][i];
+
+            if (row->source != drive)
+                continue;
+            eject_row.len = row->len;
+            for (j = 0; j < row->len; j++)
+                eject_row.name[j] = row->name[j];
+        }
+        notice = 0;
+        eject_drive = drive;
+        if (usbb_link_status == LIST) {
+            eject_deadline = C850_TICK_MS + EJECT_WAIT_MS;
+            usbb_link_status = EJECTING;
+        }
+    }
+    irq_restore(sr);
+}
+
 static void link_ui_tick(void)
 {
     unsigned enter = PANEL_ENTER;
@@ -1383,6 +1559,10 @@ static void link_ui_tick(void)
 
     enter_held = enter;
     source_keys();
+    if (stop_held())
+        start_eject();
+    if (usbb_link_status != OFF)
+        C850_K2 &= ~K2_USB_STOP;
     if (usbb_link_status == MOUNTED) {
         shared_media_tick();
         u32 now = C850_TICK_MS;
@@ -1425,10 +1605,12 @@ static void link_ui_tick(void)
         return;
     SELECT_KEYS &= ~0x100u;
     C850_K1 &= ~(C850_K1_BACK | C850_K1_BROWSE | C850_K1_INFO | C850_K1_TAG_LIST);
-    C850_K2 &= ~(C850_K2_MENU | 8u);
+    C850_K2 &= ~C850_K2_MENU;
     sr = irq_save();
     count = usbb_link_drives;
-    if (usbb_link_status == LIST && count && !want_exit && !lost_host) {
+    if (notice_shown() && usbb_link_status == LIST && (enter_edge || ROTARY != ROTARY_PREV)) {
+        notice = 0;             /* the first key only closes the message */
+    } else if (usbb_link_status == LIST && count && !want_exit && !lost_host) {
         next = (int)cursor + (s16)(ROTARY - ROTARY_PREV);
         cursor = next < 0 ? 0u : (unsigned)next >= count ? count - 1 : (unsigned)next;
         if (enter_edge && !C850_USB_MOUNTED) {
@@ -1456,16 +1638,21 @@ void usbb_link_display(void)
     irq_restore(sr);
     int mount_error = usbb_link_mount_error &&
                       (s32)(C850_TICK_MS - mount_error_until) < 0;
-    int list = state == LIST && count && !mount_error;
+    const char *text = notice;
+    int noticed = notice_shown() && (state == MOUNTED || state == LIST);
+    int named = noticed || state == EJECTING;
+    int list = state == LIST && count && !mount_error && !noticed;
 
-    if (state == OFF || state == MOUNTED) {
+    if (state == OFF || (state == MOUNTED && !noticed)) {
         if (displayed)
             C850_U32(0x0C9D1254) = 1;
         displayed = 0;
         display_build_rows();
         return;
     }
-    message = state == MOUNTING || state == DETACHING ? "PLEASE WAIT" :
+    message = noticed ? text :
+              state == EJECTING ? "EJECTING" :
+              state == MOUNTING || state == DETACHING ? "PLEASE WAIT" :
               state == EXITING ? "USB" :
               mount_error ? "CANNOT MOUNT" : "NO DEVICE";
     for (i = 0; i < MATRIX_ROWS; i++) {
@@ -1483,6 +1670,10 @@ void usbb_link_display(void)
             for (j = 0; j < len; j++)
                 row[5 + j] = drives[index].name[j];
             row[4] = len;
+        } else if (named && i == 0) {
+            for (j = 0; j < eject_row.len; j++)
+                row[5 + j] = eject_row.name[j];
+            row[4] = j;
         } else if (!list && i == 1) {
             row[0] |= 0x10;
             for (j = 0; message[j]; j++)

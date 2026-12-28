@@ -93,6 +93,7 @@ Both builds include the firmware half of [USBdjLink](https://github.com/FruityLe
 2. Connect the deck's rear USB-B port to the computer with a USB A-to-B cable.
 3. Press **USB** and **PC** together. The deck lists the bridge's drives.
 4. Turn and push the rotary selector to open one in the normal rekordbox browser. **BACK** at its top menu returns to the list; **USB** alone returns to the top USB port.
+5. With the bridge on Linux, such as a Raspberry Pi, hold **USB STOP** for about two seconds before pulling a stick, and wait for `SAFE TO REMOVE` ([messages](https://github.com/FruityLemonade/USBdjLink#eject-a-stick)).
 
 **How it works.** On **USB+PC** the mod switches the deck's single USB controller to the rear port while keeping the deck a player, and adds a vendor interface the bridge talks to. The deck mounts the selected drive as its normal USB drive, and every sector its stock file system reads is sent to the bridge as a block request and answered from the computer. With several decks on one bridge, memory cues, the Tag List and History are shared, INFO page 2 shows the other deck's beat phase, and **BEAT SELECT + TEMPO** or **BEAT SELECT + INFO** syncs tempo or beats. The full explanation is in [How USBdjLink works](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md); the firmware side is described in [docs/usbb-link-firmware.md](docs/usbb-link-firmware.md).
 
