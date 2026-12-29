@@ -10,8 +10,9 @@ four pool-word redirects, no cave bytes. docs/cdj350.md, "INFO pages".
 * info_order_page1: pool 0x0C06842C (the album getter 0x0C06C3F8, read at
   0x0C068392 on INFO page 1): "128.23 8A", or "RATING ***" on the sub-page.
 * info_order_scroll: pool 0x0C0C9048 (info_page_scroll 0x0C0D664A, read at
-  0x0C0C8F8A): page 1 takes a second rotary step (the rating sub-page)
-  before the stock page 2 (phase meter).
+  0x0C0C8F8A), through payload/common/c350_info.c (shared with waveform):
+  page 1 takes a second rotary step (the rating sub-page) before the stock
+  page 2 (phase meter).
 * info_order_meta: pool 0x0C051AEC (the DB server's track-row fetch
   0x0C0719A4, read at 0x0C051A32 in the 0x2002 builder 0x0C0519D0): notes
   each track's rating (row +0x1C) and key name (key id at row +0x2C, looked
@@ -19,6 +20,8 @@ four pool-word redirects, no cave bytes. docs/cdj350.md, "INFO pages".
   fields, none of them the key or rating).
 """
 from sigpatch import Anchor, PoolRedirect
+
+PAYLOAD_COMMON = ('c350_info',)
 
 
 def _redirect(what, sig, index, old, routine):
@@ -42,7 +45,7 @@ MODS = {
     'info_order_scroll': _redirect(
         'INFO order: the rating sub-page after page 1',
         [0x34F1, 0x4018, 0x35F1, 0x401C, 0xDD2E, 0xD32F, 0x434B], 5,
-        0x0C0D664A, 'info_order_scroll'),
+        0x0C0D664A, 'c350_info_scroll'),
     # 0x0C051A2C: mov.l @(112,r15),r4; mov r15,r5; mov.l @(0x0C051AEC),r8; jsr @r8; add #40,r5
     'info_order_meta': _redirect(
         'INFO order: note each track\'s rating and key name in the DB server',

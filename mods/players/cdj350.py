@@ -45,4 +45,6 @@ GATED_BOOT_POOLS = frozenset((
     0x0C0F92CC, 0x0C0F92D4, 0x0C0F92DC, 0x0C0F94D0, 0x0C0F94F4,
     # usbb_link USB-B IRQ and FL text copy words (service-mode updates run stock)
     0x0C0F6304, 0x0C06901C,
+    # waveform: the display pass's word for the phase meter (read at 0x0C05FC74)
+    0x0C05FCB4,
 ))

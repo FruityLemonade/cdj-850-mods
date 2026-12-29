@@ -16,7 +16,7 @@
  *
  * Integer only (no FPU).
  */
-#include "c350.h"
+#include "c350_info.h"
 
 volatile u32 info_order_on = 1;
 
@@ -342,7 +342,7 @@ u32 info_order_page1(int track)
     return (u32)io_row;
 }
 
-/* Pool 0x0C0C9048 (read at 0x0C0C8F8A): the INFO rotary. Page 1 gets a
+/* The INFO rotary (common/c350_info.c, pool 0x0C0C9048). Page 1 gets a
  * second step (the rating) before the stock page 2. The caller asks for a
  * redraw while the page is 0 or 1. */
 void info_order_scroll(u32 dir, u32 steps)
