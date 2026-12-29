@@ -639,9 +639,10 @@ static int hc_ring_sector(u32 f, u32 *out)
     return 1;
 }
 
-/* Land on frame f while playing; 1 = done. */
-static int hc_jump_in_ring(u32 f)
+/* Land on block blk (1/7 frame) while playing; 1 = done. */
+static int hc_jump_in_ring(u32 blk)
 {
+    u32 f = blk / C850_BLOCKS_PER_FRAME;
     u32 s, sr, ptr;
 
     if (!hot_cues_instant || C850_LOOP_ACTIVE != 0 || HC_SEG_SOURCE != 0xFFFFFFFFu)
@@ -653,7 +654,8 @@ static int hc_jump_in_ring(u32 f)
         return 0;
     hot_cues_instant_from = C850_PLAY_FRAME;
     sr = hc_irq_off();
-    HC_READ_PTR = C850_PCM_RING_BASE + s * C850_PCM_SECTOR_BYTES;
+    HC_READ_PTR = C850_PCM_RING_BASE + s * C850_PCM_SECTOR_BYTES +
+                  blk % C850_BLOCKS_PER_FRAME * HC_BLOCK_BYTES;
     HC_PLAY_SECTOR = (s16)s;
     hc_irq_restore(sr);
     hot_cues_instant_sector = s;
@@ -1157,18 +1159,82 @@ void hot_cues_pcm_write(u32 src, u32 n_longwords)
     }
 }
 
+/* ---- quantized call: a press just after a quantize point ----
+ *
+ * With quantize on, a point cue called up to a quarter of the quantize value
+ * after a point of the playing track was meant for that point: it lands on the
+ * cue plus the lateness, so the beat goes on where it was. In the ring that is
+ * one jump. The CALL path restarts at the cue itself; once the deck plays, the
+ * tick moves on by the lateness and the time the restart took, unless that
+ * would skip more than half a beat of the cue. An early press lands on the cue. */
+int quant_loops_late(u32 pos_block, u32 *late, u32 *beat) __attribute__((weak, noinline));
+int quant_loops_late(u32 pos_block, u32 *late, u32 *beat)
+{
+    (void)pos_block;
+    (void)late;
+    (void)beat;
+    return 0;
+}
+
+volatile u32 hot_cues_catchups;      /* calls that made up a late press */
+volatile u32 hot_cues_catchup_last;  /* blocks of the cue the last one skipped */
+static u8 hc_late_armed;             /* a CALL restart still has to catch up */
+static u32 hc_late, hc_late_max, hc_late_cue, hc_late_tick;
+
+static void hc_caught_up(u32 blocks)
+{
+    hot_cues_catchups++;
+    hot_cues_catchup_last = blocks;
+}
+
+static void hc_late_step(void)
+{
+    s32 speed;
+    u32 ms, pos, due;
+
+    if (!hc_late_armed)
+        return;
+    speed = 10000 + c850_effective_pitch();
+    ms = C850_TICK_MS - hc_late_tick;
+    /* 525 blocks a second at the fader's speed */
+    due = ms > 2000u || speed <= 0 ? 0xFFFFFFFFu : hc_late + ms * 21u * ((u32)speed / 25u) / 16000u;
+    if (due > hc_late_max) {
+        hc_late_armed = 0;            /* too much of the cue would be lost */
+        return;
+    }
+    if (C850_PLAYER_STATE != C850_STATE_PLAYING || C850_AUDIO_STATE != 3 ||
+        C850_AUDIO_REVERSE || C850_SPEED_SUBSTATE)
+        return;
+    pos = c850_read_pos();
+    if (pos < hc_late_cue || pos > hc_late_cue + hc_late_max)
+        return;                       /* the restart is not at the cue yet */
+    hc_late_armed = 0;
+    if (due > pos - hc_late_cue + 1u && hc_jump_in_ring(hc_late_cue + due))
+        hc_caught_up(due);
+}
+
 static void hc_jump(u32 n, u32 rec, u32 st)
 {
-    int in_cache;
+    u32 late = 0, beat = 0, cue;
+    int in_cache, on_point = 0;
 
+    hc_late_armed = 0;
     if (HC_REC_TO_ENTRY(rec, hc_entry) != 1) {
         hot_cues_failed++;
         return;
     }
+    cue = hc_entry[3] * C850_BLOCKS_PER_FRAME;
+    if (!(hc_entry[0] & 1u) && (st == C850_STATE_PLAYING || st == C850_STATE_LOOPING) &&
+        C850_AUDIO_STATE == 3 && !C850_AUDIO_REVERSE && !C850_SPEED_SUBSTATE)
+        on_point = quant_loops_late(c850_read_pos(), &late, &beat);
     if (!(hc_entry[0] & 1u) &&
         (st == C850_STATE_PLAYING || st == C850_STATE_PAUSED_CDJ || st == C850_STATE_CUED) &&
         C850_PLAYER_STATE == st) {
-        if (hc_jump_in_ring(hc_entry[3])) {
+        int caught = on_point && late && hc_jump_in_ring(cue + late);
+
+        if (caught || hc_jump_in_ring(cue)) {
+            if (caught)
+                hc_caught_up(late);
             hot_cues_jumps++;
             hot_cues_last_slot = n;
             hot_cues_last_in = hc_entry[3];
@@ -1207,6 +1273,13 @@ static void hc_jump(u32 n, u32 rec, u32 st)
     hot_cues_last_slot = n;
     hot_cues_last_in = hc_entry[3];
     hot_cues_last_out = (hc_entry[0] & 1u) ? hc_entry[4] : 0;
+    if (on_point) {
+        hc_late = late;
+        hc_late_max = beat / 2u;
+        hc_late_cue = cue;
+        hc_late_tick = C850_TICK_MS;
+        hc_late_armed = 1;
+    }
     /* Wait in hot_cues_tick until c850_cue_call_prev_next's seek settles, then auto-play. */
     hc_play = HC_PLAY_TRIES;
     hc_play_wait = 1;
@@ -1229,6 +1302,7 @@ int hot_cues_goto(u32 frame)
     hc_entry[1] = HC_TRACK_NO;
     hc_entry[3] = frame;
     hc_entry[5] = frame;
+    hc_late_armed = 0;
     hc_restore_slot = 0;
     hc_bg_abort();
     hc_prefill_arm();
@@ -1433,6 +1507,7 @@ void hot_cues_tick(void)
             hot_cues_plays++;
         }
     }
+    hc_late_step();
     for (i = 0; i < 3; i++) {
         if (hc_queue[i]) {
             u32 kind = hc_queue[i];

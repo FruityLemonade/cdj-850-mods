@@ -38,7 +38,7 @@ outside the boot-critical closure (mods/bootcrit.py; tests/test_cdj850_hot_cues.
 """
 from sigpatch import Anchor, Mod, PoolRedirect
 
-PAYLOAD_COMMON = ('c850_ui', 'c850_pcm', 'c850_ring_req')
+PAYLOAD_COMMON = ('c850_ui', 'c850_pcm', 'c850_ring', 'c850_ring_req')
 
 # Tail of display_stage_bpm, as in mods/bpm999/cdj850/patch.py.
 BPM_SITE = dict(

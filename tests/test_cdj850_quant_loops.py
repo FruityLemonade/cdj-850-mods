@@ -309,6 +309,19 @@ class Grid:
         return None
 
 
+    def late(self, pos_block, div=1):
+        """quant_loops_late: (blocks past the last point, blocks of the beat), None past 1/4 step."""
+        i = self.at_or_before(pos_block // 7)
+        if i in (None, "away") or not self.ok(i):
+            return None
+        step = 16 // div
+        past = [pos_block - blk(self.grid_ms(i, s)) for s in range(0, 17, step)]
+        past = min([d for d in past if d >= 0], default=None)
+        if past is None or past > blk(self.grid_ms(i, step) - self.grid_ms(i, 0)) // 4:
+            return None
+        return past, blk(self.grid_ms(i, 16) - self.grid_ms(i, 0))
+
+
 def const_grid(bpm, first_ms, n):
     return [((i % 4) + 1, round(bpm * 100), round(first_ms + i * 60000 / bpm)) for i in range(n)]
 
@@ -571,7 +584,7 @@ def _set_div(p, mem, div):
 
 
 @needs_toolchain
-@pytest.mark.parametrize("div", [2, 4])
+@pytest.mark.parametrize("div", [1, 2, 4])
 def test_quantize_value_on_the_interpreter(div):
     """The quantize value moves LOOP IN/OUT, the auto loop in and the roll target to 1/2 or 1/4 beats."""
     p = _payload()
@@ -593,6 +606,8 @@ def test_quantize_value_on_the_interpreter(div):
             ok = _call(p, mem, "quant_loops_roll_target", blk, 10, outp)
             want = g.roll_target(blk, 10, div)
             assert (mem.u32(outp) if ok else None) == want, (label, div, blk)
+            ok = _call(p, mem, "quant_loops_late", blk, outp, outp + 4)
+            assert ((mem.u32(outp), mem.u32(outp + 4)) if ok else None) == g.late(blk, div), (label, div, blk)
     g = Grid(GRIDS["128 @0.35"])
     # 1/4 beat at 128 BPM = 117.19 ms: 231 (3080 ms) is nearest 3045.3 ms (228), not beat 6 (237)
     assert g.in_point(231, 4) == 228 and g.in_point(231, 2) == 237 and g.in_point(231) == 237
