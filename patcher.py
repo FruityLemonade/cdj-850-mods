@@ -60,7 +60,8 @@ UNTESTED = (
 
 # What the site shows about each mod, biggest upgrade over stock first. "switch" names the
 # UTILITY items of a mod that can be turned off on the deck; "emulatorOnly"
-# marks one that has not run on a real deck yet. A feature is in every build
+# marks one that has not run on a real deck yet, "note" says what is still open.
+# A feature is in every build
 # that has its mods. UNLISTED mods are in the builds but no upgrade to advertise:
 # version_display only shows the custom version label.
 UNLISTED = ("version_display",)
@@ -79,6 +80,7 @@ FEATURES = (
         "what": "Three hot cues on BEAT 1, 2 and 4. Reads the ones set in rekordbox and saves new ones to the stick.",
         "use": "BEAT SELECT + RELOOP arms the pads. Hold BEAT 8 and press a pad to delete.",
         "switch": "HOT CUES",
+        "note": "Still being tested",
     },
     {
         "group": "The big upgrades",
@@ -110,6 +112,7 @@ FEATURES = (
         "what": "A live waveform at 4 s or 16 s, with cues, loops and beat markers.",
         "use": "On INFO page 1, turn the rotary selector to zoom.",
         "switch": "WAVEFORM, WAVE PLAYHEAD",
+        "note": "Can run out of buffer now and then, and takes half a second to load again",
     },
     {
         "group": "The big upgrades",
@@ -145,8 +148,9 @@ FEATURES = (
         "group": "Better every day",
         "name": "96 and 88.2 kHz WAV/AIFF",
         "mods": ("hires",),
-        "what": "Plays high sample rate files that stock refuses to load. 16-bit files play cleanly; 24-bit ones can still drop out.",
+        "what": "Plays high sample rate files that stock refuses to load. 16-bit files play cleanly.",
         "use": "Load it like any other track.",
+        "note": "24-bit files can still drop out; being worked on",
     },
     {
         "group": "Better every day",

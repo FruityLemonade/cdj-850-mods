@@ -49,6 +49,7 @@ function featureRow(feature) {
   const name = el("th", "", el("strong", "", feature.name), el("span", "", feature.what));
   name.scope = "row";
   if (feature.emulatorOnly) name.append(el("span", "emu", "Only run in the emulator so far"));
+  if (feature.note) name.append(el("span", "emu", feature.note));
   const use = el("td", "use", feature.use);
   if (feature.switch) use.append(el("span", "utility", `UTILITY: ${feature.switch}`));
   const cells = stock.builds.map((option) => {

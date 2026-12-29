@@ -59,8 +59,10 @@ TEMPO): 180 -> 209, so the top of the fader is +16% in stock, not WIDE.
 - The probe build and the bpm999 build boot in the emulator with the WAV stick; stock and bpm999
   show the same blank (`0xFFFF`) TX word for unanalysed WAV tracks.
 
+## Hardware
+Real tracks above 180 BPM have been played on a CDJ-850 and work.
+
 ## Open hardware questions
-- Real rekordbox grids above 180 BPM on a deck: not run (the emulator grids are baken-generated).
 - Whether the panel shows 3 digits up to 999 (the glass is three seven-segment digits, per the
   feasibility study).
 - The sync/link consumer of the field that receives 130.0 is not checked (see
