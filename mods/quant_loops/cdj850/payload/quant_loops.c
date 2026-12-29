@@ -638,6 +638,31 @@ int quant_loops_roll_target(u32 pos_block, u32 late, u32 *target)
     return 0;
 }
 
+/* A hot cue called while playing (hot_cues): how many blocks the play position
+ * is past the last quantize point, when that is within a quarter of the
+ * quantize value: the press was meant for that point. 1 and *late, with *beat
+ * the length of this beat in blocks; else 0 (an early press, quantize off, no
+ * grid that gave the tempo). Read-only; playertask. */
+int quant_loops_late(u32 pos_block, u32 *late, u32 *beat)
+{
+    u32 step = ql_step(), s, b, last = 0xFFFFFFFFu;
+    int i = quant_loops_beat_at_or_before(pos_block / 7u);
+
+    if (i < 0 || !quant_loops_grid_ok(i))
+        return 0;                    /* before the grid, or it cannot say */
+    for (s = 0; s <= 16u; s += step) {
+        b = QL_BLK(quant_loops_grid_ms(i, s));
+        if (b > pos_block)
+            break;
+        last = pos_block - b;
+    }
+    if (last > QL_BLK(quant_loops_grid_ms(i, step) - quant_loops_grid_ms(i, 0)) / 4u)
+        return 0;
+    *late = last;
+    *beat = QL_BLK(quant_loops_grid_ms(i, 16u) - quant_loops_grid_ms(i, 0));
+    return 1;
+}
+
 /* The ring sector that holds `frame`, found from sector s (which holds
  * frame `pos`); -1 if that slot does not hold it (not buffered, a jump, the
  * ring wrapped over it) or it belongs to another track. */

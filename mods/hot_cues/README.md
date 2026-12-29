@@ -69,7 +69,14 @@ Default off. Adds a hot-cue mode to the beat-loop buttons, backed by the rekordb
   playing loop as it plays (one quant_loops made is on the grid already). Built without
   `quant_loops` the payload's weak `quant_loops_in_point` returns the position: no snapping.
   `hot_cues_snapped` counts the records that moved, `hot_cues_last_pos` holds the play position of
-  the last one. The jump itself is not quantized (it does not wait for the beat).
+  the last one.
+- **Quantized call.** A jump never waits for the beat. With quantize on, a point cue called while
+  playing up to a quarter of **QUANTIZE SIZE** after a point counts for that point
+  (`quant_loops_late`): it lands on the cue plus the lateness, to the 1.9 ms block, so the beat goes
+  on. In the ring that is one jump. A jump through the CALL path starts at the cue and, once the deck
+  plays, moves on by the lateness plus the time the restart took; if that would skip more than half a
+  beat of the cue it stays where it is. An earlier press, a loop slot, a paused or cued deck and a
+  track without a usable grid land on the cue itself. `hot_cues_catchups` counts these.
 - **Writes.** Record and delete use the firmware's own ANLZ hot-cue setter (`FUN_0C0C1442(ctx,
   path, record, 1)` → `FUN_0C0C166C` → section write `FUN_0C0C5960` → `FUN_0C0C5EEC`), the same
   machinery stock MEMORY uses for memory cues. Times are written in the deck's units (divisor 150,
