@@ -15,7 +15,7 @@ CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). L
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod in the normal build, including the USB link, has been tested on a CDJ-850. Five in the development build (the jog effects, exFAT support, the two USB decode-buffer changes and the shorter MEMORY CALL prefill) have run in the emulator only, and the others it adds still have kinks to iron out. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod in the normal build, including the USB link, has been tested on a CDJ-850. Development build 1.51 freezes the deck when an exFAT stick is inserted; 1.52 fixes that. Four of the development build's mods (the jog effects, the two USB decode-buffer changes and the shorter MEMORY CALL prefill) have run in the emulator only, and the others it adds still have kinks to iron out. Keep the original update for recovery.
 
 ## How to use it
 
@@ -33,7 +33,7 @@ Your firmware file never leaves your computer. All the patching happens in the b
 | Build | What you get |
 |---|---|
 | **Normal** (1.50) | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Development** (1.52) | Everything in the normal build, plus Hot cues, the zoomed waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
+| **Development** (1.52) | Everything in the normal build, plus Hot cues, the zoomed waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, the decode-buffer changes, the shorter prefill and exFAT sticks with clusters over 64 KB have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
 
 ### Switching mods on the deck
 
@@ -80,7 +80,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Faster USB WAV decode** | Byte-swaps only the PCM the USB WAV decoder produced, and decodes each block in one pass. Decoded audio is unchanged. | Nothing to do. |
 | **Beat Jump (prototype)** | **BEAT SELECT + TRACK SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **TRACK SEARCH**. |
 | **Jog effects (prototype, emulator tested only)** | The CDJ-400's jog effects, played by the CDJ-850's own DSP program: **JET** or **BUBBLE**, **WAH**, and **TRANS** or **ROLL** (USB), with **HOLD**. In CDJ jog mode a touch engages JET or WAH and the jog sets the depth, which fades after you let go; the pitch bend still works when no effect is engaged. In VINYL jog mode BUBBLE, WAH and TRANS sound while the platter is held (or on HOLD), and the platter scratches as usual. ROLL loops a quarter beat while you touch the jog, faster or slower as you turn it, and slips back on release. The BEAT LEDs show the effect and HOLD. FX mode and hot-cue mode switch each other off. Not yet run on a real deck. See the [mod README](mods/jog_fx/README.md). | Press **BEAT SELECT + VINYL** to arm FX mode (`JOG FX ON`). Then **BEAT 1** is JET (CDJ mode) or BUBBLE (VINYL mode), **BEAT 2** WAH, **BEAT 4** ROLL (CDJ mode) or TRANS (VINYL mode), **BEAT 8** HOLD; press the lit key again to turn the effect off. |
-| **exFAT USB sticks (emulator tested only)** | Mounts exFAT sticks (MBR, GPT or unpartitioned) for browsing, the rekordbox database, playback and the deck's own writes (hot cues, settings), as on FAT. Not yet run on a real deck. See [exFAT USB support](#exfat-usb-support). | Insert the stick. Firmware updates still need FAT32. |
+| **exFAT USB sticks** | Mounts exFAT sticks (MBR, GPT or unpartitioned) for browsing, the rekordbox database, playback and the deck's own writes (hot cues, settings), as on FAT. Needs development build 1.52 or later: 1.51 froze a real deck. Clusters over 64 KB (usual on sticks above 32 GB) are emulator tested only. See [exFAT USB support](#exfat-usb-support). | Insert the stick. Firmware updates still need FAT32. |
 | **Faster USB decode buffering (emulator tested only)** | The USB decoders write their output through the cached address of the decode buffer, and at 44.1 kHz the decoded block goes straight into the PCM ring (one copy less). Decoded audio is unchanged. See [cached_decode_buf](mods/cached_decode_buf/README.md) and [pcm_zero_copy](mods/pcm_zero_copy/README.md). | Nothing to do. |
 | **Shorter MEMORY CALL prefill (emulator tested only)** | After a USB MEMORY CALL (and hot-cue or Beat Jump restarts) playback resumes once 2.4 s are buffered instead of 5.3 s. See the [mod README](mods/fast_prefill/README.md). | Nothing to do. |
 | **Loop cleared on track load** | Stock fix: loading a track clears the previous track's loop, so RELOOP/EXIT and the BEAT LEDs start clean. See the [mod README](mods/loop_load_reset/README.md). | Nothing to do. |
@@ -101,7 +101,7 @@ USBdjLink has been tested on real CDJ-850s.
 
 ## exFAT USB support
 
-This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, playing and writing to exFAT media. The browser’s development build includes it; it has run in the emulator only, not yet on a real deck. The normal build uses the stock USB filesystem support, and the mod is also available through the emulator project’s CLI. Install firmware updates from a FAT32 stick.
+This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, playing and writing to exFAT media. The browser’s development build includes it. Version 1.51 froze a real CDJ-850 when an exFAT stick was inserted; the fix in 1.52 has been tested on a deck. Sticks with clusters over 64 KB, usual above 32 GB, have run in the emulator only. The normal build uses the stock USB filesystem support, and the mod is also available through the emulator project’s CLI. Install firmware updates from a FAT32 stick.
 
 ## Going back to stock firmware
 

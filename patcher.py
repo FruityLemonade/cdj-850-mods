@@ -14,7 +14,7 @@ from patch_update import conf_rows
 MODEL = "cdj850"
 
 # Two builds, both with the USB link. Every mod in the normal build has been tested
-# on a real CDJ-850; jog_fx, exfat, cached_decode_buf, pcm_zero_copy and
+# on a real CDJ-850; jog_fx, cached_decode_buf, pcm_zero_copy and
 # fast_prefill have run in the emulator only. Normal holds the ones with no known issues;
 # development adds the ones that still have kinks to iron out or no hardware
 # test yet.
@@ -41,9 +41,9 @@ KNOWN_ISSUES = (
     "waveform",
     "loop_roll",
 )
-# Development only, always on, no UTILITY item. Still being refined. exfat,
+# Development only, always on, no UTILITY item. Still being refined.
 # jog_fx, cached_decode_buf, pcm_zero_copy and fast_prefill have not run on a real deck
-# yet (their READMEs); loop_load_reset has (its README). exfat fits beside the
+# yet (their READMEs); exfat and loop_load_reset have (their READMEs). exfat fits beside the
 # rest only since the hot-cue cache moved up to just below the CD sector ring.
 UNTESTED = (
     "hires",
@@ -137,9 +137,8 @@ FEATURES = (
         "group": "Better every day",
         "name": "exFAT sticks",
         "mods": ("exfat",),
-        "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
+        "what": "Browses, plays from and saves to exFAT sticks. Sticks with clusters over 64 KB (usual above 32 GB) have only run in the emulator. Firmware updates still need FAT32.",
         "use": "Insert the stick.",
-        "emulatorOnly": True,
     },
     {
         "group": "Better every day",

@@ -114,4 +114,6 @@ with the directory entry buffer, so after the first folder listing the byte came
 back "taken" and the next call waited for ever. The lock is now accessed only
 through the cache. The same version refused sticks with clusters over 64 KB
 (`NO USB`; usual above 32 GB), because the stock mount checks the cluster size
-the mod reports. The fixed version has not run on a real deck yet.
+the mod reports. The freeze fix has been
+tested on a real CDJ-850. Clusters over 64 KB have run in the emulator only, and
+the CDJ-350 copy of both fixes has not run on a real deck.
