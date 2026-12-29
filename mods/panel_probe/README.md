@@ -77,6 +77,27 @@ The red strip has a tick every 10 columns (0, 10, …, 90) in all steps, to read
 values opens a larger waveform. The one thing left untried would be frame types stock never sends
 (such as `61` or `78`–`7F`). They are not in this probe because nothing is known about what they do.
 
+## Result on a real deck (2026-12-29)
+
+**A waveform twice as tall is not possible with these values. One that fills the whole 9-dot third row is.**
+
+- **Strip levels above 15 draw other dot patterns** (501–505). The strip is the full third row of the
+  matrix: 100 columns of 9 dots. Levels 1–15 give bars of 1 to 7 dots, not 5, standing one dot above the
+  bottom. Levels 16–255 each give one fixed pattern per column, most likely because the panel reads past its
+  own table. [`strip_levels.txt`](strip_levels.txt) lists them as read from the video. Level 216 is
+  an 8-dot bar and 126 a full 9-dot column, so bars of 1–9 dots exist, as do symmetric ones (53, 94, 15, 126 =
+  1, 5, 7, 9 dots about the centre). Because this is outside the table, another panel firmware may differ.
+- **The font has no bars of graded height** (100–131). `7F` is a solid 5×7 block, `A0` its upper four rows,
+  `|` one full-height column. The font is proportional with a blank column after each character, so
+  row 2 could show full-height on/off bars at 50 columns, with one blank dot row above the strip.
+  Codes `10`–`1F` draw nothing and take no width.
+- **`0x70` byte 2 is a position marker** (600–613): one extra dot under the strip at that column.
+- **No display mode moves or enlarges the strip** (700–731). They only change the text margins, a
+  scroll bar at the left, a tree line (4, 5) and an item count (3, 13). Modes from 14 up look like mode 1.
+- **Row attributes 1 and 2 and header byte 14 change nothing visible** (800–839) in display mode 10.
+
+Still untried: frame types stock never sends.
+
 ## How it works
 
 `panel_probe_tx` runs last in the text pass (pool `0x0C064DDC`, through the shared
@@ -98,6 +119,7 @@ All three sit behind the service-mode gate.
   differed: stock does not clear it.
 - `mods/validate.py` passes on the built update file.
 
-**Not verified:** anything about the real panel. The emulator's panel is not Pioneer's, so passing
-there says that MAIN keeps running, not that the panel copes with the values. The probe has not run
-on a real deck.
+- A real CDJ-850, 2026-12-29: the full auto-run with a track loaded, filmed. Every step drew something and
+  none froze the panel. The video stops during the last step, so the return to normal is not on it.
+
+**Not verified:** the manual group 200–455 on a real deck, and any second deck.
