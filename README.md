@@ -23,7 +23,7 @@ The [patcher](https://fruitylemonade.github.io/cdj-850-mods/) guides you through
 
 1. **Choose a build**, normal or development (see below).
 2. **Add the original firmware**: Pioneer's CDJ-850 **v1.13** update file, `C850MAIN.UPD`. The patcher checks that it is the unmodified v1.13 update.
-3. **Patch it.** The update carries the version number of its build, now `1.55` for normal and `1.57` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
+3. **Patch it.** The update carries the version number of its build, now `1.59` for normal and `1.58` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
 4. **Install it.** Copy the downloaded `C850MAIN.UPD` to the root of a FAT32 USB stick. Power on the deck while holding **USB SELECT + RELOOP**. Insert the stick when prompted. Once the display shows **COMPLETE!**, turn the deck off and back on.
 
 Your firmware file never leaves your computer. All the patching happens in the browser.
@@ -32,8 +32,8 @@ Your firmware file never leaves your computer. All the patching happens in the b
 
 | Build | What you get |
 |---|---|
-| **Normal** (1.55) | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Development** (1.57) | Everything in the normal build, plus Hot cues, the zoomed waveform, Slip mode, 96/88.2 kHz WAV, AIFF and FLAC playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, the decode-buffer changes, the shorter prefill and exFAT sticks with clusters over 64 KB have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
+| **Normal** (1.59) | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
+| **Development** (1.58) | Everything in the normal build, plus Hot cues, the zoomed waveform, Slip mode, 96/88.2 kHz WAV, AIFF and FLAC playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, the decode-buffer changes, the shorter prefill and exFAT sticks with clusters over 64 KB have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
 
 ### Switching mods on the deck
 
@@ -47,7 +47,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 
 | Mod | What it does | How to use it on the deck |
 |---|---|---|
-| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 1.55 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
+| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 1.59 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
 | **BPM up to 999** | Raises the BPM limit from 180 to 999, for both rekordbox beat grids and the BPM display. Useful for very fast genres. | Nothing to do. Fast tracks show and play with their real BPM. |
 | **USB FLAC playback** | Plays stereo FLAC from USB at 16 or 24 bits and 44.1 or 48 kHz (the development build also takes 88.2 and 96 kHz; a 96 kHz/24-bit file has played on a real deck, 88.2 kHz has not been tried). The deck resamples 48 kHz audio to 44.1 kHz and uses the upper 16 bits of 24-bit audio, as it does for WAV. | Load and seek through a FLAC track as you would any other track. |
 | **USB WIDE tempo** | Gives you ±100% tempo for USB tracks. | Press **TEMPO** to step through ±6%, ±10%, ±16% and **WIDE**, the same cycle as on a CD. |

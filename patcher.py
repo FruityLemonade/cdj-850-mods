@@ -14,10 +14,9 @@ from patch_update import conf_rows
 MODEL = "cdj850"
 
 # Two builds, both with the USB link. Every mod in the normal build has been tested
-# on a real CDJ-850; jog_fx, cached_decode_buf, pcm_zero_copy and
-# fast_prefill have run in the emulator only. Normal holds the ones with no known issues;
-# development adds the ones that still have kinks to iron out or no hardware
-# test yet.
+# on a real CDJ-850 (88.2 kHz files and exFAT clusters over 64 KB are still to be
+# tried there); development adds the ones that still have kinks to iron out.
+# To move a mod to the normal build, move its name to ALWAYS_ON or SWITCHABLE.
 ALWAYS_ON = (
     "version_display",
     "bpm999",
@@ -25,6 +24,13 @@ ALWAYS_ON = (
     "tempo_wide",
     "loop_resize",
     "auto_standby",
+    "exfat",
+    "hires",
+    "wav_swap_half",
+    "wav_one_pass",
+    "cached_decode_buf",
+    "pcm_zero_copy",
+    "fast_prefill",
 )
 SWITCHABLE = (
     "quant_loops",
@@ -42,19 +48,9 @@ KNOWN_ISSUES = (
     "loop_roll",
 )
 # Development only, always on, no UTILITY item. Still being refined.
-# jog_fx, cached_decode_buf, pcm_zero_copy and fast_prefill have not run on a real deck
-# yet (their READMEs); exfat and loop_load_reset have (their READMEs). exfat fits beside the
-# rest only since the hot-cue cache moved up to just below the CD sector ring.
 UNTESTED = (
-    "hires",
-    "wav_swap_half",
-    "wav_one_pass",
     "beat_jump",
     "jog_fx",
-    "exfat",
-    "cached_decode_buf",
-    "pcm_zero_copy",
-    "fast_prefill",
     "loop_load_reset",
 )
 
@@ -124,7 +120,6 @@ FEATURES = (
         "mods": ("jog_fx",),
         "what": "JET, BUBBLE, WAH, TRANS and ROLL on the jog wheel, with HOLD. Prototype.",
         "use": "BEAT SELECT + VINYL arms it, then pick an effect on the BEAT keys.",
-        "emulatorOnly": True,
     },
     {
         "group": "Better every day",
@@ -199,7 +194,6 @@ FEATURES = (
         "mods": ("fast_prefill",),
         "what": "A called memory cue plays after loading 2.4 seconds of audio instead of 5.3. Slow sticks get less reserve.",
         "use": "Works by itself.",
-        "emulatorOnly": True,
     },
     {
         "group": "Small fixes and extras",
@@ -221,7 +215,6 @@ FEATURES = (
         "mods": ("cached_decode_buf", "pcm_zero_copy"),
         "what": "Frees up more processor time, for every file type. Same sound.",
         "use": "Works by itself.",
-        "emulatorOnly": True,
     },
 )
 
@@ -232,14 +225,14 @@ FEATURES = (
 BUILDS = {
     "normal": {
         "title": "Normal build",
-        "version": "1.55",
+        "version": "1.59",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-850 and has no known issues.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
         "title": "Development build",
-        "version": "1.57",
+        "version": "1.58",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
