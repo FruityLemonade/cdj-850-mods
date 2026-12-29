@@ -286,7 +286,8 @@ static void loop_roll_key_filter(const u16 *k, const u16 *p, u16 *own)
         }
     }
     if (lr_phase == LR_IDLE) {
-        int hc_active = c850_ui_hot_cues_active();
+        /* jog_fx's FX mode takes the BEAT keys as effect keys, like hot-cue mode. */
+        int hc_active = c850_ui_hot_cues_active() || c850_ui_jog_fx_armed();
         /* Not with BEAT SELECT held: BEAT SELECT + BEAT n is beat_jump's jump size. */
         if (lr_mode && slip_phase == SLIP_IDLE && (p[1] & LR_BEATS) && !hc_active &&
             !(k[0] & C850_K0_BEAT_SELECT) && C850_IS_USB_MODE == 1 && C850_PLAYER_STATE == C850_STATE_PLAYING) {

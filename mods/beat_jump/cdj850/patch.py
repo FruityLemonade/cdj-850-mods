@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""beat_jump on the CDJ-850 MAIN 1.13: BEAT SELECT + SEARCH << / >> jumps by beats.
+"""beat_jump on the CDJ-850 MAIN 1.13: BEAT SELECT + TRACK SEARCH |<< / >>| jumps by beats.
 
 One pool-word redirect and one display hook, no cave bytes beyond the hook's
 trampoline slot; the code is C in payload/beat_jump.c (shared SDRAM payload,
@@ -10,9 +10,9 @@ chain, display flash).
   0x0C0ECEFC in panel_keys_to_internal_words right after K0..K2 are rebuilt:
   the shared key filter chain c850_ui_keys (also hot_cues, quant_loops, ...;
   the second redirect finds the word already there). beat_jump's filter takes
-  SEARCH << / >> pressed while BEAT SELECT is held (c850_ui_shift: undoes the
-  BEAT SELECT fraction toggle, hides both keys from the stock handlers until
-  released), so the stock SEARCH never runs on the combo.
+  TRACK SEARCH |<< / >>| pressed while BEAT SELECT is held (c850_ui_shift:
+  undoes the BEAT SELECT fraction toggle, hides both keys from the stock
+  handlers until released), so the stock TRACK SEARCH never runs on the combo.
 * beat_jump_flash: c850_ui_flash_hook on the tail of display_stage_bpm, the
   1.5 s dot-matrix message (BEAT JUMP +4 / refusals).
 
@@ -41,7 +41,7 @@ def _redirect(what, sig, index, old, routine):
 MODS = {
     # 0x0C0ECEF8: shared key filter chain c850_ui_keys (pool 0x0C0ED038).
     'beat_jump_keys': _redirect(
-        'beat jump: BEAT SELECT + SEARCH << / >> (shared key filter)',
+        'beat jump: BEAT SELECT + TRACK SEARCH |<< / >>| (shared key filter)',
         [0xD44E, 0x2AD1, 0xDE4E, 0x4E0B, 0x2401, 0xD94E], 2,
         0x0C0DD492, 'c850_ui_keys'),
     # 0x0C0EC73A: shared state tick c850_ui_tick (pool 0x0C0EC838).

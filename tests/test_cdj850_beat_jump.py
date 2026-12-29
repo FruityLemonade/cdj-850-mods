@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""beat_jump on the CDJ-850 MAIN 1.13: BEAT SELECT + SEARCH << / >> jumps by beats.
+"""beat_jump on the CDJ-850 MAIN 1.13: BEAT SELECT + TRACK SEARCH |<< / >>| jumps by beats.
 
 * static: the two pool-word redirects (the shared key filter and state tick, outside the
   boot-critical closure), composition with the other mods, the payload size on the full set;
@@ -8,9 +8,9 @@
   variable grids, and every refusal (before the grid, outside the window, not the deck's tempo
   grid, no window);
 * live (QEMU + a baken stick: 128.00 BPM, first downbeat 0.35 s, and 40.00 BPM): BEAT SELECT +
-  SEARCH >> / << move the play position by 4 / 2 beats keeping the phase in the beat, the stock
-  SEARCH alone still scans, a paused deck refuses, a jump past the PCM ring restarts through
-  hot_cues' CALL path (hot_cues built) or is refused (not built), and Loop Move: with a 4-beat
+  TRACK SEARCH >>| / |<< move the play position by 4 / 2 beats keeping the phase in the beat
+  without changing the track, the stock SEARCH alone still scans, a paused deck refuses, a jump
+  past the PCM ring restarts through hot_cues' CALL path (hot_cues built) or is refused (not built), and Loop Move: with a 4-beat
   loop playing the combo moves the whole loop (in and out by the same frames, the loop stays active
   and wraps inside the new in/out) forward and back to the original.
 """
@@ -384,7 +384,7 @@ class Live:
         assert self.state() == 3
 
     def combo(self, key, settle=1.2):
-        """BEAT SELECT held, SEARCH << / >> pressed, both released; the counters after."""
+        """BEAT SELECT held, TRACK SEARCH |<< / >>| pressed, both released; the play frames before and after."""
         d = self.d
         d.hold("beat_select")
         time.sleep(0.5)
@@ -412,7 +412,7 @@ class Live:
         return d.rw(LOOP_IN), d.rw(LOOP_OUT_B if d.rb(LOOP_OUT_SEL) else LOOP_OUT_A)
 
     def loop_move(self, key):
-        """BEAT SELECT held, SEARCH >> / << pressed until loop_moves rises (paced in guest time: a press the deck
+        """BEAT SELECT held, TRACK SEARCH >>| / |<< pressed until loop_moves rises (paced in guest time: a press the deck
         never saw, counter unchanged, is pressed again). The counters before and after."""
         d = self.d
         before = self.c()
@@ -483,12 +483,14 @@ def drive_grid_track(stick, flash, syms):
         L.start_playing()
         time.sleep(2.0)
         out["grid"] = L.grid()
+        out["file_id"] = [d.rw(GRID_CTX + 4)]
         # 1. default size (4 beats): forward, then back
         c0 = L.c()
-        out["fwd4"] = (L.combo("search_next"), L.c(), c0)
+        out["fwd4"] = (L.combo("next"), L.c(), c0)
         c1 = L.c()
-        out["back4"] = (L.combo("search_prev"), L.c(), c1)
+        out["back4"] = (L.combo("prev"), L.c(), c1)
         out["fraction_mode"] = d.rb(0x0CE6D154)
+        out["file_id"].append(d.rw(GRID_CTX + 4))      # the combo did not change the track
         # 2. the stock SEARCH alone scans (the combo counters do not move)
         c2 = L.c()
         f0 = L.frame()
@@ -505,20 +507,20 @@ def drive_grid_track(stick, flash, syms):
         # 3. a beat-loop size of 2: back 2 beats
         L.set_size("beat_2", 2)
         c3 = L.c()
-        out["back2"] = (L.combo("search_prev"), L.c(), c3)
+        out["back2"] = (L.combo("prev"), L.c(), c3)
         # 3b. the jump size selector: BEAT SELECT + BEAT 2 (no loop starts), then a jump by 2;
         # BEAT SELECT + BEAT 8 three times steps 8, 16, 32
         c3b = L.c()
         L.size_combo("beat_2")
         out["sel2"] = (L.c(), c3b, L.state())
         c3c = L.c()
-        out["fwd2"] = (L.combo("search_next"), L.c(), c3c)
+        out["fwd2"] = (L.combo("next"), L.c(), c3c)
         sizes = []
         for _ in range(3):
             L.size_combo("beat_8")
             sizes.append(L.c()["size"])
         out["sel8"] = (sizes, L.c(), L.state())
-        # 4. Loop Move: size 4, a 4-beat loop plays; BEAT SELECT + SEARCH >> moves the whole loop, << back
+        # 4. Loop Move: size 4, a 4-beat loop plays; BEAT SELECT + TRACK SEARCH >>| moves the whole loop, |<< back
         L.size_combo("beat_4")
         assert L.c()["size"] == 4
         d.key("beat_4")
@@ -526,11 +528,11 @@ def drive_grid_track(stick, flash, syms):
         out["loop_state"] = L.state()
         loop0 = L.loop()
         out["loop0"] = (loop0, d.rb(LOOP_ACTIVE), d.rb(AUDIO_LOOP))
-        fwd = L.loop_move("search_next")
+        fwd = L.loop_move("next")
         out["lm_fwd"] = (fwd, L.loop(), L.state(), d.rb(LOOP_ACTIVE), d.rw(LOOP_REQUEST))
         samples = L.play_samples(2600)                 # longer than the 1.875 s loop: a wrap shows
         out["lm_samples"] = (samples, L.loop(), L.state(), d.rb(AUDIO_LOOP))
-        back = L.loop_move("search_prev")
+        back = L.loop_move("prev")
         out["lm_back"] = (back, L.loop(), L.state(), d.rb(LOOP_ACTIVE), d.rw(LOOP_REQUEST))
         out["lm_samples_back"] = (L.play_samples(2600), L.loop(), L.state())
         d.key("reloop")                                # exit the loop (RELOOP/EXIT)
@@ -541,7 +543,8 @@ def drive_grid_track(stick, flash, syms):
         time.sleep(2.0)
         out["paused_state"] = L.state()
         c5 = L.c()
-        out["paused"] = (L.combo("search_next"), L.c(), c5)
+        out["paused"] = (L.combo("next"), L.c(), c5)
+        out["file_id"].append(d.rw(GRID_CTX + 4))
         out["flashes"] = d.rw(L.sym("c850_ui_flashes"))
     return out
 
@@ -568,7 +571,7 @@ def drive_far(stick, flash, syms, hot_cues):
         # slower than the wall clock, so a wall sleep can start the next press before the deck saw the
         # release of the last one (the two merge, the edge is lost). A press the deck never saw (counter
         # unchanged) is simply pressed again.
-        keys = ["search_next"] * 2 + ["search_prev"] * 4
+        keys = ["next"] * 2 + ["prev"] * 4
         for _ in range(12):                          # bounded: a press the deck never sees is retried
             if not keys:
                 break
@@ -636,6 +639,8 @@ def test_live_beat_jump_on_a_baken_grid(tmp_path):
     sizes, c, st = res["sel8"]
     assert sizes == [8, 16, 32] and st == 3 and c["size_sets"] == c0["size_sets"] + 4, (sizes, c, st)
     assert res["fraction_mode"] == 0                       # the BEAT SELECT fraction toggle was undone
+    fid = res["file_id"]
+    assert fid[0] and all(f == fid[0] for f in fid), fid  # TRACK SEARCH on the combo never changed the track
     # the stock SEARCH alone still scans: the combo counters stay, and it moves faster than play
     f0, f1, c0, c1 = res["search"]
     assert c1["presses"] == c0["presses"] and c1["jumps"] == c0["jumps"]
@@ -695,7 +700,7 @@ def test_live_far_jump_restarts_or_is_refused(tmp_path, hot_cues):
     e = res["grid"]
     last = res["presses"][-1]["after"]
     assert res["presses"][0]["after"]["jumps"] == 1, res["presses"]      # the first (900 frames) is in the ring
-    back = [p for p in res["presses"] if p["key"] == "search_prev"]
+    back = [p for p in res["presses"] if p["key"] == "prev"]
     assert len(back) == 2 and back[0]["after"]["jumps"] == back[0]["before"]["jumps"] + 1, res["presses"]
     # the jump that left the ring: one restart (hot_cues) or one refusal, never a silent retry
     if hot_cues:

@@ -391,6 +391,13 @@ class Sh2a:
                     self.pr = val
                 else:
                     r[k] = val
+        elif low in (0x81, 0x85, 0x91, 0x95):
+            # clipu.b / clipu.w / clips.b / clips.w Rn (SH-2A): saturate; SR.CS is not modelled
+            if low & 0x10:
+                lim = 0x7F if low == 0x91 else 0x7FFF
+                r[n] = max(-lim - 1, min(lim, signed(v))) & MASK
+            else:
+                r[n] = min(v, 0xFF if low == 0x81 else 0xFFFF)
         elif low == 0x84:                                       # divu R0,Rn (SH-2A)
             r[n] = v // r[0] if r[0] else MASK
         elif low == 0x94:                                       # divs R0,Rn (SH-2A)

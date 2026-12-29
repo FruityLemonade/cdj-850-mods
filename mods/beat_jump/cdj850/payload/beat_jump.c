@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * beat_jump (prototype): BEAT SELECT + SEARCH >> jumps forward and BEAT SELECT
- * + SEARCH << back by N beats of the rekordbox grid while a USB track plays,
+ * beat_jump (prototype): BEAT SELECT + TRACK SEARCH >>| jumps forward and BEAT
+ * SELECT + |<< TRACK SEARCH back by N beats of the rekordbox grid while a USB track plays,
  * keeping the position inside the beat (the same fractional offset).
  *
  * N is the jump size: once selected, the explicit size (BEAT SELECT + BEAT
@@ -18,9 +18,9 @@
  *
  * Entry points:
  *   beat_jump_key_filter  key filter of the shared chain c850_ui_keys (pool
- *                         0x0C0ED038): takes SEARCH pressed with BEAT SELECT
- *                         held (c850_ui_shift), so the stock SEARCH does not run
- *                         on the combo; queues the direction. Also takes BEAT
+ *                         0x0C0ED038): takes TRACK SEARCH pressed with BEAT
+ *                         SELECT held (c850_ui_shift), so the stock TRACK SEARCH
+ *                         does not run on the combo; queues the direction. Also takes BEAT
  *                         SELECT + BEAT 1/2/4/8 (the jump size).
  *   beat_jump_tick        tick hook of c850_ui_tick (pool 0x0C0EC838): does the
  *                         jump of a queued press in the player context.
@@ -82,7 +82,7 @@
 #define BJ_GRID_WINDOW_OK   C850_U32(C850_GRID_CTX + 0x70)
 #define BJ_DEFAULT_BEATS    4u
 
-/* Run-time switch (1 = on; 0 = SEARCH combos are stock). */
+/* Run-time switch (1 = on; 0 = TRACK SEARCH combos are stock). */
 volatile u32 beat_jump_on = 1;
 
 /* Evidence for tests. */
@@ -144,9 +144,9 @@ static void bj_key_filter(const u16 *k, const u16 *p, u16 *own)
 
     if (!beat_jump_on || C850_IS_USB_MODE != 1)
         return;
-    if (c850_ui_shift(k, p, own, C850_K0_SEARCH_FWD))
+    if (c850_ui_shift(k, p, own, C850_K0_TRACK_NEXT))
         bj_req = 2;
-    else if (c850_ui_shift(k, p, own, C850_K0_SEARCH_REV))
+    else if (c850_ui_shift(k, p, own, C850_K0_TRACK_PREV))
         bj_req = 1;
     if (bj_req)
         beat_jump_presses++;
@@ -404,7 +404,7 @@ static int __attribute__((noinline)) bj_loop_apply(u32 in, u32 out, s32 d, u16 t
     return why;
 }
 
-/* BEAT SELECT + SEARCH while a loop is active (n beats, k = its message index). */
+/* BEAT SELECT + TRACK SEARCH while a loop is active (n beats, k = its message index). */
 static void __attribute__((noinline)) bj_loop_move(u32 dir, u32 n, u32 k)
 {
     u32 in, out, t;

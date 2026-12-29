@@ -75,7 +75,7 @@ MODS = {
         target='main', fw_versions=('1.13',),
         after=('bpm999', 'bpm_decimals', 'info_order', 'waveform',
                'autostandby_flash', 'beat_jump_flash', 'browse_sort_display',
-               'hot_cues_flash', 'loop_roll_flash', 'quant_loops_flash',
+               'hot_cues_flash', 'jog_fx_flash', 'loop_roll_flash', 'quant_loops_flash',
                'usbb_tempo_flash', 'control_sync_tempo_display', 'control_sync_tempo_flash'),
         routine='payload:usbb_phase_display',
         **BPM_SITE,

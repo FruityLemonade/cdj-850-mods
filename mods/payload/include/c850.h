@@ -258,6 +258,11 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
 #define C850_LEDS_PAGE2_B5      C850_U8(0x0C9D0AE9)  /* LOOP IN 0x20, LOOP OUT 0x40 */
 #define C850_LEDS_PAGE2_B6      C850_U8(0x0C9D0AEA)  /* bit 0 RELOOP */
 #define C850_LEDS_PAGE2_B7      C850_U8(0x0C9D0AEB)  /* bits 0..3 beat-loop 1/2/4/8 */
+/* display_pack_saved_cues, called by display_stage_status right after
+ * display_stage_navigation_leds and before panel_tx_build_status_pages: its
+ * pool word is the override point for S[0x12]/S[0x13] (a gated boot pool) */
+#define C850_DISPLAY_PACK_SAVED_CUES 0x0C06664Eu
+#define C850_POOL_DISPLAY_PACK_SAVED_CUES 0x0C063130u  /* read only at 0x0C062FF2 [static] */
 
 /* ---- Settings record (section 4b.6) ---- */
 #define C850_SETTINGS           0x0C9DA23C           /* 0x58 bytes, flash log at 0x3F8000; never set
@@ -277,6 +282,63 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
 #define C850_MATRIX_ROW_CURSOR  0x20u                /* row byte 0: highlighted row [emu] */
 #define C850_ITEM_MENU_CATEGORY 0x63u                /* row byte 1: top BROWSE menu category [emu] */
 #define C850_MATRIX_DIRTY       C850_U8(0x0C9D1254)
+
+/* ---- DSP runtime SHI command and jog effects (section 6, docs/cdj850-jog-fx-design.md) ----
+ * Word 0's low 16 bits are C850_DSP_WORD0_FLAGS with bit 13 cleared. Stock MAIN
+ * only writes HOLD and REVERSE (player_compute_dsp_speed_and_hold, 0x0C0D59B8);
+ * the effect fields are the CDJ-400's, rendered by the shared DSP program.
+ * C850_DSP_SHI_MODE is 0 idle, 1 deck playback, 2 USB audio (PC mode); in mode
+ * 2 the builder sends 0x8000 instead of the flags [static]. */
+#define C850_DSP_WORD0_FLAGS    C850_U16(0x0CE6C938)
+#define C850_DSP_SHI_MODE       C850_U8(0x0C7F66C8)  /* 0 idle, 1 play, 2 USB audio [static] */
+#define C850_SHI_MODE_IDLE      0u
+#define C850_SHI_MODE_PLAY      1u
+#define C850_SHI_MODE_USB_AUDIO 2u
+#define C850_USB_AUDIO_48K      C850_U8(0x0C7F6761)  /* 0 44.1 kHz, 1 48 kHz, 0xFF other [static] */
+#define C850_USB_AUDIO_SPEED    C850_U32(0x0C7F6764) /* mode-2 speed: 0x080000 or 0x08B51D [static] */
+#define C850_W0_HOLD            0x8000u              /* stock */
+#define C850_W0_MUTE            0x4000u              /* with C850_W0_VARIANT and no effect: TRANS mute */
+#define C850_W0_SIGN            0x1000u              /* jog turned backwards */
+#define C850_W0_VARIANT         0x0800u              /* with JET: BUBBLE; alone: TRANS gate on */
+#define C850_W0_REVERSE         0x0400u              /* stock */
+#define C850_W0_EFFECT_MASK     0x0300u
+#define C850_W0_JET             0x0100u
+#define C850_W0_WAH             0x0200u
+#define C850_W0_ROLL            0x0300u              /* DSP reads its ring ~2^(3*depth/256) faster */
+#define C850_W0_DEPTH_MASK      0x00FFu
+/* dsp_build_runtime_shi_command: its arguments are not traced, so a wrapper must
+ * forward r4..r7 unchanged. */
+#define C850_DSP_BUILD_RUNTIME_SHI 0x0C005D54u
+/* DjControlTask's two runtime SHI sends: pool words holding 0x0C005D54 */
+#define C850_POOL_DSP_SHI_SEND_A 0x0C014EDCu         /* read only at 0x0C014E08 [static]; every ~9.3 ms in deck playback [emu]; a gated boot pool */
+#define C850_POOL_DSP_SHI_SEND_B 0x0C0159BCu         /* read only at 0x0C01589A [static] */
+#define C850_AUDIO_TASK_WAIT_TICKS C850_U32(0x0C7F6638) /* 3 or 10; the sends run at least this often [static] */
+
+/* ---- Panel RX frame and jog touch (section 4b.1) ----
+ * FUN_0C0D60BC (called through pool 0x0C0ED24C) copies the raw RX frame to
+ * C850_RX_COPY; the copy is the frame shifted down one byte, so frame byte n
+ * is C850_RX_COPY + n - 1. */
+#define C850_RX_RAW             0x0CE6C960u
+#define C850_RX_COPY            0x0CE6C980u
+#define C850_POOL_RX_UNPACK     0x0C0ED24Cu          /* -> FUN_0C0D60BC, read at 0x0C0ED1D6 */
+/* FUN_0C0D60BC reads the raw frame once, through the pool word C850_POOL_RX_RAW
+ * (read only at 0x0C0D610E), and checks no checksum: txi1_panel_isr
+ * (0x0C0FA13C) copies a frame to C850_RX_RAW only after its type and sum8ec
+ * checksum matched (0x0C0FA1DE), at any time [static]. Frame byte offsets
+ * (RX1 at +0, RX2 at +0x10): */
+#define C850_POOL_RX_RAW        0x0C0D62ECu          /* holds C850_RX_RAW, read only at 0x0C0D610E [static] */
+#define C850_RX_FRAME_SIZE      32u
+#define C850_RX1_JOG_POS        9u                   /* u16 BE, rolling */
+#define C850_RX1_JOG_PERIOD     11u                  /* u16 BE, 556 = 100 %, 0 = stopped */
+#define C850_RX1_BTN_HI         13u                  /* btn_word0 bits 15..8 */
+#define C850_RX1_BTN_TOUCH      0x20u                /* 0x2000 jog touch */
+#define C850_RX1_BTN_FWD        0x40u                /* 0x4000 jog forward */
+#define C850_RX1_BTN_MOVE       0x80u                /* 0x8000 jog moving */
+#define C850_RX_JOG_TOUCH       (C850_U8(C850_RX_COPY + 12) & 0x20u) /* btn_word0 0x2000, any jog mode */
+/* jog_touch_on_update (0x0C0ED0B4) stores C850_JOG_TOUCHED = 0 unless VINYL is
+ * on, so C850_JOG_TOUCHED never reports touch in CDJ mode [static]. Whether the
+ * panel sends C850_RX_JOG_TOUCH in CDJ mode is not known. */
+#define C850_VINYL_BRAKE_FLAG   C850_U8(0x0CE6D0F2)  /* 1 = ramping down (touch/brake) */
 
 /* ---- Auto standby (section 4) ---- */
 #define C850_STANDBY_SECONDS    C850_U16(0x0C1E10AE)

@@ -11,6 +11,7 @@
  * c850_loop_out_isr (the second redirect finds it 'present') and names
  * 'c850_loop_out' in PAYLOAD_COMMON. The dispatcher asks, in this order:
  *
+ *   jog_fx_out_hook       (mods/jog_fx)      the jog-effect ROLL loops and lands
  *   loop_roll_out_hook    (mods/loop_roll)   a roll counts and lands
  *   quant_loops_out_hook  (mods/quant_loops) the block-precise grid loop
  *
@@ -61,6 +62,15 @@ int c850_resize_req(u32 frame, int z)
     return LO_REQUEST_OUT(frame, z);
 }
 
+int jog_fx_out_hook(int sector, u32 out, int z) __attribute__((weak, noinline));
+int jog_fx_out_hook(int sector, u32 out, int z)
+{
+    (void)sector;
+    (void)out;
+    (void)z;
+    return -1;
+}
+
 int loop_roll_out_hook(int sector, u32 out, int z) __attribute__((weak, noinline));
 int loop_roll_out_hook(int sector, u32 out, int z)
 {
@@ -82,8 +92,10 @@ int quant_loops_out_hook(int sector, u32 out, int z)
 /* Pool 0x0C07730C (forward path of irq7_dspdreq_isr). */
 int c850_loop_out_isr(int sector, u32 out, int z)
 {
-    int r = loop_roll_out_hook(sector, out, z);
+    int r = jog_fx_out_hook(sector, out, z);
 
+    if (r < 0)
+        r = loop_roll_out_hook(sector, out, z);
     if (r < 0)
         r = quant_loops_out_hook(sector, out, z);
     if (r < 0)
