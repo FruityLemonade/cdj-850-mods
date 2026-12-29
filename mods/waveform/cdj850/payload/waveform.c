@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * waveform: zoomed scrolling half-waveform in the 100x5 INFO Page 1 strip
+ * waveform: zoomed scrolling half-waveform in the 100x9 INFO Page 1 strip
  * (CDJ-850 MAIN 1.13).
  *
  * How it works:
  *   - waveform_tx_waveform (pool 0x0C064DD8 -> panel_tx_waveform 0x0C0662AE)
  *     packs the 100-byte buffer at 0x0C9D1199 into SCIF1 frames 0x70..0x77
  *     and bumps sequence 0x0C9D1184 whenever 0x0C9D1188 == 1. When zoomed,
- *     0..15 heights (0..5 VFD dots) are transmitted verbatim so true silence
- *     renders as 0 dots without terminating the strip; overview falls back to
- *     stock 0x0C0662AE.
+ *     the strip bytes (wf_bar: bars of 0..7 or 9 VFD dots) are transmitted verbatim
+ *     so true silence renders as 0 dots without terminating the strip; overview
+ *     falls back to stock 0x0C0662AE.
  *   - waveform_hook runs at 50 Hz in DisplayTask on the shared display_stage_bpm
  *     tail (after FUN_0C066402 and info_order, before waveform_tx_waveform). It
  *     never touches dot-matrix text rows or DB records, so it does not
@@ -25,6 +25,8 @@
  *     in RAM), and the playhead tick (playhead and beat markers are inverted/dark
  *     inside active loop spans). Loop-in and cue points stay on the bottom
  *     white/blue bar (0x0C9D0AEF, via waveform_cue_column).
+ *   - A USB track rekordbox has analysed is drawn from its detailed waveform on the
+ *     stick (wave_ext.c, ANLZ0000.EXT). Without one, and until it is read:
  *   - Audio data comes directly from the 2400-sector (32 s) PCM ring buffer at
  *     0x0C1E8E5C (cached per ring slot so each newly decoded sector is scanned
  *     once with peak-blended transients and per-track loudness adaptation),
@@ -32,6 +34,7 @@
  *     or the 100-column overview at 0x0CE65B82 outside the buffered PCM window.
  */
 #include "c850_ui.h"
+#include "wave_ext.h"
 
 #define WF_COLS              100
 #define WF_THIRD_COLUMN      (WF_COLS / 3)
@@ -64,6 +67,7 @@
 #define WF_REF_MIN_PWAV      20u  /* ~ -18 dBFS min track peak when PWAV confirms */
 #define WF_REF_MIN_NO_PWAV   24u  /* ~ -12 dBFS min track peak without PWAV */
 #define WF_NO_PWAV_ADAPT_MIN 18u  /* require >= -21 dBFS peak before boosting */
+#define WF_QUIET_2_DOTS      12   /* -30 dBFS: below rekordbox's first step, 2 dots from here */
 #define WF_NO_PWAV_ACTIVE    150u /* ~2 s of non-silent audio before lowering ref */
 
 /* Run-time switches & diagnostic counters (readable via QMP/gdb in tests). */
@@ -73,6 +77,7 @@ volatile u32 waveform_updates;
 volatile u32 waveform_rotary_events;
 volatile u32 waveform_pcm_hits;
 volatile u32 waveform_pwav_hits;
+volatile u32 waveform_ext_renders;   /* ticks drawn from rekordbox's detailed waveform */
 volatile u32 waveform_render_skips;  /* ticks that reused the last render */
 volatile u8 waveform_no_memo;        /* tests: 1 = the reference: every tick renders, every slot asks stock */
 
@@ -379,7 +384,7 @@ int waveform_center_marker(void)
 }
 
 /* Pool 0x0C064DD8 (panel_tx_waveform, 0x0C0662AE): when zoomed, transmit all
- * 100 columns verbatim (0..15) so true silence (0) yields 0 dots without
+ * 100 columns verbatim (wf_bar bytes) so true silence (0) yields 0 dots without
  * truncating subsequent columns. Overview calls stock 0x0C0662AE. */
 u32 waveform_tx_waveform(void)
 {
@@ -427,8 +432,7 @@ u32 waveform_tx_waveform(void)
                 b = 1u;
             }
             for (; b < 15u; b++) {
-                u8 v = (idx < WF_COLS) ? samples[idx++] : 0u;
-                pkt[b] = (v > 15u) ? 15u : v;
+                pkt[b] = (idx < WF_COLS) ? samples[idx++] : 0u;
             }
         }
         WF_TX_LAST = f - 1u;
@@ -465,16 +469,26 @@ static const u16 wf_log32_thresh[30] = {
     0x2636u, 0x2D6Bu, 0x35FAu, 0x4027u, 0x4C3Fu, 0x5A9Fu
 };
 
-/* Map relative-to-track-peak level (0..31) to 0..15 (0..5 VFD dot rows).
- * Quiet passages stay in 1..2 dots (3..6) with hits popping above sustain;
- * 5 dots (13..15) is reserved for the top 3 dB of the track. */
-static const u8 wf_rel_to_byte[32] = {
-    0,                                  /* 0: true silence -> 0 dots */
-    1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3,    /* 1..11 -> 1 dot */
-    4, 4, 5, 5, 6, 6, 6,                /* 12..18 -> 2 dots */
-    7, 7, 8, 8, 9, 9,                   /* 19..24 -> 3 dots */
-    10, 10, 11, 12,                     /* 25..28 -> 4 dots */
-    13, 14, 15,                         /* 29..31 -> 5 dots */
+/* Strip bytes for the bars, read from a real deck (mods/panel_probe/strip_levels.txt).
+ * 1..15 are stock's levels: bars of 1..7 dots that stand one dot above the bottom of
+ * the 9-dot row. 126 is beyond stock's range and lights all 9. The panel has no bar
+ * for every height standing on the bottom dot, and its 8-dot bar (216) only adds that
+ * bottom dot to the 7-dot one, so it is not used. Only 126 depends on the panel
+ * firmware, and only the loudest columns use it. */
+static const u8 wf_bar[9] = { 0, 1, 2, 8, 11, 13, 14, 15, 126 };
+
+/* Map relative-to-track-peak level (0..31, 1.5 dB a step) to an index into wf_bar.
+ * Close to the amplitude at the top (a dot every 1.5 dB), so the peaks of a loud
+ * track stand out, and flat at the bottom: 2 dots down to 30 dB below the peak. */
+static const u8 wf_rel_to_bar[32] = {
+    0,                                  /* 0: true silence */
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,       /* 1..10 */
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,    /* 11..21 */
+    3, 3, 3,                            /* 22..24 */
+    4, 4,                               /* 25, 26 */
+    5, 5,                               /* 27, 28 */
+    6, 7,                               /* 29, 30 */
+    8,                                  /* 31: the track's peak, all 9 dots */
 };
 
 /* Map blended 16-bit PCM amplitude to log level 0..31. */
@@ -494,14 +508,15 @@ u8 waveform_amp_to_level(u32 amp)
     return (u8)(lo + 1u);
 }
 
-/* Map amplitude to un-adapted 0..15 strip byte (0 = silence, 1..15 = 1..5 dots). */
+/* Map amplitude to the un-adapted strip byte of its bar (0 = silence). */
 u8 waveform_amp_to_height(u32 amp)
 {
-    return wf_rel_to_byte[waveform_amp_to_level(amp)];
+    return wf_bar[wf_rel_to_bar[waveform_amp_to_level(amp)]];
 }
 
 /* Scan one 2352-byte PCM ring sector (588 stereo 16-bit BE frames) into 0..31,
- * blending mean and peak amplitude so quiet transients remain distinct. */
+ * blending mean and peak amplitude: mostly the mean, because the peaks of a loud
+ * master all sit at the same level, with enough peak to keep quiet transients. */
 static u8 wf_scan_pcm_slot(u32 slot)
 {
     const volatile s16 *pcm = (const volatile s16 *)(C850_PCM_RING_BASE +
@@ -527,7 +542,7 @@ static u8 wf_scan_pcm_slot(u32 slot)
     mean = sum >> 7;
     if (mean < 0x0040u && peak < 0x0060u)
         return 0u;
-    return waveform_amp_to_level((mean + peak) >> 1);
+    return waveform_amp_to_level((mean * 3u + peak) >> 2);
 }
 
 static u8 wf_pcm_level_cached(u32 slot, u32 track, u32 frame)
@@ -659,7 +674,7 @@ static u8 wf_apply_adapt(u32 level, int from_pcm)
         rel += (u32)(31u - wf_adapt_ref);
     if (rel > 31u)
         rel = 31u;
-    return wf_rel_to_byte[rel];
+    return wf_bar[wf_rel_to_bar[rel]];
 }
 
 /* What the last full render read, so that a tick with the same inputs (paused,
@@ -835,6 +850,72 @@ static __attribute__((noinline)) int wf_render_columns(const wf_render_key *k, i
     return used_pcm;
 }
 
+/* Log level of the loudest buffered PCM sector in [f0, f0 + step), -1 with none buffered. */
+static int wf_pcm_peak_level(s32 f0, s32 step)
+{
+    u32 r_idx = C850_RING_READ_INDEX, w_idx = c850_ring_write_index(), track;
+    s32 r_frame, ahead, f;
+    int best = -1;
+
+    if (r_idx >= C850_PCM_RING_SLOTS || w_idx >= C850_PCM_RING_SLOTS)
+        return -1;
+    r_frame = (s32)c850_ring_sector_to_frame((int)r_idx);
+    track = c850_sector_to_track((int)r_idx);
+    ahead = (s32)((w_idx + C850_PCM_RING_SLOTS - r_idx) % C850_PCM_RING_SLOTS);
+    for (f = f0; f < f0 + step; f++) {
+        s32 delta = f - r_frame, s;
+        u8 lvl;
+
+        if (f < 0 || delta >= ahead || delta < ahead + 1 - (s32)C850_PCM_RING_SLOTS)
+            continue;
+        s = (s32)((r_idx + (u32)(delta + (s32)C850_PCM_RING_SLOTS)) % C850_PCM_RING_SLOTS);
+        if (c850_ring_sector_to_frame(s) != (u32)f || c850_sector_to_track(s) != track)
+            continue;
+        lvl = wf_pcm_level_cached((u32)s, track, (u32)f);
+        if ((int)lvl > best)
+            best = lvl;
+    }
+    return best;
+}
+
+/* Render 100 columns into wf_buf from rekordbox's detailed waveform. Its lowest
+ * step starts 15 dB below the track's peak, so a quiet intro has height 0 like a
+ * silent gap: there the buffered audio tells the two apart (1 or 2 dots). */
+static void wf_render_ext(u32 zoom, s32 play_frame, s32 playhead_col)
+{
+    s32 step = wf_zoom_step(zoom);
+    int col, i;
+
+    for (col = 0; col < WF_COLS; col++) {
+        s32 f0 = play_frame + (col - playhead_col) * step;
+        u32 top = 0u, sum = 0u, audible = 0u, h;
+
+        for (i = 0; i < step; i++) {
+            u32 v = f0 + i >= 0 ? waveform_ext_frame((u32)(f0 + i)) : 0u;
+            audible |= v & WF_EXT_AUDIBLE;
+            v &= 31u;
+            sum += v;
+            if (v > top)
+                top = v;
+        }
+        h = top;
+        if (zoom == WF_ZOOM_MID)
+            h = (top * 2u + sum / (u32)step + 1u) / 3u;
+        else if (zoom == WF_ZOOM_MEDIUM)
+            h = (top + sum * 2u / (u32)step + 1u) / 3u;
+        if (h != 0u) {
+            wf_buf[col] = wf_bar[waveform_ext_bar[h]];
+        } else if (top != 0u) {
+            wf_buf[col] = wf_bar[2];
+        } else if (audible == 0u) {
+            wf_buf[col] = 0u;
+        } else {
+            int lvl = wf_pcm_peak_level(f0, step);
+            wf_buf[col] = wf_bar[lvl < 0 ? 1 : lvl == 0 ? 0 : lvl < WF_QUIET_2_DOTS ? 1 : 2];
+        }
+    }
+}
+
 /* Render the next 100 columns into wf_buf and report whether they include any
  * live PCM. With the same inputs as the last render, the columns are kept and
  * only what a render does besides them is repeated: the activity counters it
@@ -982,7 +1063,15 @@ void waveform_hook(u32 *regs, u32 *sp)
     }
 
     play_frame = (s32)C850_PLAY_FRAME;
-    has_pcm = wf_render_zoomed(zoom, play_frame, wf_playhead_column(wf_playhead_pos()));
+    if (waveform_ext_ready(track)) {
+        wf_render_ext(zoom, play_frame, wf_playhead_column(wf_playhead_pos()));
+        wf_memo_valid = 0u;                      /* wf_buf is not the audio render */
+        waveform_ext_renders++;
+        has_pcm = 0;
+        wf_last_had_pcm = 0;
+    } else {
+        has_pcm = wf_render_zoomed(zoom, play_frame, wf_playhead_column(wf_playhead_pos()));
+    }
     now = C850_TICK_MS;
     rendered = wf_buf;
     if (has_pcm) {

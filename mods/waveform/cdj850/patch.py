@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """waveform on the CDJ-850 MAIN 1.13: zoomed scrolling half-waveform on INFO Page 1.
 
-Streams a 100-column zoomed/scrolling waveform into the existing 100x5 VFD strip
+Streams a 100-column zoomed/scrolling waveform into the existing 100x9 VFD strip
 (0x0C9D1199 / 0x0C9D1188, transmitted by panel_tx_waveform at 0x0C0662AE) at up
 to 50 Hz while keeping rows 1-2 untouched (fully compatible with info_order).
  Scrolling counterclockwise on INFO Page 1 (cursor 0) zooms out:
@@ -31,7 +31,7 @@ ROTARY_INFO_SITE = dict(
 
 MODS = {
     'waveform': Mod(
-        what='Waveform: 50 Hz zoomed scrolling half-waveform in the 100x5 INFO Page 1 strip',
+        what='Waveform: 50 Hz zoomed scrolling half-waveform in the 100x9 INFO Page 1 strip',
         target='main',
         fw_versions=('1.13',),
         args=[],
@@ -73,6 +73,14 @@ MODS = {
         anchor=Anchor(sig=[0x1D01, 0xD575, 0xD775, 0x470B, 0x64D3, 0x2008, 0x8903], index=2, literal=True),
         old=0x0C0C45B4, routine='payload:c850_ui_usb_mount',
     ),
+    # 0x0C0EC73E: the first call of the state tick FUN_0C0EC73C, shared with hot_cues,
+    # beat_jump and browse: reads rekordbox's detailed waveform off the stick.
+    'waveform_tick': PoolRedirect(
+        what="Waveform: read rekordbox's detailed waveform of the loaded track (shared state tick)",
+        target='main', fw_versions=('1.13',),
+        anchor=Anchor(sig=[0x4F16, 0x4BF0, 0xD33E, 0x434B, 0xD63E, 0x6060], index=2, literal=True),
+        old=0x0C0EB388, routine='payload:c850_ui_tick',
+    ),
     'waveform_center_marker': PoolRedirect(
         what='Waveform: mark playhead, beat grid, and active loop on the red strip',
         target='main', fw_versions=('1.13',),
@@ -82,7 +90,7 @@ MODS = {
         old=0x0C0664A8, routine='payload:c850_ui_tx_saved_cues',
     ),
     'waveform_tx_waveform': PoolRedirect(
-        what='Waveform: transmit 0..15 columns without truncating at zero bytes when zoomed',
+        what='Waveform: transmit all 100 columns without clamping or truncating at zero bytes when zoomed',
         target='main', fw_versions=('1.13',),
         anchor=Anchor(sig=[0xD63A, 0x2410, 0xD33A, 0x430B,
                            0x2610, 0xD33A, 0x434B], index=2, literal=True),
