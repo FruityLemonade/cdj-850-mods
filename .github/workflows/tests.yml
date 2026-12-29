@@ -13,6 +13,22 @@ permissions:
   contents: read
 
 jobs:
+  # A pull request that changes what a build puts on the deck must give that
+  # build a new number and write its notes in CHANGELOG.md.
+  version:
+    name: version numbers
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The checkout is the pull request merged into its base, so HEAD^1 is the base.
+      - run: python tools/release.py check --base HEAD^1
+
   python:
     name: python ${{ matrix.python }}
     runs-on: ubuntu-latest

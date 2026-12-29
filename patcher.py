@@ -228,8 +228,8 @@ FEATURES = (
 
 # "version" is what the deck shows and what its updater compares: the first digit
 # and the two after the dot. A file with the number the deck already runs is
-# skipped, so give a build a new, never used number for every release (D.DD, 1.00
-# or higher, not the stock 1.13).
+# skipped, so a changed build needs a new, never used number:
+# tools/release.py bump sets it, and the tests of a pull request check it.
 BUILDS = {
     "normal": {
         "title": "Normal build",

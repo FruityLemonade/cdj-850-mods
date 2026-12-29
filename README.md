@@ -123,7 +123,17 @@ This repository holds the mod sources for the CDJ-850 and CDJ-350 (`mods/`: one 
 
 ### Releasing a build
 
-Every release gets its own number, so a bug report's VERSION No. names one exact build. Raise `version` in `BUILDS` in `patcher.py` to a number no release has used, in `D.DD` format. The updater compares only the first digit and the two after the dot, so a longer number such as `1.50.1` would count as `1.50` and be skipped. Files made on the command line with `patch_update.py` still get `0.13`, which marks them as your own builds.
+Merging to `main` publishes the site, so a merged mod change is a release. Every release gets its own number, so a bug report's VERSION No. names one exact build. When you change a mod:
+
+1. Run `python3 tools/release.py bump`. It compares your work with `origin/main`, gives every build that changed the next free number in `patcher.py` and adds a heading for it to [CHANGELOG.md](CHANGELOG.md).
+2. Write the notes under that heading, for the person using the deck.
+3. Open the pull request. The **version numbers** check fails if a build changed but kept its number, if the number was used before, or if the notes are missing.
+
+After the merge, the `pages` workflow publishes the site and then a [GitHub release](https://github.com/FruityLemonade/cdj-850-mods/releases) (`v1.52`, for example) with those notes. Development builds are marked as pre-releases. No firmware is attached.
+
+Changes to the site, READMEs, tests or the CDJ-350 side of a mod need no new number. The check does not cover `vendor/`, which the hourly sync commits to `main` by itself. If a sync changes the firmware a build makes, raise the numbers by hand.
+
+The updater compares only the first digit and the two after the dot, so a number is always `D.DD`: `1.50.1` would count as `1.50` and be skipped. Files made on the command line with `patch_update.py` still get `0.13`, which marks them as your own builds.
 
 ### Tests
 
