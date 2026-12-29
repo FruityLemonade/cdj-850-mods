@@ -50,6 +50,7 @@ function featureRow(feature) {
   name.scope = "row";
   if (feature.emulatorOnly) name.append(el("span", "emu", "Only run in the emulator so far"));
   if (feature.danger) name.append(el("span", "emu danger", feature.danger));
+  if (feature.note) name.append(el("span", "emu", feature.note));
   const use = el("td", "use", feature.use);
   if (feature.switch) use.append(el("span", "utility", `UTILITY: ${feature.switch}`));
   const cells = stock.builds.map((option) => {
@@ -119,7 +120,7 @@ function preparePatch() {
   get("patch-intro").textContent = `The page adds the ${chosen.title.toLowerCase()} mods to your firmware, then checks the result.`;
   const dangers = stock.features.filter((feature) => feature.danger && inBuild(feature, chosen));
   get("risk").textContent = dangers.map((feature) => `${feature.name}: ${feature.danger}. `).join("") + (untested.length
-    ? `${untested.length} features in this build have only run in the emulator, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
+    ? `Only run in the emulator so far, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
     : "") + "Custom firmware can cause playback problems or leave a deck unable to start. Install it at your own risk.";
   get("progress").hidden = true;
   setStatus("");

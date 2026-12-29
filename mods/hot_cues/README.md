@@ -145,8 +145,8 @@ checks it). Every other word and its reader is outside it. See
 `docs/cdj850-modding.md` section 4b.11.
 
 ## Open hardware questions
-- Only the emulator was used. The jump-to-play latency, gaplessness and the LED look on a real
-  panel are not verified.
+- Hot cues have run on a real CDJ-850 and still need more testing there. The jump-to-play latency
+  and gaplessness have only been measured in the emulator, and the late press has only run there.
 - **Jump latency on a deck.** An instant jump is as fast as a loop wrap; a cached jump copies
   about 350 KB of SDRAM into the ring on the audio task, not timed on a deck. Whether the background
   decode always fits between stock read-aheads on a real stick (USB read speed, MP3/AAC decode

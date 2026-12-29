@@ -14,8 +14,8 @@ from patch_update import conf_rows
 MODEL = "cdj850"
 
 # Two builds, both with the USB link. Every mod in the normal build has been tested
-# on a real CDJ-850; jog_fx, cached_decode_buf, pcm_zero_copy and
-# fast_prefill have run in the emulator only. Normal holds the ones with no known issues;
+# on a real CDJ-850. Normal holds the ones with no known issues
+# (except the phase meter's flicker, issue 56, in the USB link);
 # development adds the ones that still have kinks to iron out or no hardware
 # test yet.
 ALWAYS_ON = (
@@ -41,9 +41,7 @@ KNOWN_ISSUES = (
     "waveform",
     "loop_roll",
 )
-# Development only, always on, no UTILITY item. Still being refined.
-# jog_fx, cached_decode_buf, pcm_zero_copy and fast_prefill have not run on a real deck
-# yet (their READMEs); exfat and loop_load_reset have (their READMEs). exfat fits beside the
+# Development only, always on, no UTILITY item. Still being refined. exfat fits beside the
 # rest only since the hot-cue cache moved up to just below the CD sector ring.
 UNTESTED = (
     "hires",
@@ -58,10 +56,11 @@ UNTESTED = (
     "loop_load_reset",
 )
 
-# What the site shows about each mod, biggest upgrade over stock first. "switch" names the
-# UTILITY items of a mod that can be turned off on the deck; "emulatorOnly"
-# marks one that has not run on a real deck yet. A feature is in every build
-# that has its mods. UNLISTED mods are in the builds but no upgrade to advertise:
+# What the site shows about each mod, biggest upgrade over stock first. How to
+# write an entry: docs/site-guide.md. "switch" names the UTILITY items of a mod
+# that can be turned off on the deck; "emulatorOnly" marks one that has not run
+# on a real deck yet, "note" says what is still open, "danger" what nobody
+# should use for now. A feature is in every build that has its mods. UNLISTED mods are in the builds but no upgrade to advertise:
 # version_display only shows the custom version label.
 UNLISTED = ("version_display",)
 FEATURES = (
@@ -79,20 +78,21 @@ FEATURES = (
         "what": "Three hot cues on BEAT 1, 2 and 4. Reads the ones set in rekordbox and saves new ones to the stick.",
         "use": "BEAT SELECT + RELOOP arms the pads. Hold BEAT 8 and press a pad to delete.",
         "switch": "HOT CUES",
+        "note": "Still being tested",
     },
     {
         "group": "The big upgrades",
         "name": "Slip mode",
         "mods": ("loop_roll",),
         "what": "The track keeps running underneath a loop roll, reverse, scratch or pause, then picks up where it would have been.",
-        "use": "BEAT SELECT + LOOP OUT arms it. Hold REV for 1.5 s for a slip reverse at any time.",
+        "use": "BEAT SELECT + LOOP OUT arms it. Hold REV for 0.75 s for a slip reverse at any time.",
         "switch": "SLIP MODE",
     },
     {
         "group": "The big upgrades",
         "name": "Quantize",
         "mods": ("quant_loops",),
-        "what": "Loop points snap to the rekordbox grid, and loops never drift. In the development build, new hot cues snap too.",
+        "what": "Loop points snap to the rekordbox grid, and loops never drift. The development build also keeps hot cues on the beat.",
         "use": "BEAT SELECT + LOOP IN arms or disarms it.",
         "switch": "QUANTIZE, QUANTIZE SIZE",
     },
@@ -107,9 +107,10 @@ FEATURES = (
         "group": "The big upgrades",
         "name": "Waveform",
         "mods": ("waveform",),
-        "what": "A live waveform at four zoom levels from 2.7 s to 16 s, with cues, loops and beat markers.",
-        "use": "On INFO page 1, turn the rotary selector to zoom.",
+        "what": "A live waveform from rekordbox's analysis, at four zoom levels from 2.7 s to 16 s, with cues, loops and beats.",
+        "use": "On INFO page 1, turn the rotary selector to zoom. BEAT GRID sets how beats look.",
         "switch": "WAVEFORM, WAVE PLAYHEAD, BEAT GRID",
+        "note": "Tracks without rekordbox analysis can briefly run out of buffer",
     },
     {
         "group": "The big upgrades",
@@ -117,6 +118,7 @@ FEATURES = (
         "mods": ("beat_jump",),
         "what": "Jumps by the beat-loop size. In a loop, it moves the loop. Prototype.",
         "use": "Hold BEAT SELECT and press TRACK SEARCH.",
+        "note": "Runs out of buffer on bigger jumps",
     },
     {
         "group": "The big upgrades",
@@ -124,7 +126,6 @@ FEATURES = (
         "mods": ("jog_fx",),
         "what": "JET, BUBBLE, WAH, TRANS and ROLL on the jog wheel, with HOLD. Prototype.",
         "use": "BEAT SELECT + VINYL arms it, then pick an effect on the BEAT keys.",
-        "emulatorOnly": True,
     },
     {
         "group": "Better every day",
@@ -137,15 +138,17 @@ FEATURES = (
         "group": "Better every day",
         "name": "exFAT sticks",
         "mods": ("exfat",),
-        "what": "Browses, plays from and saves to exFAT sticks. Sticks with clusters over 64 KB (usual above 32 GB) have only run in the emulator. Firmware updates still need FAT32.",
+        "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
         "use": "Insert the stick.",
+        "note": "Most sticks above 32 GB have only been tried in the emulator",
     },
     {
         "group": "Better every day",
         "name": "96 and 88.2 kHz files",
         "mods": ("hires",),
-        "what": "Plays high sample rate WAV, AIFF and FLAC. 24-bit files load more slowly, keep less buffer and can drop out.",
+        "what": "Plays WAV, AIFF and FLAC that stock refuses to load. 24-bit files load more slowly and keep less buffer.",
         "use": "Load it like any other track.",
+        "note": "24-bit files can still drop out. 88.2 kHz FLAC has only run in the emulator",
     },
     {
         "group": "Better every day",
@@ -199,7 +202,6 @@ FEATURES = (
         "mods": ("fast_prefill",),
         "what": "A called memory cue plays after loading 2.4 seconds of audio instead of 5.3. Slow sticks get less reserve.",
         "use": "Works by itself.",
-        "emulatorOnly": True,
     },
     {
         "group": "Small fixes and extras",
@@ -221,20 +223,19 @@ FEATURES = (
         "mods": ("cached_decode_buf", "pcm_zero_copy"),
         "what": "Frees up more processor time, for every file type. Same sound.",
         "use": "Works by itself.",
-        "emulatorOnly": True,
     },
 )
 
 # "version" is what the deck shows and what its updater compares: the first digit
 # and the two after the dot. A file with the number the deck already runs is
-# skipped, so give a build a new, never used number for every release (D.DD, 1.00
-# or higher, not the stock 1.13).
+# skipped, so a changed build needs a new, never used number:
+# tools/release.py bump sets it, and the tests of a pull request check it.
 BUILDS = {
     "normal": {
         "title": "Normal build",
         "version": "1.55",
         "badge": "Tested on a deck",
-        "description": "For playing out. Every mod here has been tested on a real CDJ-850 and has no known issues.",
+        "description": "For playing out. Every mod here has been tested on a real CDJ-850. One small issue is open: the phase meter can flicker.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
@@ -243,7 +244,7 @@ BUILDS = {
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
-            "Some have only run in the emulator."
+            "Beat Jump still runs out of buffer on bigger jumps."
         ),
         "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
     },

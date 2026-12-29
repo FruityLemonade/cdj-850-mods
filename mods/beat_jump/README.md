@@ -1,6 +1,6 @@
 # beat_jump (CDJ-850 MAIN 1.13): Beat Jump on BEAT SELECT + TRACK SEARCH
 
-Prototype, default off. While a USB track with a rekordbox grid plays, **BEAT SELECT + TRACK SEARCH >>|**
+Prototype, default off. Works on a real CDJ-850, but runs out of buffer on bigger jumps. While a USB track with a rekordbox grid plays, **BEAT SELECT + TRACK SEARCH >>|**
 jumps forward and **BEAT SELECT + |<< TRACK SEARCH** back by N beats. The position inside the beat is kept:
 a jump from 0.3 of a beat lands 0.3 into the beat N beats away.
 

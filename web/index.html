@@ -52,7 +52,7 @@
               <fieldset id="builds">
                 <legend class="sr">Firmware build</legend>
               </fieldset>
-              <p class="hint"><a href="#features">Compare every feature</a> and how to use it.</p>
+              <p class="hint"><a href="#features">Compare every feature</a> and how to use it, or read the <a href="https://github.com/FruityLemonade/cdj-850-mods/releases" target="_blank" rel="noopener">release notes</a>.</p>
               <button type="button" class="button go" id="to-file">Continue</button>
             </div>
           </li>
@@ -140,8 +140,8 @@
         <p class="lead">Switchable mods have an item in the UTILITY menu. Hold MENU/UTILITY, turn to the item and press to change it. The setting is saved on your USB stick.</p>
         <div id="feature-groups"></div>
         <figure>
-          <img src="__ASSET_PATH__/waveform.webp" width="1280" height="480" loading="lazy" alt="Deck display with a zoomed waveform, 124.00 BPM and key 8A under the track title, and red beat markers">
-          <figcaption>The zoomed waveform from the development build, in the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a>.</figcaption>
+          <img src="__ASSET_PATH__/waveform.webp" width="1280" height="480" loading="lazy" alt="Deck display with the zoomed waveform: a quiet snare roll, a short gap and the louder drop, with a red tick on every beat">
+          <figcaption>The zoomed waveform from the development build with BEAT GRID off, so the beats are the red ticks. Picture from the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a>.</figcaption>
         </figure>
       </div>
     </section>
@@ -176,7 +176,7 @@
         </div>
         <figure>
           <img src="__ASSET_PATH__/phase.webp" width="1280" height="480" loading="lazy" alt="Deck display with the phase meter comparing this deck's beats with a linked deck's">
-          <figcaption>Two decks on one bridge share cues, the Tag List and History, and show each other's beats. <strong>BEAT SELECT + TEMPO</strong> matches tempo, <strong>BEAT SELECT + INFO</strong> matches beats. <a href="https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md">How it works</a>.</figcaption>
+          <figcaption>Two decks on one bridge share cues, the Tag List and History, and show each other's beats. <strong>BEAT SELECT + TEMPO</strong> matches tempo, <strong>BEAT SELECT + INFO</strong> matches beats. For the closest sync, put the same build on both decks. <a href="https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md">How it works</a>.</figcaption>
         </figure>
       </div>
     </section>
@@ -191,6 +191,10 @@
         <details>
           <summary>How do I update a deck that's already patched?</summary>
           <p>Make a new file here and install it the same way. You don't need to go back to stock first.</p>
+        </details>
+        <details>
+          <summary>Which BEAT GRID setting fits my deck?</summary>
+          <p>In the development build, BEAT GRID sets how the waveform shows the beats. OFF puts them on the red strip. DECK A and DECK B draw them as tall bars in the waveform. Displays differ between decks, so try DECK A first, and use DECK B if the bars have gaps. The deck remembers this setting, not your USB stick.</p>
         </details>
         <details>
           <summary>The deck said COMPLETE! but nothing changed</summary>
