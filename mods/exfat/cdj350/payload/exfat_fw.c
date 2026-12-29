@@ -104,7 +104,7 @@ static u32 ev_stock;                         /* the stock volume mounted as exFA
 static struct exf_ent ent;                   /* scratch, under the lock */
 static struct exf_dir dscratch;
 static u8 dir_raw[EXFAT_DIRS][32] __attribute__((aligned(4)));
-static u8 lockbyte;
+volatile u8 exfat_lock;                      /* 1 = taken; not static for the tests */
 
 /* For tests and traces (read over QMP): calls into exFAT paths per routine, refusals. */
 struct exfat_stats {
@@ -120,14 +120,19 @@ struct exfat_stats exfat_stats;
 enum { R_OPEN_MODE = 1, R_OP_E4C0, R_REMOVE, R_RENAME, R_SETATTR, R_TRUNCATE, R_MKDIR, R_SHORTPATH,
        R_DIR_AT, R_NO_SLOT, R_WRITE };
 
-/* ---- lock: tas.b on the uncached alias, sleeping 1 ms between tries ----------- */
+/* ---- lock: a byte tested and set with interrupts masked, sleeping 1 ms between tries ----
+ * Only ever accessed through the cache. tas.b needs the uncached mirror, and the byte's
+ * 16-byte line also held dir_raw, used through the write-back cache: when that line was
+ * evicted after a readdir, it wrote the "taken" byte it had been filled with over unlock's 0, and the next
+ * call waited for ever (the deck froze when an exFAT stick was inserted; QEMU has no cache). */
 static void lock(void)
 {
-    volatile u8 *b = (volatile u8 *)((u32)&lockbyte | 0x20000000u);
-    int got;
     for (;;) {
-        __asm__ volatile("tas.b @%1\n\tmovt %0" : "=r"(got) : "r"(b) : "t", "memory");
-        if (got)
+        u32 sr = c350_irq_save();
+        u8 taken = exfat_lock;
+        exfat_lock = 1;
+        c350_irq_restore(sr);
+        if (!taken)
             return;
         if (DELAY_MS(1))
             ;                                /* not a task context: spin */
@@ -137,7 +142,7 @@ static void lock(void)
 static void unlock(void)
 {
     __asm__ volatile("" ::: "memory");
-    *(volatile u8 *)((u32)&lockbyte | 0x20000000u) = 0;
+    exfat_lock = 0;
 }
 
 static int io_read(void *ctx, u32 lba, void *buf, u32 n) { return VOL_READ((u32)ctx, lba, buf, n); }

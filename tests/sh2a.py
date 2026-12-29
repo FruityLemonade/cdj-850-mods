@@ -407,6 +407,10 @@ class Sh2a:
             self.t = int(signed(v) >= 0)
         elif low == 0x15:                                       # cmp/pl Rn
             self.t = int(signed(v) > 0)
+        elif low == 0x1B:                                       # tas.b @Rn
+            b = self.load(v, 1) & 0xFF
+            self.t = int(b == 0)
+            self.store(v, b | 0x80, 1)
         elif low == 0x0E:                                       # ldc Rm,sr
             self.sr = v
             self.t = v & 1

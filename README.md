@@ -23,7 +23,7 @@ The [patcher](https://fruitylemonade.github.io/cdj-850-mods/) guides you through
 
 1. **Choose a build**, normal or development (see below).
 2. **Add the original firmware**: Pioneer's CDJ-850 **v1.13** update file, `C850MAIN.UPD`. The patcher checks that it is the unmodified v1.13 update.
-3. **Patch it.** The update carries the version number of its build, now `1.50` for normal and `1.51` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
+3. **Patch it.** The update carries the version number of its build, now `1.50` for normal and `1.52` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
 4. **Install it.** Copy the downloaded `C850MAIN.UPD` to the root of a FAT32 USB stick. Power on the deck while holding **USB SELECT + RELOOP**. Insert the stick when prompted. Once the display shows **COMPLETE!**, turn the deck off and back on.
 
 Your firmware file never leaves your computer. All the patching happens in the browser.
@@ -33,7 +33,7 @@ Your firmware file never leaves your computer. All the patching happens in the b
 | Build | What you get |
 |---|---|
 | **Normal** (1.50) | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Development** (1.51) | Everything in the normal build, plus Hot cues, the zoomed waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
+| **Development** (1.52) | Everything in the normal build, plus Hot cues, the zoomed waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
 
 ### Switching mods on the deck
 
