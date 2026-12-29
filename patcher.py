@@ -14,7 +14,7 @@ from patch_update import conf_rows
 MODEL = "cdj850"
 
 # Two builds, both with the USB link. Every mod in the normal build has been tested
-# on a real CDJ-850; exfat has run in the emulator only. Normal holds the ones with no known issues;
+# on a real CDJ-850; exfat froze a real deck and is being fixed. Normal holds the ones with no known issues;
 # development adds the ones that still have kinks to iron out or no hardware
 # test yet.
 ALWAYS_ON = (
@@ -41,7 +41,7 @@ KNOWN_ISSUES = (
     "loop_roll",
 )
 # Development only, always on, no UTILITY item. Still being refined. exfat
-# has not run on a real deck yet (its README). It fits beside the
+# froze a real deck and is being fixed. It fits beside the
 # rest only since the hot-cue cache moved up to just below the CD sector ring.
 UNTESTED = (
     "hires",
@@ -58,7 +58,8 @@ UNTESTED = (
 
 # What the site shows about each mod, biggest upgrade over stock first. "switch" names the
 # UTILITY items of a mod that can be turned off on the deck; "emulatorOnly"
-# marks one that has not run on a real deck yet, "note" says what is still open.
+# marks one that has not run on a real deck yet, "note" says what is still open,
+# "danger" what nobody should use for now.
 # A feature is in every build
 # that has its mods. UNLISTED mods are in the builds but no upgrade to advertise:
 # version_display only shows the custom version label.
@@ -140,7 +141,7 @@ FEATURES = (
         "mods": ("exfat",),
         "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
         "use": "Insert the stick.",
-        "emulatorOnly": True,
+        "danger": "Can freeze the deck. Don't use exFAT sticks until this is fixed",
     },
     {
         "group": "Better every day",
@@ -244,7 +245,7 @@ BUILDS = {
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
-            "exFAT has only run in the emulator."
+            "For now, exFAT sticks can freeze the deck."
         ),
         "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
     },
