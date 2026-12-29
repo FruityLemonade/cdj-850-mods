@@ -701,6 +701,7 @@ For changing constants, tables, or conditional branches in place without a tramp
 ### 3. Audio DSP Program Mods (`DSP_PROFILE` / `dsppatch.DspMod`)
 - `DSP_PROFILE` locates the 4-stage SHI blob at `0x0C155B28` by its 4-word header (`0x000009, 0x000000, 0x300013, 0x04D03F`).
 - `DspMod` can edit 24-bit words in place (`edits=((p_addr, old_24bit, new_24bit), ...)`) and place new 24-bit DSP56300 subroutines into the zeroed vector gap `P:$0080..P:$00FE` of Segment 4 (`code=((0x0080, 'modname'),)`).
+- An edit's address can also be `(segment index, address)`: `master_tempo` changes three words of Segment 3 (index 2), which writes the Master Tempo drift table to `Y:$3E0`.
 - `dsppatch.verify_shi_boot()` automatically verifies that Segments 1–3 still end with `JMP $FF0000` (`0x0AF080, 0xFF0000`), Segment 4's reset vector `P:$0000` is non-zero, and no stock instruction references the claimed `P:$0080..P:$00FE` space.
 
 ### 4. Custom Code in Free SDRAM (`loader`, `sigpatch.ImagePatch`)
