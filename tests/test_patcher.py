@@ -19,9 +19,11 @@ def test_two_builds_and_development_extends_normal():
     assert normal < development == set(patcher.MODS)
 
 
-def test_the_site_lists_every_mod_once():
-    listed = [mod for feature in patcher.FEATURES for mod in feature["mods"]]
-    assert sorted(listed) == sorted(patcher.MODS)
+def test_the_site_lists_every_mod():
+    """A mod can have more than one entry: browse is both the played marks and the sorting."""
+    assert {mod for feature in patcher.FEATURES for mod in feature["mods"]} == set(patcher.MODS)
+    names = [feature["name"] for feature in patcher.FEATURES]
+    assert len(names) == len(set(names))
 
 
 def test_every_feature_is_in_the_right_builds():
