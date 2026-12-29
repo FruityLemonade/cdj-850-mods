@@ -76,7 +76,7 @@ nav a:hover { color: #fff; text-decoration: underline; }
 .hero source { display: none; }
 .hero-deck { align-self: start; width: 100%; margin-top: 12px; }
 .hero-copy .counter { display: flex; align-items: baseline; gap: 12px; margin: 34px 0 0; color: #c5cad1; font-size: 1rem; }
-.counter strong { color: var(--cyan); font-size: 2.5rem; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.counter strong { flex: none; color: var(--cyan); font-size: 2.5rem; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* The four steps */
 .steps { margin-top: 32px; list-style: none; display: grid; gap: 12px; }
