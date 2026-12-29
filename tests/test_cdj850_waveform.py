@@ -538,6 +538,12 @@ def _red_cols(packet):
     return [c for c in range(100) if packet[2 + c // 8] & (0x80 >> (c % 8))]
 
 
+def _beats_and_playhead(cols, spacing):
+    """Whether the red columns are the playhead (33) and ticks `spacing` columns apart."""
+    ticks = [[c for c in cols if c != 33], cols]        # the playhead may stand on a beat
+    return 33 in cols and any(len(t) > 2 and all(abs(b - a - spacing) <= 1 for a, b in zip(t, t[1:])) for t in ticks)
+
+
 @needs_toolchain
 def test_interpreter_playhead_setting_and_red_marker():
     p = payloadbuild.build(MODS, "cdj850")
@@ -723,7 +729,7 @@ def test_interpreter_cue_markers_hotcues_loop_in_and_bottom_cue_bar():
 
 
 @needs_toolchain
-def test_interpreter_red_strip_has_loop_and_playhead_only():
+def test_interpreter_red_strip_has_loops_beats_and_playhead():
     p = payloadbuild.build(MODS, "cdj850")
     mem = _beat_mem(p)
     mem.add(0x0C1E1078, bytes(0x20))
@@ -739,16 +745,38 @@ def test_interpreter_red_strip_has_loop_and_playhead_only():
         _call(p, mem, "waveform_center_marker")
         return _red_cols(mem.read(TX_BASE + 16, 16))
 
-    for grid in (b"\x00", GRID_A, GRID_B):
+    # Close zoom, window 189..489: beats 6..13 at frames 216, 252, .., the playhead on beat 8.
+    # BEAT GRID OFF shows them here; DECK A and DECK B show them in the waveform.
+    beats = [9, 21, 33, 45, 57, 69, 81, 93]
+    for grid, want in ((GRID_A, [33]), (GRID_B, [33]), (b"\x00", beats)):
         mem.write(SETTINGS + 0x21, grid)
-        assert red() == [33]
-    # Active loop [288..372) -> cols 33..60, the playhead dark in it; saved memory cues stay off.
+        assert red() == want
+    # Between beats the playhead has its own tick.
+    mem.put32(PLAY_FRAME, 300)
+    assert red() == [5, 17, 29, 33, 41, 53, 65, 77, 89]
+    # Mid: every beat. Medium: downbeats only.
+    mem.put32(_sym(p, "waveform_zoom"), 2)
+    assert red() == [1, 7, 13, 19, 25, 31, 33, 37, 43, 49, 55, 61, 67, 73]
+    mem.put32(_sym(p, "waveform_zoom"), 3)
+    assert red() == [8, 20, 32, 33, 44]
+    mem.put32(_sym(p, "waveform_zoom"), 1)
+    # No beat grid, or a source other than USB: no beats.
+    mem.put32(GRID_CTX + 0x70, 0)
+    assert red() == [33]
+    mem.put32(GRID_CTX + 0x70, 1)
+    mem.write(0x0CE6D25A, b"\x00")
+    assert red() == [33]
+    mem.write(0x0CE6D25A, b"\x01")
+    mem.put32(PLAY_FRAME, 288)
+    # Active loop [288..372) -> cols 33..60, playhead and beats dark in it; saved memory cues stay off.
     mem.write(LOOP_ACTIVE, b"\x01")
     mem.put32(LOOP_IN_FRAME, 288)
     mem.put32(LOOP_OUT_FRAME, 372)
     mem.write(0x0CE65850, struct.pack(">H", 1))
     mem.put32(0x0CE649D4, 0x1000)
     mem.put32(0x0CE649D4 + 12, 342)
+    assert red() == [9, 21] + [c for c in range(34, 61) if c not in (45, 57)] + [69, 81, 93]
+    mem.write(SETTINGS + 0x21, GRID_A)
     assert red() == list(range(34, 61))
 
 
@@ -789,7 +817,7 @@ def test_interpreter_beat_grid_in_the_waveform():
 
     # OFF (default): the music alone, up to 7 dots.
     off = strip(1)
-    assert off == [FULL] * 100 and red() == [33]
+    assert off == [FULL] * 100 and red() == [5, 17, 29, 33, 41, 53, 65, 77, 89]
 
     # DECK A: 8-dot beats, 9-dot playhead. DECK B: that panel's nearest bars, at the same places.
     for grid, beat, playhead in ((GRID_A, 216, 126), (GRID_B, 86, 212)):
@@ -1266,10 +1294,10 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
         d.q("stop")
         cue_packet = d.dump(TX_BASE + 16 * d.rw(TX_LAST), 16)
         d.q("cont")
-        # BEAT GRID is OFF: music only, and only the playhead on the red strip.
+        # BEAT GRID is OFF: music only, playhead and beats (12 columns apart, rounded) on the red strip.
         assert max(WF_DOTS[b] for b in snap(d)[6]) <= 7
         assert cue_packet[0] == 0x60 and cue_packet[6] & 0x40, cue_packet.hex()
-        assert _red_cols(cue_packet) == [33]
+        assert _beats_and_playhead(_red_cols(cue_packet), 75 * 60 / 128 / 3), _red_cols(cue_packet)
         d.q("stop")
         assert d.rb(0x0C9D0AEF) == 0                     # off-screen active cue cleared on bottom bar
         d.q("cont")
@@ -1300,7 +1328,7 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
         d.q("stop")
         cue_mid = d.dump(TX_BASE + 16 * d.rw(TX_LAST), 16)
         d.q("cont")
-        assert cue_mid[0] == 0x60 and _red_cols(cue_mid) == [33], _red_cols(cue_mid)
+        assert cue_mid[0] == 0x60 and _beats_and_playhead(_red_cols(cue_mid), 75 * 60 / 128 / 6), _red_cols(cue_mid)
 
         # 2nd click CCW -> zoom 3 (medium, 16 s window)
         _udp(d, "0x03:-1:0:rot")
@@ -1311,7 +1339,7 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
         d.q("stop")
         cue_m = d.dump(TX_BASE + 16 * d.rw(TX_LAST), 16)
         d.q("cont")
-        assert cue_m[0] == 0x60 and _red_cols(cue_m) == [33], _red_cols(cue_m)
+        assert cue_m[0] == 0x60 and _beats_and_playhead(_red_cols(cue_m), 4 * 75 * 60 / 128 / 12), _red_cols(cue_m)
 
         # 3rd click CCW -> zoom 4 (whole-track overview matching 0x0CE65B82)
         _udp(d, "0x03:-1:0:rot")

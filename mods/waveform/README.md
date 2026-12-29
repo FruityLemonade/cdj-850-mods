@@ -22,8 +22,8 @@ Hold **MENU/UTILITY**, turn the selector past **VERSION No.** to **WAVE PLAYHEAD
 
 **BEAT GRID**, the item after it (visible while **WAVEFORM** is ON), draws the beats of the rekordbox grid and the playhead into the waveform as bars taller than the music:
 
-- **OFF** (default): the music alone, up to 7 dots. The playhead is the tick on the red strip, which stays in the other settings too.
-- **DECK A**: each beat is an 8-dot bar, downbeats included, and the playhead a 9-dot bar. A bar takes the place of one column of music. Up to mid zoom every beat is shown; medium shows downbeats only, because beats are about 3 columns apart there. Without a beat grid there are no beat bars.
+- **OFF** (default): the music alone, up to 7 dots, with the beats as ticks on the red strip above it. The playhead is a tick on the red strip too, the one that doesn't move; it stays in the other settings.
+- **DECK A**: each beat is an 8-dot bar, downbeats included, and the playhead a 9-dot bar. The red strip shows no beats. A bar takes the place of one column of music. Up to mid zoom every beat is shown; medium shows downbeats only, because beats are about 3 columns apart there. Without a beat grid there are no beat bars.
 - **DECK B**: the same for displays on which DECK A's bars come out broken: beats and playhead are as tall, with one dot missing near the bottom.
 
 Not every CDJ-850 display draws the same bars above 7 dots (see [How It Works](#how-it-works)). Try DECK A first, and DECK B if its bars show gaps. The deck remembers this setting itself, not the stick, so two decks can differ.
@@ -33,6 +33,7 @@ Not every CDJ-850 display draws the same bars above 7 dots (see [How It Works](#
 In all zoomed views (closer to medium), whole-track saved memory cues are cleared from the bottom white/blue cue bar (`0x0C9D0AEF`, via `waveform_cue_column`) so the zoomed active cue / loop-in point is shown there, while the top 100-bit red strip (`0x60`, via `waveform_center_marker`) is used only for:
 
 - **Active `[loop-in..loop-out]` spans**.
+- **Beat ticks**, with **BEAT GRID** set to **OFF**: one column per beat, downbeats only at medium zoom, and dark/inverted inside active loop spans.
 - **Playhead tick**: lit outside active loop spans, and dark/inverted inside active loop spans.
 
 The green progress bar stays stock. In overview mode both strips behave like stock.

@@ -21,8 +21,8 @@
  *       CW zooms back in: 3 -> 2 -> 1 -> 0, and once at 0 advances cursor normally
  *       to row 2 / INFO Page 2+.
  *   - waveform_center_marker replaces the 0x60 red strip on zoomed views with
- *     active loop bars and the playhead tick (inverted/dark
- *     inside active loop spans). Loop-in and cue points stay on the bottom
+ *     active loop bars, the playhead tick and, with BEAT GRID OFF, a tick on
+ *     every beat (ticks are inverted/dark inside active loop spans). Loop-in and cue points stay on the bottom
  *     white/blue bar (0x0C9D0AEF, via waveform_cue_column).
  *   - A USB track rekordbox has analysed is drawn from its detailed waveform on the
  *     stick (wave_ext.c, ANLZ0000.EXT). Without one, and until it is read:
@@ -344,6 +344,13 @@ static void wf_find_beats(s32 base, s32 step)
     }
 }
 
+/* Whether BEAT GRID marks the beat in a column: at medium zoom beats are about 3
+ * columns apart, so only downbeats are. */
+static int wf_beat_shown(u32 col, u32 zoom)
+{
+    return wf_beats[col] == WF_DOWNBEAT || (wf_beats[col] == WF_BEAT && zoom != WF_ZOOM_MEDIUM);
+}
+
 /* Pool 0x0C063128 (display_stage_active_cue_column, 0x0C0642CC): on zoomed
  * views, clear the whole-track white cue column (S[0x17] = 0x0C9D0AEF)
  * and place the active cue point at its zoomed waveform column instead. */
@@ -370,8 +377,9 @@ void waveform_cue_column(void)
 }
 
 /* On zoomed views, replace the stock 0x60 red memory-cue bitmap with only
- * active loop bars and the playhead tick, which is inverted/dark inside an active
- * loop span; outside a loop span the playhead is always lit. Cue / loop-in
+ * active loop bars, the playhead tick and, with BEAT GRID OFF, a tick on every beat
+ * (DECK A and DECK B draw the beats in the waveform instead). Ticks are inverted/dark
+ * inside an active loop span; outside one the playhead is always lit. Cue / loop-in
  * points remain on the bottom white bar via waveform_cue_column. Overview
  * leaves 0x60 untouched. */
 int waveform_center_marker(void)
@@ -403,7 +411,20 @@ int waveform_center_marker(void)
             }
             in_loop = wf_red_col_is_set(frame, (u32)playhead_col);
 
-            /* 2. Playhead: dark/inverted inside an active loop span, lit otherwise. */
+            /* 2. Beats, unless BEAT GRID draws them in the waveform. */
+            if (wf_grid() == 0u) {
+                wf_find_beats(base, step);
+                for (i = 0u; i < WF_COLS; i++) {
+                    if (!wf_beat_shown(i, zoom))
+                        continue;
+                    if (wf_red_col_is_set(frame, i))
+                        wf_clear_red_col(frame, i);
+                    else
+                        wf_set_red_col(frame, i);
+                }
+            }
+
+            /* 3. Playhead: dark/inverted inside an active loop span, lit otherwise. */
             if (in_loop)
                 wf_clear_red_col(frame, (u32)playhead_col);
             else
@@ -1035,8 +1056,7 @@ static __attribute__((noinline)) const u8 *wf_draw_grid(const u8 *src, u32 zoom,
     for (col = 0; col < WF_COLS; col++) {
         u8 v = src[col];
 
-        if (col == playhead_col || wf_beats[col] == WF_DOWNBEAT ||
-            (wf_beats[col] == WF_BEAT && zoom != WF_ZOOM_MEDIUM))
+        if (col == playhead_col || wf_beat_shown(col, zoom))
             v = col == playhead_col ? (a ? WF_PLAYHEAD_A : WF_PLAYHEAD_B)
                                     : (a ? WF_BEAT_A : WF_BEAT_B);
         wf_grid_buf[col] = v;
