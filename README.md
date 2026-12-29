@@ -161,7 +161,7 @@ The `usbb_link`, `usbb_ramdisk` and `usbb_sector` mods are the firmware side of 
 
 ### Enabling the patch counter
 
-The total at the top of the page counts every firmware patched. It starts at zero and increments when the download is ready. The browser sends an empty request without cookies or firmware data. The total is an estimate because the service receives reports from the browser.
+The total at the top of the page counts every firmware patched with this patcher and the [CDJ-350 one](https://github.com/FruityLemonade/cdj-350-mods), added together. Each patcher raises only its own counter, when the download is ready, and reads the other (`OTHER_COUNTER_URL` in `web/app.mjs`). If either doesn't answer, no total is shown. The browser sends an empty request without cookies or firmware data. The total is an estimate because the service receives reports from the browser.
 
 1. From the repository root, deploy the counter with `npx wrangler deploy --config counter/wrangler.toml` using a Cloudflare account.
 2. Set the GitHub Actions repository variable `PATCH_COUNTER_URL` to the deployed Worker URL followed by `/patches`.
