@@ -111,5 +111,7 @@ python3 scripts/media/make_usb_image.py <folder> x.img 256 --fs exfat --exfat-la
 first version (development build 1.51) froze a CDJ-850 when an exFAT stick was
 inserted. Its lock byte was accessed around the cache but shared a cache line
 with the directory entry buffer, so after the first folder listing the byte came
-back "taken" and the next call waited for ever. The lock is now accessed only through the cache. The fixed version has
-not run on a real deck yet.
+back "taken" and the next call waited for ever. The lock is now accessed only
+through the cache. The same version refused sticks with clusters over 64 KB
+(`NO USB`; usual above 32 GB), because the stock mount checks the cluster size
+the mod reports. The fixed version has not run on a real deck yet.

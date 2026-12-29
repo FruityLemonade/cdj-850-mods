@@ -5,8 +5,9 @@ QEMU's memory is coherent, a deck's is not: 8 KB of operand cache, 4 ways of 128
 bytes, written back when a line is evicted, and a mirror at +0x20000000 that goes round it. A
 variable accessed through the mirror that shares its line with one accessed through the cache
 gets an old value back when that line is evicted. The first exfat build kept its lock byte that
-way: the byte came back "taken" after the first folder entry was read and the next exFAT call waited for ever, so a
-CDJ-850 froze when an exFAT stick was inserted, and the emulator never showed it.
+way: the byte came back "taken" after the first folder entry was read and the next exFAT call
+waited for ever, so a CDJ-850 froze when an exFAT stick was inserted, and the emulator never
+showed it.
 
 This runs the payload itself (tests/sh2a.py) on such a cache: the mount, then what the browser
 does first, with other code using the cache in between. Needs the sh-elf toolchain and the
@@ -206,12 +207,16 @@ TRACK = bytes((i * 7 + (i >> 8)) & 0xFF for i in range(5000))
 
 @pytest.fixture(scope="module")
 def stick(tmp_path_factory):
+    return _stick(tmp_path_factory, 4)
+
+
+def _stick(tmp_path_factory, cluster_kb):
     exfat_image = pytest.importorskip("exfat_image", reason="needs the emulator's scripts/media/exfat_image.py (CDJ_EMULATOR)")
     root = tmp_path_factory.mktemp("media")
     (root / "Music").mkdir()
     (root / "Music" / "A long track name.wav").write_bytes(TRACK)
     out = tmp_path_factory.mktemp("img") / "x.img"
-    exfat_image.make_image(str(root), str(out), 8, "mbr", 4)
+    exfat_image.make_image(str(root), str(out), 8, "mbr", cluster_kb)
     return out.read_bytes()
 
 
@@ -252,6 +257,21 @@ def test_stick_mounts_browses_and_reads_behind_the_cache(build, stick):
     assert d.call("exfat_write", buf, 1, 700, h) == 700
     assert d.call("exfat_close", h) == 0
     assert d.waited == 0
+
+
+@pytest.mark.parametrize("cluster_kb", [4, 64, 128, 256])
+@pytest.mark.parametrize("player", PLAYERS)
+def test_volume_figures_pass_the_stock_mount(player, cluster_kb, tmp_path_factory):
+    """After usb_volume_mount the FAT library refuses a volume (errno -16, "NO USB") whose
+    sector size (vol+0x70) times sectors per cluster (vol+4) is over 0x10000 (0x0C09983E)."""
+    d = Deck(player, ["exfat"], _stick(tmp_path_factory, cluster_kb))
+    assert d.mount() == 0
+    lba = struct.unpack(">I", d.mem_read(VOL + 0x2C, 4))[0]
+    d.mem_write(SECTOR0, d.img[lba * 512:lba * 512 + 512])
+    assert d.call("exfat_bpb", VOL, SECTOR0) == 0
+    spc = struct.unpack(">H", d.mem_read(VOL + 4, 2))[0]
+    assert spc == min(cluster_kb, 64) * 2
+    assert d.call("exfat_dir_open", d.path("C:/Music")), d.errno
 
 
 @pytest.mark.parametrize("player", PLAYERS)

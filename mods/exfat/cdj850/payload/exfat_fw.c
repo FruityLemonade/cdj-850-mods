@@ -63,6 +63,7 @@
 #define DIRENT          0x38                 /* what usb_dir_read returns */
 #define DIRENT_NAME     0x4A
 #define EXFAT_DIRS      16
+#define EXF_STOCK_SPC_MAX (0x10000u / EXF_SECTOR) /* sectors per cluster the stock mount takes */
 
 #define MAGIC           0x45584631u          /* 'EXF1' */
 #define E_UNSUPPORTED   (-99)
@@ -123,8 +124,9 @@ enum { R_OPEN_MODE = 1, R_OP_E4C0, R_REMOVE, R_RENAME, R_SETATTR, R_TRUNCATE, R_
 /* ---- lock: a byte tested and set with interrupts masked, sleeping 1 ms between tries ----
  * Only ever accessed through the cache. tas.b needs the uncached mirror, and the byte's
  * 16-byte line also held dir_raw, used through the write-back cache: when that line was
- * evicted after a readdir, it wrote the "taken" byte it had been filled with over unlock's 0, and the next
- * call waited for ever (the deck froze when an exFAT stick was inserted; QEMU has no cache). */
+ * evicted after a readdir, it wrote the "taken" byte it had been filled with over unlock's 0,
+ * and the next call waited for ever (the deck froze when an exFAT stick was inserted; QEMU
+ * has no cache). */
 static void lock(void)
 {
     for (;;) {
@@ -251,10 +253,12 @@ int exfat_bpb(u32 vol, const u8 *vbr)
         }
     /* Plausible FAT16-shaped figures, so stock code that reads them divides
      * by nothing small; no stock routine reaches the FAT itself for this
-     * volume. Type 0x10 also keeps the mount from reading a FAT32 FSInfo. */
+     * volume. Type 0x10 also keeps the mount from reading a FAT32 FSInfo. The
+     * cluster is at most 64 KB: the FAT library refuses a larger one after the
+     * mount (errno -16, "NO USB"), and exFAT has 128 KB on sticks above 32 GB. */
     spc = 1u << ev.spc_shift;
     VOL_TYPE(vol) = 0x10;
-    C850_U16(vol + 4) = spc > 0x8000 ? 0x8000 : spc;
+    C850_U16(vol + 4) = spc > EXF_STOCK_SPC_MAX ? EXF_STOCK_SPC_MAX : spc;
     C850_U16(vol + 6) = 1;
     C850_U16(vol + 8) = 1;
     C850_U16(vol + 10) = 0;

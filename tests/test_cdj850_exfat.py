@@ -214,9 +214,9 @@ def test_live_stock_says_no_usb(media, tmp_path):
 
 @needs_live
 @needs_toolchain
-@pytest.mark.parametrize("layout", ["mbr", "gpt"])
-def test_live_exfat_folder_browse_load_and_play(media, tmp_path, layout):
-    img = _exfat_image(media, tmp_path / "x.img", layout)
+@pytest.mark.parametrize("layout, cluster_kb", [("mbr", 32), ("gpt", 32), ("mbr", 128)])
+def test_live_exfat_folder_browse_load_and_play(media, tmp_path, layout, cluster_kb):
+    img = _exfat_image(media, tmp_path / "x.img", layout, cluster_kb)
     flash = _flash(tmp_path, NAMES)
     samples, lines, st = _session(img, flash, LOAD_BETA, stats=_stats_symbol(["exfat"]))
     mounted, state, sector = samples[-1]
