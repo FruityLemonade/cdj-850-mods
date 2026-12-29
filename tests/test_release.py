@@ -40,9 +40,9 @@ def changed(tmp_path, current, path, edit):
 
 @pytest.mark.parametrize("path,edit,expected", [
     ("mods/flac/payload/decoder.c", lambda text: text + "\nint added;\n", ["normal", "development"]),
-    ("mods/hires/cdj850/payload/hires.c", lambda text: text + "\nint added;\n", ["development"]),
+    ("mods/beat_jump/cdj850/payload/beat_jump.c", lambda text: text + "\nint added;\n", ["development"]),
     ("mods/sigpatch.py", lambda text: text + "\nADDED = 1\n", ["normal", "development"]),
-    ("patcher.py", lambda text: text.replace('    "auto_standby",\n)', ")", 1), ["normal", "development"]),
+    ("patcher.py", lambda text: text.replace('    "fast_prefill",\n)', ")", 1), ["normal", "development"]),
     ("mods/sigpatch.py", lambda text: text + "\n# only a comment\n", []),
     ("mods/flac/README.md", lambda text: text + "\nMore.\n", []),
     ("mods/flac/cdj350/patch.py", lambda text: text + "\nADDED = 1\n", []),
@@ -56,7 +56,7 @@ def test_a_changed_build_must_get_an_unused_higher_number(current):
     log = {"1.50": (), "1.51": ()}
     assert release.version_problems(current, log, current) == []
     new = copy.deepcopy(current)
-    new["development"]["parts"]["mods/hires/mod.conf"] = "changed"
+    new["development"]["parts"]["mods/beat_jump/mod.conf"] = "changed"
     old_number = new["development"]["version"]
     assert "changed but is still " + old_number in release.version_problems(current, log, new)[0]
     used = release.used_versions(current, log)

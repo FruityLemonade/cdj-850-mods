@@ -2,7 +2,7 @@
 
 The USB WAV decoder reads each block of file PCM once and writes it to the decode buffer once, as the big-endian 16-bit stereo the rest of the chain reads, with one 32-bit store per frame. Stock firmware copies the block into the uncached buffer and then byte-swaps that buffer in place. The decoded audio does not change.
 
-> **Experimental.** Playback works with it on a real CDJ-850. The saving there has not been measured. Keep the original update for recovery.
+> Playback works with it on a real CDJ-850. The saving there has not been measured. Keep the original update for recovery.
 
 ## The stock decoder
 

@@ -36,7 +36,7 @@ The site is for DJs who own a CDJ-850. Most of them don't program. They want to 
 | Anything else that is new | `UNTESTED` | Development only |
 | Not for visitors, such as a probe | `NOT_OFFERED` in `sync_vendor.py` | None |
 
-New mods start in the development build. The normal build promises "tested on a real CDJ-850 and has no known issues", so a mod there can't be marked as emulator-only or dangerous. It can carry a `note` about a limit if the owner decides it's ready anyway, as with 96 kHz files. To move a mod to the normal build, ask the owner, move its name to the right list and take its status out. A test in the emulator is not enough.
+New mods start in the development build. The normal build promises that every mod was tested on a real CDJ-850, so a mod there can't be marked as emulator-only or dangerous. It can carry a `note` about a limit if the owner decides it's ready anyway, as with 96 kHz files. To move a mod to the normal build, ask the owner, move its name to the right list and take its status out. A test in the emulator is not enough.
 
 There are two builds and no more. Visitors can't pick single mods or type their own version label.
 

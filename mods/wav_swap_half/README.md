@@ -2,7 +2,7 @@
 
 The USB WAV decoder byte-swaps only the PCM it decoded. Stock firmware swaps twice that, and the second half is stale buffer data nobody reads. The decoded audio does not change; the deck just stops doing 1,280 pointless uncached loads and stores per 320-frame block.
 
-> **Experimental.** Playback works with it on a real CDJ-850. The saving there has not been measured. Keep the original update for recovery.
+> Playback works with it on a real CDJ-850. The saving there has not been measured. Keep the original update for recovery.
 
 ## The stock waste
 

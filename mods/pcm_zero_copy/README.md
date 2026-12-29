@@ -2,7 +2,7 @@
 
 At 44.1 kHz, the USB decoder's blocks go from the decode buffer straight into the PCM ring. Stock firmware first copies each block into a staging buffer and then copies it again into the ring. The decoded audio does not change.
 
-> **Experimental.** USB playback works with it on a real CDJ-850. The saving there has not been measured. Keep the original update for recovery.
+> USB playback works with it on a real CDJ-850. The saving there has not been measured. Keep the original update for recovery.
 
 ## The stock waste
 

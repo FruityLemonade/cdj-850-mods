@@ -14,10 +14,9 @@ from patch_update import conf_rows
 MODEL = "cdj850"
 
 # Two builds, both with the USB link. Every mod in the normal build has been tested
-# on a real CDJ-850. Normal holds the ones with no known issues
-# (except the phase meter's flicker, issue 56, in the USB link);
-# development adds the ones that still have kinks to iron out or no hardware
-# test yet.
+# on a real CDJ-850 (exFAT clusters over 64 KB, usual above 32 GB, are still to be
+# tried there); development adds the ones that still have kinks to iron out.
+# To move a mod to the normal build, move its name to ALWAYS_ON or SWITCHABLE.
 ALWAYS_ON = (
     "version_display",
     "bpm999",
@@ -25,12 +24,20 @@ ALWAYS_ON = (
     "tempo_wide",
     "loop_resize",
     "auto_standby",
+    "exfat",
+    "hires",
+    "wav_swap_half",
+    "wav_one_pass",
+    "cached_decode_buf",
+    "pcm_zero_copy",
+    "fast_prefill",
 )
 SWITCHABLE = (
     "quant_loops",
     "bpm_decimals",
     "info_order",
     "browse",
+    "waveform",
 )
 # USBdjLink (mods/usbb_link). Its settings are in UTILITY.
 LINK = (
@@ -38,21 +45,12 @@ LINK = (
 )
 KNOWN_ISSUES = (
     "hot_cues",
-    "waveform",
     "loop_roll",
 )
-# Development only, always on, no UTILITY item. Still being refined. exfat fits beside the
-# rest only since the hot-cue cache moved up to just below the CD sector ring.
+# Development only, always on, no UTILITY item. Still being refined.
 UNTESTED = (
-    "hires",
-    "wav_swap_half",
-    "wav_one_pass",
     "beat_jump",
     "jog_fx",
-    "exfat",
-    "cached_decode_buf",
-    "pcm_zero_copy",
-    "fast_prefill",
     "loop_load_reset",
 )
 
@@ -232,14 +230,14 @@ FEATURES = (
 BUILDS = {
     "normal": {
         "title": "Normal build",
-        "version": "1.55",
+        "version": "1.59",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-850. One small issue is open: the phase meter can flicker.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
         "title": "Development build",
-        "version": "1.57",
+        "version": "1.58",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
