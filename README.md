@@ -7,23 +7,24 @@
 </p>
 <p align="center">
   <a href="docs/img/decks/cdj850-phase.png"><img src="docs/img/decks/cdj850-phase.png" alt="INFO Page 2 phase meter reading YOU / PEER: the deck's own beat grid on the bottom row and a linked peer's beats on the red strip above the progress bar" width="420"></a>
-  <a href="docs/img/decks/cdj850-waveform.png"><img src="docs/img/decks/cdj850-waveform.png" alt="INFO Page 1 with the zoomed scrolling waveform at close zoom: a snare roll, a one-beat gap and the drop coming in, with beat markers on the red strip" width="420"></a>
+  <a href="docs/img/decks/cdj850-waveform.png"><img src="docs/img/decks/cdj850-waveform.png" alt="INFO Page 1 with the zoomed waveform at close zoom: a snare roll, a one-beat gap and the drop coming in, with beat markers on the red strip" width="420"></a>
 </p>
 
-CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed scrolling waveform (Experimental build).
+CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed waveform (development build).
 
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod offered by this patcher, including the USB link, has been tested on a CDJ-850, except five in the Experimental build (the jog effects, exFAT support, the two USB decode-buffer changes and the shorter MEMORY CALL prefill), which have run in the emulator only. The Experimental build adds features that still have kinks to iron out. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod in the normal build, including the USB link, has been tested on a CDJ-850. Five in the development build (the jog effects, exFAT support, the two USB decode-buffer changes and the shorter MEMORY CALL prefill) have run in the emulator only, and the others it adds still have kinks to iron out. Keep the original update for recovery.
 
 ## How to use it
 
-1. Get the original Pioneer CDJ-850 **v1.13** update file, `C850MAIN.UPD`.
-2. Open the [patcher](https://fruitylemonade.github.io/cdj-850-mods/) and choose that file. The patcher checks that it is the unmodified v1.13 update.
-3. Choose a build: **Standard**, **Experimental** or **Restore stock** (see below).
-4. Enter an output version in `D.DD` format. The default is `1.14`. The USB updater skips a file whose version matches the one already installed, so give each new install a different number. Use `0.13` if you want to reinstall modded builds under the same label and restore stock straight from the original `1.13` file.
-5. Download `C850MAIN.UPD` and copy it to the root of a FAT32 USB stick. Power on the deck while holding **USB SELECT + RELOOP**. Insert the stick when prompted. Once the display shows **COMPLETE!**, turn the deck off and back on.
+The [patcher](https://fruitylemonade.github.io/cdj-850-mods/) guides you through four steps:
+
+1. **Choose a build**, normal or development (see below).
+2. **Add the original firmware**: Pioneer's CDJ-850 **v1.13** update file, `C850MAIN.UPD`. The patcher checks that it is the unmodified v1.13 update.
+3. **Patch it.** The update carries the version number of its build, now `1.50` for normal and `1.51` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
+4. **Install it.** Copy the downloaded `C850MAIN.UPD` to the root of a FAT32 USB stick. Power on the deck while holding **USB SELECT + RELOOP**. Insert the stick when prompted. Once the display shows **COMPLETE!**, turn the deck off and back on.
 
 Your firmware file never leaves your computer. All the patching happens in the browser.
 
@@ -31,9 +32,8 @@ Your firmware file never leaves your computer. All the patching happens in the b
 
 | Build | What you get |
 |---|---|
-| **Standard** | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Experimental** | Everything in Standard, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
-| **Restore stock** | The unmodified Pioneer v1.13 firmware with a new version number, to roll back over a modded build. |
+| **Normal** (1.50) | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
+| **Development** (1.51) | Everything in the normal build, plus Hot cues, the zoomed waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
 
 ### Switching mods on the deck
 
@@ -43,11 +43,11 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 
 ## Mods
 
-### Always on (Standard and Experimental)
+### Always on (both builds)
 
 | Mod | What it does | How to use it on the deck |
 |---|---|---|
-| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 1.14 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
+| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 1.50 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
 | **BPM up to 999** | Raises the BPM limit from 180 to 999, for both rekordbox beat grids and the BPM display. Useful for very fast genres. | Nothing to do. Fast tracks show and play with their real BPM. |
 | **USB FLAC playback** | Plays stereo FLAC from USB at 16 or 24 bits and 44.1 or 48 kHz. The deck resamples 48 kHz audio to 44.1 kHz and uses the upper 16 bits of 24-bit audio, as it does for WAV. | Load and seek through a FLAC track as you would any other track. |
 | **USB WIDE tempo** | Gives you ±100% tempo for USB tracks. | Press **TEMPO** to step through ±6%, ±10%, ±16% and **WIDE**, the same cycle as on a CD. |
@@ -55,7 +55,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Auto standby** | Lets you choose a standby timeout of 20, 40, 60 or 120 minutes instead of 4 hours. Also works on USB with a stick mounted (stock firmware never goes to standby there): idle time counts while browsing, paused or cued, and any key, rotary or tempo fader move restarts it. Playing or looping a track keeps the deck awake. | Turn on **AUTO STANDBY** in **UTILITY**, then set **STANDBY TIME** (default 20 MIN). |
 | **USB link ([USBdjLink](https://github.com/FruityLemonade/USBdjLink))** | Lets the rear USB-B port export a computer's rekordbox library as the deck's USB source, with Tempo Sync and Beat Sync between two decks and an INFO page 2 phase meter. Needs the USBdjLink bridge on the computer; see [below](#play-from-a-computer-usbdjlink). | Tempo Sync is **BEAT SELECT + TEMPO**, Beat Sync is **BEAT SELECT + INFO**. The phase meter has a **PHASE METER** item in **UTILITY**. |
 
-### Switchable (Standard and Experimental)
+### Switchable (both builds)
 
 | Mod | UTILITY item | What it does | How to use it on the deck |
 |---|---|---|---|
@@ -64,19 +64,19 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **INFO screen order** | **INFO ORDER** | Shows the playing BPM, Camelot key and rekordbox rating under the USB track title, for example `128.23 12A *****` (one asterisk per star). With **MASTER TEMPO** off, the key follows the pitch to the nearest semitone. | Press **INFO** on a USB track. The first page shows the title, the combined row and the waveform. Turn the jog for Artist, Rating and Key, then Album and Comment. |
 | **Browse history &amp; sort** | **BROWSE MODS** | Marks rekordbox USB tracks played for more than 20 seconds with `*` in **BROWSE** (up to 1,024 tracks per stick, cleared when the stick is stopped or removed, or the deck is switched off), and sorts the **TRACK** list by BPM or key. | Tap **MENU** in **BROWSE** to cycle **BPM**, **Key** and **Default**, then open the **TRACK** category. |
 
-### Experimental only: switchable, kinks left to iron out
+### Development only: switchable, kinks left to iron out
 
 | Mod | UTILITY item | What it does | How to use it on the deck |
 |---|---|---|---|
 | **Hot cues** | **HOT CUES** | Turns **BEAT 1**, **2** and **4** into hot cues A, B and C. Reads the hot cues set in rekordbox and saves new ones to the USB stick. Lit beat LEDs mark set slots, blinking ones empty slots, and **BEAT 8** blinks while active. Triggering a hot cue auto-plays immediately even from pause or cue. With quantize on, a new cue lands on the nearest beat. Jumps are instant from anywhere in the track, even on the first press: after a track loads, the first 1.92 seconds of each hot cue are decoded into memory in the background while it plays. Until a cue is ready (the first seconds after loading) a jump prefills 2.4 s instead of 5.3 s. | Enable in **UTILITY > HOT CUES**. Press **BEAT SELECT + RELOOP** to arm or disarm hot cues in RAM (`HOT CUE ON`/`OFF`). Press a pad to jump and play, or set an empty slot. Hold **BEAT 8** and press a pad to delete its cue. |
-| **Zoomed scrolling waveform** | **WAVEFORM**, **WAVE PLAYHEAD** | Replaces the **INFO** page 1 waveform strip with a live zoomed scrolling waveform. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: close (4 s), medium (16 s), whole track. Turn clockwise to zoom back in. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. |
+| **Waveform** | **WAVEFORM**, **WAVE PLAYHEAD** | Replaces the **INFO** page 1 waveform strip with a live zoomed waveform. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: close (4 s), medium (16 s), whole track. Turn clockwise to zoom back in. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. |
 | **Slip mode** | **SLIP MODE** | Keeps a shadow playhead running at the tempo-fader speed during held beat-button loop rolls, **REV** reverse, **VINYL** scratch/backspin, and pause, then jumps back to where the track would have been (or the next quantize point with quantize on). The jog **VINYL** indicator blinks while slip mode is active. Holding **REV** for 1.5 s triggers momentary slip-reverse until released even when slip mode isn't armed; normal **REV** presses stay stock unless armed. | Enable in **UTILITY > SLIP MODE**. Press **BEAT SELECT + LOOP OUT** to arm/disarm slip mode in RAM (`SLIP ON`/`SLIP OFF`). Hold **BEAT 1**, **2**, **4** or **8** to roll, hold **REV** >= 1.5 s for momentary slip-reverse, or use **REV**, jog touch (**VINYL**), or **PLAY/PAUSE** while armed. |
 
-### Experimental only: always on, kinks left to iron out
+### Development only: always on, kinks left to iron out
 
 | Mod | What it does | How to use it on the deck |
 |---|---|---|
-| **96 and 88.2 kHz WAV/AIFF playback** | Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. | Load the track as you would any other track. |
+| **96 and 88.2 kHz WAV/AIFF playback** | 16-bit files play cleanly on a real deck; 24-bit ones can still drop out ([#24](https://github.com/FruityLemonade/cdj-850-mods/issues/24)). Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. | Load the track as you would any other track. |
 | **Faster USB WAV decode** | Byte-swaps only the PCM the USB WAV decoder produced, and decodes each block in one pass. Decoded audio is unchanged. | Nothing to do. |
 | **Beat Jump (prototype)** | **BEAT SELECT + TRACK SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **TRACK SEARCH**. |
 | **Jog effects (prototype, emulator tested only)** | The CDJ-400's jog effects, played by the CDJ-850's own DSP program: **JET** or **BUBBLE**, **WAH**, and **TRANS** or **ROLL** (USB), with **HOLD**. In CDJ jog mode a touch engages JET or WAH and the jog sets the depth, which fades after you let go; the pitch bend still works when no effect is engaged. In VINYL jog mode BUBBLE, WAH and TRANS sound while the platter is held (or on HOLD), and the platter scratches as usual. ROLL loops a quarter beat while you touch the jog, faster or slower as you turn it, and slips back on release. The BEAT LEDs show the effect and HOLD. FX mode and hot-cue mode switch each other off. Not yet run on a real deck. See the [mod README](mods/jog_fx/README.md). | Press **BEAT SELECT + VINYL** to arm FX mode (`JOG FX ON`). Then **BEAT 1** is JET (CDJ mode) or BUBBLE (VINYL mode), **BEAT 2** WAH, **BEAT 4** ROLL (CDJ mode) or TRANS (VINYL mode), **BEAT 8** HOLD; press the lit key again to turn the effect off. |
@@ -95,17 +95,21 @@ Both builds include the firmware half of [USBdjLink](https://github.com/FruityLe
 4. Turn and push the rotary selector to open one in the normal rekordbox browser. **BACK** at its top menu returns to the list; **USB** alone returns to the top USB port.
 5. With the bridge on Linux, such as a Raspberry Pi, hold **USB STOP** for about two seconds before pulling a stick, and wait for `SAFE TO REMOVE` ([messages](https://github.com/FruityLemonade/USBdjLink#eject-a-stick)).
 
-**How it works.** On **USB+PC** the mod switches the deck's single USB controller to the rear port while keeping the deck a player, and adds a vendor interface the bridge talks to. The deck mounts the selected drive as its normal USB drive, and every sector its stock file system reads is sent to the bridge as a block request and answered from the computer. With several decks on one bridge, memory cues, the Tag List and History are shared, INFO page 2 shows the other deck's beat phase, and **BEAT SELECT + TEMPO** or **BEAT SELECT + INFO** syncs tempo or beats. The full explanation is in [How USBdjLink works](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md); the firmware side is described in [docs/usbb-link-firmware.md](docs/usbb-link-firmware.md).
+**How it works.** On **USB+PC** the mod switches the deck's single USB controller to the rear port while keeping the deck a player, and adds a vendor interface the bridge talks to. The deck mounts the selected drive as its normal USB drive, and every sector its stock file system reads is sent to the bridge as a block request and answered from the computer. With `--lan`, the bridge also lists the USB and SD media of Pro DJ Link players on the same network, such as a CDJ-2000 or XDJ-1000 ([LAN players](https://github.com/FruityLemonade/USBdjLink#browse-a-lan-players-stick); tested only with a simulated player so far). With several decks on one bridge, memory cues, the Tag List and History are shared, INFO page 2 shows the other deck's beat phase, and **BEAT SELECT + TEMPO** or **BEAT SELECT + INFO** syncs tempo or beats. The full explanation is in [How USBdjLink works](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md); the firmware side is described in [docs/usbb-link-firmware.md](docs/usbb-link-firmware.md).
 
 USBdjLink has been tested on real CDJ-850s.
 
 ## exFAT USB support
 
-This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, playing and writing to exFAT media. The browser’s Experimental build includes it; it has run in the emulator only, not yet on a real deck. The Standard build uses the stock USB filesystem support, and the mod is also available through the emulator project’s CLI. Install firmware updates from a FAT32 stick.
+This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, playing and writing to exFAT media. The browser’s development build includes it; it has run in the emulator only, not yet on a real deck. The normal build uses the stock USB filesystem support, and the mod is also available through the emulator project’s CLI. Install firmware updates from a FAT32 stick.
 
 ## Going back to stock firmware
 
-Choose **Restore stock** in the patcher with the original v1.13 file and export it with a version number the deck does not already show, such as `1.15`, then install it with the USB update procedure above. If the deck shows `0.13`, you can instead install the original `C850MAIN.UPD` directly.
+Install Pioneer's original v1.13 `C850MAIN.UPD` with the USB update procedure above. It installs over a patched deck as it is: there is nothing to patch, relabel or rename.
+
+## Feedback
+
+Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-850-mods/issues/new). Reports from real decks are the most useful, above all for the mods that have only run in the emulator: say what VERSION No. shows, the file type and the USB stick.
 
 ## How the patcher works
 
@@ -113,9 +117,13 @@ The browser checks the SHA-256 of your file to make sure it is the original v1.1
 
 ## Development
 
-This repository holds the mod sources for the CDJ-850 and CDJ-350 (`mods/`: one folder per mod, plus the patching framework `sigpatch.py`, `patch_main.py`, `patch_update.py`, `validate.py`, `payloadbuild.py`, the loader and the shared payload code), their tests (`tests/`), the design notes (`docs/`, start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md)) and the browser patcher (`patcher.py`, `build.py`, `web/`). The [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator) is where the mods are tried out; this repository needs it only for the live tests.
+This repository holds the mod sources for the CDJ-850 and CDJ-350 (`mods/`: one folder per mod, plus the patching framework `sigpatch.py`, `patch_main.py`, `patch_update.py`, `validate.py`, `payloadbuild.py`, the loader and the shared payload code), their tests (`tests/`), the design notes (`docs/`, start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md)) and the browser patcher (`patcher.py`, `build.py`, `web/`; the builds and the feature list the site shows are in `patcher.py`). The [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator) is where the mods are tried out; this repository needs it only for the live tests.
 
 `vendor/` holds copies of emulator code the mods import: `launcher/`, `models/` and `scripts/firmware/`. Do not edit it by hand: `sync_vendor.py` replaces it, and `vendor/UPSTREAM` names the emulator commit.
+
+### Releasing a build
+
+Every release gets its own number, so a bug report's VERSION No. names one exact build. Raise `version` in `BUILDS` in `patcher.py` to a number no release has used, in `D.DD` format. The updater compares only the first digit and the two after the dot, so a longer number such as `1.50.1` would count as `1.50` and be skipped. Files made on the command line with `patch_update.py` still get `0.13`, which marks them as your own builds.
 
 ### Tests
 
@@ -145,15 +153,15 @@ python3 -m http.server 8000 --directory dist
 
 Open `http://localhost:8000/`. The build compiles the mod payloads for each build using the existing compiler driver. It needs no firmware file. `patcher.zip` keeps the layout the browser expects: `launcher/`, `models/`, `mods/` and `scripts/firmware/` side by side, with `mods/` taken from this repository and the rest from `vendor/`. GitHub Pages serves the static build from the `gh-pages` branch.
 
-The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour and commits any change to `vendor/`, then rebuilds the payloads (with the toolchain built from `tools/sh_elf_toolchain.sh`, cached) and publishes the site; a push to `main` rebuilds it as well. A CDJ-850 mod in `mods/` shows up as a warning in `sync_vendor.py` until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `LINK`, `KNOWN_ISSUES` or `UNTESTED`) in `patcher.py`, the browser adapter, or to `NOT_OFFERED` in `sync_vendor.py`. See [LICENSE](LICENSE).
+The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour and commits any change to `vendor/`, then rebuilds the payloads (with the toolchain built from `tools/sh_elf_toolchain.sh`, cached) and publishes the site; a push to `main` rebuilds it as well. A CDJ-850 mod in `mods/` shows up as a warning in `sync_vendor.py` until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `LINK`, `KNOWN_ISSUES` or `UNTESTED`) in `patcher.py`, the browser adapter, or to `NOT_OFFERED` in `sync_vendor.py`. Give it an entry in `FEATURES` there too, which is what the site shows (or in `UNLISTED`). See [LICENSE](LICENSE). The site's typeface, [Archivo](https://github.com/Omnibus-Type/Archivo), is under the SIL Open Font License (`web/archivo-LICENSE.txt`).
 
 ### USB link firmware
 
 The `usbb_link`, `usbb_ramdisk` and `usbb_sector` mods are the firmware side of [USBdjLink](https://github.com/FruityLemonade/USBdjLink). Their build records are in [docs/usbb-link-builds](docs/usbb-link-builds), and [docs/usbb-link-firmware.md](docs/usbb-link-firmware.md) shows how to build an emulator flash with them. The bridge repository runs the end-to-end checks.
 
-### Enabling the repack counter
+### Enabling the patch counter
 
-The footer total counts each verified firmware repack, including stock repacks. It starts at zero and increments when the download is ready. The browser sends an empty request without cookies or firmware data. The total is an estimate because the service receives reports from the browser.
+The total at the top of the page counts every firmware patched. It starts at zero and increments when the download is ready. The browser sends an empty request without cookies or firmware data. The total is an estimate because the service receives reports from the browser.
 
 1. From the repository root, deploy the counter with `npx wrangler deploy --config counter/wrangler.toml` using a Cloudflare account.
 2. Set the GitHub Actions repository variable `PATCH_COUNTER_URL` to the deployed Worker URL followed by `/patches`.

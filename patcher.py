@@ -13,10 +13,10 @@ from patch_update import conf_rows
 
 MODEL = "cdj850"
 
-# Two mod builds, both with the USB link. Every Standard mod has been tested
+# Two builds, both with the USB link. Every mod in the normal build has been tested
 # on a real CDJ-850; jog_fx, exfat, cached_decode_buf, pcm_zero_copy and
-# fast_prefill have run in the emulator only. Standard holds the ones with no known issues;
-# Experimental adds the ones that still have kinks to iron out or no hardware
+# fast_prefill have run in the emulator only. Normal holds the ones with no known issues;
+# development adds the ones that still have kinks to iron out or no hardware
 # test yet.
 ALWAYS_ON = (
     "version_display",
@@ -41,7 +41,7 @@ KNOWN_ISSUES = (
     "waveform",
     "loop_roll",
 )
-# Experimental only, always on, no UTILITY item. Still being refined. exfat,
+# Development only, always on, no UTILITY item. Still being refined. exfat,
 # jog_fx, cached_decode_buf, pcm_zero_copy and fast_prefill have not run on a real deck
 # yet (their READMEs); loop_load_reset has (its README). exfat fits beside the
 # rest only since the hot-cue cache moved up to just below the CD sector ring.
@@ -58,80 +58,209 @@ UNTESTED = (
     "loop_load_reset",
 )
 
-ALWAYS_ON_LABELS = [
-    "Version display (VERSION No. in UTILITY)",
-    "BPM up to 999",
-    "USB FLAC playback (16/24-bit, 44.1/48 kHz)",
-    "USB WIDE tempo (±100%)",
-    "Loop resize (CUE/LOOP CALL ◀ / ▶ in a loop)",
-    "Auto standby (20 / 40 / 60 / 120 min, set in UTILITY)",
-]
-SWITCHABLE_LABELS = [
-    "Quantized loops (UTILITY: QUANTIZE, QUANTIZE SIZE + BEAT SELECT + LOOP IN)",
-    "BPM decimals in INFO (UTILITY: BPM DECIMALS)",
-    "INFO screen order (UTILITY: INFO ORDER)",
-    "Browse played markers & BPM/key sort (UTILITY: BROWSE MODS)",
-]
-LINK_LABELS = [
-    "USBdjLink: rear USB-B exports, Tempo Sync (BEAT SELECT + TEMPO) and Beat Sync (BEAT SELECT + INFO)",
-]
-KNOWN_ISSUES_LABELS = [
-    "Hot cues on BEAT 1/2/4 (UTILITY: HOT CUES + BEAT SELECT + RELOOP)",
-    "Zoomed scrolling waveform (UTILITY: WAVEFORM, WAVE PLAYHEAD)",
-    "Slip mode: loop roll, reverse, scratch & pause (UTILITY: SLIP MODE + BEAT SELECT + LOOP OUT)",
-]
-UNTESTED_LABELS = [
-    "96/88.2 kHz WAV/AIFF playback",
-    "Faster USB WAV decode (byte-swaps only the decoded PCM)",
-    "USB WAV decode in one pass",
-    "Beat Jump (prototype): BEAT SELECT + TRACK SEARCH |◀◀ / ▶▶| by the beat-loop size",
-    "Jog effects from the CDJ-400 (prototype, emulator tested only): BEAT SELECT + VINYL, then JET/BUBBLE, WAH, TRANS/ROLL and HOLD on BEAT 1/2/4/8",
-    "exFAT USB sticks (emulator tested only; firmware updates still need FAT32)",
-    "USB decoders write through the cached decode buffer (emulator tested only)",
-    "44.1 kHz USB decode straight into the PCM ring, one copy less (emulator tested only)",
-    "Faster resume after USB MEMORY CALL: 2.4 s prefill instead of 5.3 s (emulator tested only)",
-    "Loading a track clears the previous track's loop (stock fix)",
-]
+# What the site shows about each mod, biggest upgrade over stock first. "switch" names the
+# UTILITY items of a mod that can be turned off on the deck; "emulatorOnly"
+# marks one that has not run on a real deck yet. A feature is in every build
+# that has its mods. UNLISTED mods are in the builds but no upgrade to advertise:
+# version_display only shows the custom version label.
+UNLISTED = ("version_display",)
+FEATURES = (
+    {
+        "group": "The big upgrades",
+        "name": "Link support",
+        "mods": ("usbb_link",),
+        "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Tempo Sync, Beat Sync and a phase meter.",
+        "use": "Run the free USBdjLink app on the computer, then press USB + PC.",
+    },
+    {
+        "group": "The big upgrades",
+        "name": "Hot cues",
+        "mods": ("hot_cues",),
+        "what": "Three hot cues on BEAT 1, 2 and 4. Reads the ones set in rekordbox and saves new ones to the stick.",
+        "use": "BEAT SELECT + RELOOP arms the pads. Hold BEAT 8 and press a pad to delete.",
+        "switch": "HOT CUES",
+    },
+    {
+        "group": "The big upgrades",
+        "name": "Slip mode",
+        "mods": ("loop_roll",),
+        "what": "The track keeps running underneath a loop roll, reverse, scratch or pause, then picks up where it would have been.",
+        "use": "BEAT SELECT + LOOP OUT arms it. Hold REV for 1.5 s for a slip reverse at any time.",
+        "switch": "SLIP MODE",
+    },
+    {
+        "group": "The big upgrades",
+        "name": "Quantize",
+        "mods": ("quant_loops",),
+        "what": "Loop points snap to the rekordbox grid, and loops never drift. In the development build, new hot cues snap too.",
+        "use": "BEAT SELECT + LOOP IN arms or disarms it.",
+        "switch": "QUANTIZE, QUANTIZE SIZE",
+    },
+    {
+        "group": "The big upgrades",
+        "name": "FLAC playback",
+        "mods": ("flac",),
+        "what": "Plays stereo FLAC, 16 or 24 bit, at 44.1 or 48 kHz.",
+        "use": "Load it like any other track.",
+    },
+    {
+        "group": "The big upgrades",
+        "name": "Waveform",
+        "mods": ("waveform",),
+        "what": "A live waveform at 4 s or 16 s, with cues, loops and beat markers.",
+        "use": "On INFO page 1, turn the rotary selector to zoom.",
+        "switch": "WAVEFORM, WAVE PLAYHEAD",
+    },
+    {
+        "group": "The big upgrades",
+        "name": "Beat Jump",
+        "mods": ("beat_jump",),
+        "what": "Jumps by the beat-loop size. In a loop, it moves the loop. Prototype.",
+        "use": "Hold BEAT SELECT and press TRACK SEARCH.",
+    },
+    {
+        "group": "The big upgrades",
+        "name": "CDJ-400 jog effects",
+        "mods": ("jog_fx",),
+        "what": "JET, BUBBLE, WAH, TRANS and ROLL on the jog wheel, with HOLD. Prototype.",
+        "use": "BEAT SELECT + VINYL arms it, then pick an effect on the BEAT keys.",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Better every day",
+        "name": "Loop resize and divide",
+        "mods": ("loop_resize",),
+        "what": "Halves or doubles a playing loop, on the beat grid when the track has one.",
+        "use": "In a loop, press CUE/LOOP CALL ◀ or ▶.",
+    },
+    {
+        "group": "Better every day",
+        "name": "exFAT sticks",
+        "mods": ("exfat",),
+        "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
+        "use": "Insert the stick.",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Better every day",
+        "name": "96 and 88.2 kHz WAV/AIFF",
+        "mods": ("hires",),
+        "what": "Plays high sample rate files that stock refuses to load. 16-bit files play cleanly; 24-bit ones can still drop out.",
+        "use": "Load it like any other track.",
+    },
+    {
+        "group": "Better every day",
+        "name": "WIDE tempo on USB",
+        "mods": ("tempo_wide",),
+        "what": "±100% tempo range for USB tracks, as on CD.",
+        "use": "Press TEMPO until WIDE lights.",
+    },
+    {
+        "group": "Better every day",
+        "name": "2-decimal BPM display",
+        "mods": ("bpm_decimals", "info_order"),
+        "what": "Shows the exact BPM, such as 128.23, under the track title, with the key and rating beside it.",
+        "use": "Press INFO on a USB track.",
+        "switch": "BPM DECIMALS, INFO ORDER",
+    },
+    {
+        "group": "Better every day",
+        "name": "Played track marks",
+        "mods": ("browse",),
+        "what": "Puts a * in front of tracks you've already played.",
+        "use": "Look for it in BROWSE.",
+        "switch": "BROWSE MODS",
+    },
+    {
+        "group": "Better every day",
+        "name": "Sort by key or BPM",
+        "mods": ("browse",),
+        "what": "Puts the TRACK list in key or BPM order.",
+        "use": "In BROWSE, tap MENU to change the order, then open TRACK.",
+        "switch": "BROWSE MODS",
+    },
+    {
+        "group": "Better every day",
+        "name": "BPM up to 999",
+        "mods": ("bpm999",),
+        "what": "Raises the BPM limit from 180, for the beat grid and the display.",
+        "use": "Works by itself.",
+    },
+    {
+        "group": "Small fixes and extras",
+        "name": "Auto standby",
+        "mods": ("auto_standby",),
+        "what": "Standby after 20 to 120 minutes instead of 4 hours, even with a stick inserted.",
+        "use": "Set STANDBY TIME in UTILITY.",
+        "switch": "AUTO STANDBY",
+    },
+    {
+        "group": "Small fixes and extras",
+        "name": "Faster start from memory cues",
+        "mods": ("fast_prefill",),
+        "what": "A called memory cue plays after loading 2.4 seconds of audio instead of 5.3. Slow sticks get less reserve.",
+        "use": "Works by itself.",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Small fixes and extras",
+        "name": "No leftover loops",
+        "mods": ("loop_load_reset",),
+        "what": "Fixes RELOOP starting the previous track's loop on a new track.",
+        "use": "Works by itself.",
+    },
+    {
+        "group": "Small fixes and extras",
+        "name": "Less processor load for WAV and FLAC",
+        "mods": ("wav_swap_half", "wav_one_pass"),
+        "what": "Frees up processor time while these files play. Same sound.",
+        "use": "Works by itself.",
+    },
+    {
+        "group": "Small fixes and extras",
+        "name": "Less memory copying during USB playback",
+        "mods": ("cached_decode_buf", "pcm_zero_copy"),
+        "what": "Frees up more processor time, for every file type. Same sound.",
+        "use": "Works by itself.",
+        "emulatorOnly": True,
+    },
+)
 
+# "version" is what the deck shows and what its updater compares: the first digit
+# and the two after the dot. A file with the number the deck already runs is
+# skipped, so give a build a new, never used number for every release (D.DD, 1.00
+# or higher, not the stock 1.13).
 BUILDS = {
-    "stable": {
-        "title": "Standard build",
-        "badge": "Hardware tested",
-        "description": (
-            "Every mod with no known issues, all tested on a CDJ-850, plus USBdjLink, "
-            "which mounts a computer's rekordbox export as the deck's USB source over the rear USB-B port. "
-            "Optional mods are switched on the deck."
-        ),
-        "alwaysOn": ALWAYS_ON_LABELS + LINK_LABELS,
-        "toggleable": SWITCHABLE_LABELS,
+    "normal": {
+        "title": "Normal build",
+        "version": "1.50",
+        "badge": "Tested on a deck",
+        "description": "For playing out. Every mod here has been tested on a real CDJ-850 and has no known issues.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
-    "experimental": {
-        "title": "Experimental build",
-        "badge": "Some kinks left",
+    "development": {
+        "title": "Development build",
+        "version": "1.51",
+        "badge": "Work in progress",
         "description": (
-            "Standard plus Hot cues, the zoomed scrolling waveform, Slip mode (loop roll, reverse, scratch, pause), "
-            "96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, "
-            "exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. "
-            "The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; "
-            "the rest are tested on a CDJ-850 but still have kinks to iron out."
+            "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
+            "Some have only run in the emulator."
         ),
-        "alwaysOn": ALWAYS_ON_LABELS + UNTESTED_LABELS + LINK_LABELS,
-        "toggleable": SWITCHABLE_LABELS + KNOWN_ISSUES_LABELS,
         "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
     },
-    "stock": {
-        "title": "Restore stock",
-        "badge": "Original",
-        "description": (
-            "The unmodified Pioneer v1.13 firmware with a new version number, "
-            "to roll back over a modded build."
-        ),
-        "alwaysOn": [],
-        "toggleable": [],
-        "mods": (),
-    },
 }
+
+
+def site_features():
+    """FEATURES as the site needs them: the builds each one is in, no mod folder names."""
+    return [
+        {
+            **{key: value for key, value in feature.items() if key != "mods"},
+            "builds": [build_id for build_id, spec in BUILDS.items() if set(feature["mods"]) <= set(spec["mods"])],
+        }
+        for feature in FEATURES
+    ]
+
 
 rows = conf_rows()
 MODS = {name: rows[name] for name in ALWAYS_ON + SWITCHABLE + LINK + KNOWN_ISSUES + UNTESTED}
@@ -149,21 +278,15 @@ def prebuilt_payload(folders, model):
     return payloadbuild.Payload(blob, symbols, tuple(folders), "", {})
 
 
-def patch_update(stock, build_id, version, progress):
+def patch_update(stock, build_id, progress):
     if build_id not in BUILDS:
         raise ValueError("Choose a valid firmware build option.")
     if hashlib.sha256(stock).hexdigest() != modelfw.main_file(MODEL)[1]:
         raise ValueError("Choose the original CDJ-850 firmware version 1.13.")
 
+    version = BUILDS[build_id]["version"]
     selections = BUILDS[build_id]["mods"]
-    relabelled = repack.set_version(stock, version)
-    if not selections:
-        progress("Verifying the stock update…")
-        if repack.check_upd(relabelled):
-            raise ValueError("The stock update did not pass validation.")
-        return relabelled
-
-    progress("Applying modifications…")
+    progress("Adding the mods…")
     image = repack.unpack_main(stock)
     names = list(dict.fromkeys(patch for key in selections for patch in MODS[key]))
     names = patch_main.with_loader(names, MODEL)
@@ -174,9 +297,9 @@ def patch_update(stock, build_id, version, progress):
     if patched == image:
         raise ValueError("The selected build produced no changes.")
 
-    progress("Compressing the modified firmware…")
+    progress("Compressing the firmware…")
     output = repack.build_upd(stock, patched, version=version)
-    progress("Verifying the repacked update…")
+    progress("Checking the finished update…")
     profile = patch_main.PATCH_SETS[MODEL].profile
     checks = validate.verify(
         stock, output, MODEL, {"main"}, {"main": spans}, {"main": profile}

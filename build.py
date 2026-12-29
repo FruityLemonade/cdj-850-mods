@@ -28,7 +28,6 @@ def package_engine(path, sources):
     groups = sorted({
         tuple(sorted(set(spec["mods"]) & payload_mods))
         for spec in patcher.BUILDS.values()
-        if spec["mods"]
     })
     with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
         for source, name in sources:
@@ -66,16 +65,10 @@ def main():
         "stockHash": model.upd_sha256[0],
         "counterUrl": os.environ.get("PATCH_COUNTER_URL", "").strip(),
         "builds": [
-            {
-                "id": build_id,
-                "title": spec["title"],
-                "badge": spec["badge"],
-                "description": spec["description"],
-                "alwaysOn": spec["alwaysOn"],
-                "toggleable": spec["toggleable"],
-            }
+            {"id": build_id, **{key: spec[key] for key in ("title", "version", "badge", "description")}}
             for build_id, spec in patcher.BUILDS.items()
         ],
+        "features": patcher.site_features(),
     }
     stock_module = f"export default {json.dumps(config)};\n".encode("utf-8")
     DIST.mkdir(exist_ok=True)
