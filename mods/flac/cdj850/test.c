@@ -2,6 +2,7 @@
 #include "decoder.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static size_t read_at(void *context, uint32_t offset, void *dst, size_t size)
 {
@@ -13,6 +14,13 @@ static size_t read_at(void *context, uint32_t offset, void *dst, size_t size)
 
 int main(int argc, char **argv)
 {
+    /* a leading "-n": refuse 88.2 and 96 kHz, as a build without hires does */
+    int high_rates = 1;
+    if (argc > 1 && !strcmp(argv[1], "-n")) {
+        high_rates = 0;
+        ++argv;
+        --argc;
+    }
     if (argc < 3)
         return 2;
     FILE *file = fopen(argv[1], "rb");
@@ -21,7 +29,7 @@ int main(int argc, char **argv)
     long size = ftell(file);
     if (size < 0 || size > INT32_MAX)
         return 2;
-    FlacSource source = {file, read_at, (uint32_t)size};
+    FlacSource source = {file, read_at, (uint32_t)size, high_rates};
     uint32_t frames = flac_open(source);
     if (!frames)
         return 3;

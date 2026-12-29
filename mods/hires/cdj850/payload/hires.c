@@ -122,6 +122,12 @@ void hires_pcm_rate_init(u32 rate)
     hires_diagnostics.inits++;
 }
 
+/* Nonzero while a 96/88.2 kHz track plays; mods/flac reads ahead for it. */
+unsigned hires_active(void)
+{
+    return hb_ncoef != 0;
+}
+
 static s16 clip16(s32 v)
 {
     if ((u32)(v + 32768) > 65535u)

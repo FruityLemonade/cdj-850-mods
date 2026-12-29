@@ -18,13 +18,19 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "vendor/dr_flac.h"
 
-enum { ARENA_BYTES = 256 * 1024, MAX_BLOCK_FRAMES = 4608, MAX_LPC_ORDER = 32 };
+/* The FLAC streamable subset's block limits: 4608 frames up to 48 kHz, 16384
+ * above. Encoders do use larger blocks there: ffmpeg writes 8192 at 88.2 and
+ * 96 kHz (flac stays at 4096). dr_flac allocates 4,404 + 8 * block + 20 * seek
+ * points bytes, so 16384 leaves room for about 3,600 seek points beside the
+ * read-ahead buffer. */
+enum { ARENA_BYTES = 256 * 1024, MAX_BLOCK_FRAMES = 4608, MAX_BLOCK_FRAMES_HIGH = 16384,
+       MAX_LPC_ORDER = 32 };
 
 static union {
-    uint64_t alignment;
+    uint64_t alignment __attribute__((aligned(16)));
     uint8_t bytes[ARENA_BYTES];
 } arena;
-static size_t used;
+static size_t used, limit; /* limit: what a stream may allocate */
 static FlacSource input;
 static uint32_t offset;
 static drflac *decoder;
@@ -179,10 +185,10 @@ static drflac_bool32 rice_residual(drflac_bs *bs, drflac_uint32 bitsPerSample, d
 static void *allocate(size_t size, void *context)
 {
     (void)context;
-    if (size > ARENA_BYTES - used)
+    if (size > limit - used)
         return NULL;
     size_t aligned = (size + 7u) & ~(size_t)7u;
-    if (aligned > ARENA_BYTES - used)
+    if (aligned > limit - used)
         return NULL;
     void *result = arena.bytes + used;
     used += aligned;
@@ -260,24 +266,38 @@ uint32_t flac_open(FlacSource source)
     unsigned rate = (unsigned)info[18] << 12 | (unsigned)info[19] << 4 | info[20] >> 4;
     unsigned channels = ((info[20] >> 1) & 7u) + 1u;
     unsigned bits = ((info[20] & 1u) << 4 | info[21] >> 4) + 1u;
+    int high = rate == 88200 || rate == 96000;
     if (memcmp(info, "fLaC", 4) || (info[4] & 0x7f) ||
         info[5] || info[6] || info[7] != 34 || max_block < 16 ||
-        max_block > MAX_BLOCK_FRAMES || (rate != 44100 && rate != 48000) ||
+        max_block > (high ? MAX_BLOCK_FRAMES_HIGH : MAX_BLOCK_FRAMES) ||
+        (high ? !source.high_rates : rate != 44100 && rate != 48000) ||
         channels != 2 || (bits != 16 && bits != 24) ||
         (info[21] & 0xf))
         return 0;
 
     input = source;
     offset = 0;
+    limit = high ? ARENA_BYTES - FLAC_READ_AHEAD : ARENA_BYTES;
     const drflac_allocation_callbacks memory = {NULL, allocate, NULL, release};
     decoder = drflac_open(read_bytes, seek_bytes, tell_bytes, NULL, &memory);
     if (!decoder || !decoder->totalPCMFrameCount || decoder->totalPCMFrameCount > UINT32_MAX) {
         flac_close();
         return 0;
     }
+    /* With a seek table dr_flac reads every frame from the last seek point on,
+     * up to 10 s of audio with the flac tool's default table: 0.8 MB on average
+     * for 96 kHz/24-bit, over a second of USB time. Its binary search, the way
+     * it seeks without a table, takes about a tenth of that. */
+    if (high)
+        decoder->seekpointCount = 0;
     remaining = (uint32_t)decoder->totalPCMFrameCount;
     sample_rate = rate;
     return remaining;
+}
+
+void *flac_read_ahead_buffer(void)
+{
+    return arena.bytes + ARENA_BYTES - FLAC_READ_AHEAD;
 }
 
 uint32_t flac_sample_rate(void)

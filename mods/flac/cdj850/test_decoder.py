@@ -49,19 +49,35 @@ def main():
         root = Path(temp)
         wav = root / "source.wav"
         flac = root / "source.flac"
-        for rate, width in ((44100, 2), (48000, 2), (44100, 3), (48000, 3),
-                            (32000, 2), (96000, 2), (96000, 3)):
+        def encode(rate, width, options):
             with wave.open(str(wav), "wb") as file:
                 file.setparams((2, width, rate, 0, "NONE", ""))
                 file.writeframes(expected if width == 2 else bytes(wide))
+            subprocess.run(["flac", "-f", "-s", *options, "-o", flac, wav], check=True,
+                           stderr=subprocess.DEVNULL)  # legacy-WAVE warning at 24 bits
+
+        def refused(*flags):
+            result = subprocess.run([exe, *flags, flac, "all"], capture_output=True)
+            return result.returncode == 3 and not result.stdout
+
+        # other rates, and blocks over the streamable subset's limit for the rate
+        for rate, width, block in ((32000, 2, 4096), (64000, 2, 4096), (176400, 3, 4096),
+                                   (192000, 3, 4096), (44100, 2, 8192), (48000, 3, 8192),
+                                   (88200, 2, 32768), (96000, 3, 32768)):
+            encode(rate, width, ["-0", "--lax", "-b", str(block)])
+            assert refused(), (rate, width, block)
+
+        for rate, width in ((44100, 2), (48000, 2), (44100, 3), (48000, 3),
+                            (88200, 2), (96000, 2), (88200, 3), (96000, 3)):
+            high = rate > 48000
             for options in (["-0", "-S", "1s"], ["-8", "--no-seektable"],
-                            ["-8", "--lax", "-l", "32", "-b", "4096", "-S", "2s"]):
-                subprocess.run(["flac", "-f", "-s", *options, "-o", flac, wav], check=True,
-                               stderr=subprocess.DEVNULL)  # legacy-WAVE warning at 24 bits
-                if rate not in (44100, 48000):
-                    result = subprocess.run([exe, flac, "all"], capture_output=True)
-                    assert result.returncode == 3 and not result.stdout, (rate, width)
-                    continue
+                            ["-8", "--lax", "-l", "32", "-b", "4096", "-S", "2s"],
+                            # ffmpeg writes 8192 here; 16384 is the subset's limit
+                            *((["-8", "-b", "8192", "--no-seektable"], ["-8", "-b", "16384", "-S", "1s"])
+                              if high else ())):
+                encode(rate, width, options)
+                # without high_rates (a build without hires) only 44.1 and 48 kHz open
+                assert refused("-n") == high, (rate, width)
                 assert subprocess.check_output([exe, flac, "rate"]) == b"%d\n" % rate
                 assert subprocess.check_output([exe, flac, "all"]) == expected
                 indices = [0, 588, 4102, frames - 1, 11, 90300, 510, frames - 500,
@@ -69,7 +85,7 @@ def main():
                 actual = subprocess.check_output([exe, flac, *map(str, indices)])
                 wanted = b"".join(expected[i*4:(i+588)*4].ljust(2352, b"\0") for i in indices)
                 assert actual == wanted
-    print("PASS: bit-exact decode (LPC orders to 32, wasted bits, side channels), forward/backward seeks, EOF padding at 16/24 bits and 44.1/48 kHz, and rejection of other rates")
+    print("PASS: bit-exact decode (LPC orders to 32, wasted bits, side channels), forward/backward seeks, EOF padding at 16/24 bits and 44.1/48/88.2/96 kHz, and rejection of other rates, oversized blocks and, without high_rates, of 88.2/96 kHz")
 
 if __name__ == "__main__":
     main()
