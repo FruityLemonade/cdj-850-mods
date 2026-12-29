@@ -169,8 +169,11 @@ tbody th span, tbody td { font-size: .97rem; }
 col.has { width: 118px; }
 td.has { font-weight: 600; }
 td.has.no { color: #6a6f78; font-weight: 400; }
-.features figure { margin-top: 44px; }
-.features figure img { width: 100%; border-radius: 12px; }
+/* keeps the clips below the fold, so they load late, until app.mjs fills the tables */
+@media (scripting: enabled) { #feature-groups:empty { min-height: 2600px; } }
+.clips-title { margin: 44px 0 18px; }
+.clips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; margin-bottom: 20px; }
+.clips img { width: 100%; border-radius: 12px; }
 
 .stock { background: var(--glass); color: #f2f4f6; }
 .stock .lead { color: #c5cad1; }
@@ -195,7 +198,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
 
 @media (max-width: 860px) {
   .split { grid-template-columns: minmax(0, 1fr); }
-  .group { grid-template-columns: minmax(0, 1fr); }
+  .group, .clips { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
   .hero-grid { grid-template-columns: minmax(0, 1fr); height: auto; padding-top: 26px; }

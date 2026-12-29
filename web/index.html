@@ -31,7 +31,7 @@
       </div>
       <picture>
         <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/deck.webp">
-        <img class="hero-deck" src="__ASSET_PATH__/deck-playing.webp" width="960" height="1212" alt="CDJ-850 seen from above, playing Never Gonna Give You Up by Rick Astley, with the zoomed waveform on its display">
+        <img class="hero-deck" src="__ASSET_PATH__/deck-playing.webp" width="960" height="1212" alt="CDJ-850 seen from above, playing a loop in Never Gonna Give You Up by Rick Astley, with the zoomed waveform and the red loop bar on its display">
       </picture>
     </div>
   </header>
@@ -142,10 +142,38 @@
         <h2 id="features-title">What's in each build</h2>
         <p class="lead">Switchable mods have an item in the UTILITY menu. Hold MENU/UTILITY, turn to the item and press to change it. The setting is saved on your USB stick.</p>
         <div id="feature-groups"></div>
-        <figure>
-          <img src="__ASSET_PATH__/waveform.webp" width="1280" height="480" loading="lazy" alt="Deck display with the zoomed waveform: a quiet snare roll, a short gap and the louder drop, with a red tick on every beat">
-          <figcaption>The zoomed waveform with BEAT GRID off, so the beats are the red ticks. Picture from the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a>.</figcaption>
-        </figure>
+        <h3 class="clips-title">See them on the display</h3>
+        <div class="clips">
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-zoom-still.webp">
+              <img src="__ASSET_PATH__/clip-zoom.webp" width="800" height="300" loading="lazy" alt="Deck display with the waveform zooming out from 4 to 8 and 16 seconds and back in, past a break in the track">
+            </picture>
+            <figcaption><strong>Waveform.</strong> Turn the rotary selector to zoom. With BEAT GRID off, the beats are the red ticks.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-loop-still.webp">
+              <img src="__ASSET_PATH__/clip-loop.webp" width="800" height="300" loading="lazy" alt="Deck display with a four beat loop as a red bar above the progress bar, first doubled and then halved three times">
+            </picture>
+            <figcaption><strong>Loop resize.</strong> The red bar is the loop. CUE/LOOP CALL ▶ doubles it, ◀ halves it.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-hotcue-still.webp">
+              <img src="__ASSET_PATH__/clip-hotcue.webp" width="800" height="300" loading="lazy" alt="Deck display showing HOT CUE ON, then the waveform jumping between two hot cues">
+            </picture>
+            <figcaption><strong>Hot cues.</strong> Arm the pads, then jump to the drop and back. Development build only.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-slip-still.webp">
+              <img src="__ASSET_PATH__/clip-slip.webp" width="800" height="300" loading="lazy" alt="Deck display showing SLIP ON, then a short loop roll and a stretch in reverse, each ending further along in the track">
+            </picture>
+            <figcaption><strong>Slip mode.</strong> A loop roll, then REV. Each time, the track lands where it would have been. Development build only.</figcaption>
+          </figure>
+        </div>
+        <p class="hint">Recorded in the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a> with a demo track.</p>
       </div>
     </section>
 
