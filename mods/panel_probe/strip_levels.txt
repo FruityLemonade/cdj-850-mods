@@ -1,6 +1,6 @@
 # Dots the panel draws in one strip column for each 0x70..0x77 level value, top to bottom.
 # Read from a video of one CDJ-850 (panel_probe steps 501-505, 2026-12-29). 1..15 are the levels stock
-# sends; above that the panel appears to read past its own table, so another panel firmware may differ.
+# sends; above that the panel appears to read past its own table, and a second deck draws other dots for 126 and 216.
 # ? = the reading was close or two frames disagreed.
   1 .......#.
   2 ......##.

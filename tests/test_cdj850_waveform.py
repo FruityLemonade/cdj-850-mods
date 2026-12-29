@@ -48,11 +48,10 @@ ROWS = 0x0C9D0B18
 WF_SEQ = 0x0C9D1184
 WF_CHANGED = 0x0C9D1188
 WF_SAMPLES = 0x0C9D1199
-# Strip byte -> dots the real panel draws (mods/panel_probe/strip_levels.txt); FULL is the 9-dot bar.
-WF_DOTS = {0: 0, 1: 1, 2: 2, 8: 3, 11: 4, 13: 5, 14: 6, 15: 7, 216: 8, 126: 9}
-FULL = 126
+# Strip byte -> dots the real panel draws (mods/panel_probe/strip_levels.txt): only levels stock sends too.
+WF_DOTS = {0: 0, 1: 1, 2: 2, 8: 3, 11: 4, 13: 5, 14: 6, 15: 7}
+FULL = 15                     # the tallest bar: a beat or the playhead, or the peak with BEAT GRID on RED BAR
 WAVE_GRID_RED = 0x40000
-BEAT = 216                    # the 8-dot bar of a beat (BEAT GRID in the waveform)
 WF_PWAV = 0x0CE65862
 WF_OVERVIEW = 0x0CE65B82
 PLAY_FRAME = 0x0C7F647C
@@ -142,7 +141,7 @@ def _sym(p, name):
 
 
 def _mem(p, grid=False):
-    """grid=False: BEAT GRID on RED BAR, so the music has all 9 dots."""
+    """grid=False: BEAT GRID on RED BAR, so the music has all 7 dots."""
     mem = Memory()
     mem.add(0x0DE00020, p.blob)
     mem.add(0x0DDFF000, bytes(0x1000))
@@ -182,7 +181,7 @@ def test_interpreter_zoom_levels_and_rotary_scroll():
     sp = 0x0DDFF800
     mem.write(SETTINGS + 0x22, b"\x56")  # saved Left preference
 
-    # 1. Amplitude-to-height table: 0 / floor -> 0 (0 dots), quiet -> 1 or 2 dots, loud -> 9 dots
+    # 1. Amplitude-to-height table: 0 / floor -> 0 (0 dots), quiet -> 1 or 2 dots, loud -> 7 dots
     assert _call(p, mem, "waveform_amp_to_height", 0) == 0
     assert _call(p, mem, "waveform_amp_to_height", 0x0040) == 0
     assert _call(p, mem, "waveform_amp_to_height", 0x0200) == 1
@@ -190,7 +189,7 @@ def test_interpreter_zoom_levels_and_rotary_scroll():
     assert _call(p, mem, "waveform_amp_to_height", 0x6000) == FULL
 
     # Each PWAV bin spans 12 frames. A loud bin just before the playhead must
-    # stay offscreen. The six bins starting at the playhead span 1..9 dots.
+    # stay offscreen. The six bins starting at the playhead span 1..7 dots.
     pwav = bytearray(800)
     pwav[2 * 199] = 31
     pwav[2 * 200:2 * 206:2] = bytes([8, 12, 16, 20, 25, 31])
@@ -207,59 +206,65 @@ def test_interpreter_zoom_levels_and_rotary_scroll():
     sentinel = b"KEEP_INFO_ORDER"
     mem.write(ROWS, sentinel)
 
-    # Zoom 0 (close, 3 frames/col): each bin takes 4 columns; out-of-range / silent columns are 0.
+    # Zoom 1 (close, 3 frames/col): each bin takes 4 columns; out-of-range / silent columns are 0.
     _call(p, mem, "waveform_hook", 0, 0)
     samples_z0 = mem.read(WF_SAMPLES, 100)
     assert [WF_DOTS[b] for b in samples_z0] == [
         1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 4, 4, 4, 4, 9, 9, 9, 9,
+        2, 2, 2, 2, 3, 3, 3, 3, 7, 7, 7, 7,
     ] + [0] * 76
     assert mem.u32(WF_CHANGED) == 1
     assert mem.read(ROWS, len(sentinel)) == sentinel
 
-    # First CCW at cursor 0 -> zoom 1 (mid, 6 frames/col): each bin takes 2 columns.
-    mem.write(sp + 0x1C, b"\x00")
-    _call(p, mem, "waveform_rotary_hook", 0, sp)
-    assert mem.u32(_sym(p, "waveform_zoom")) == 1
-    mem.put32(WF_CHANGED, 0)
-    _call(p, mem, "waveform_hook", 0, 0)
-    samples_z1 = mem.read(WF_SAMPLES, 100)
-    assert [WF_DOTS[b] for b in samples_z1] == [
-        1, 1, 2, 2, 2, 2, 2, 2, 4, 4, 9, 9,
-    ] + [0] * 88
-    assert mem.u32(WF_CHANGED) == 1
-
-    # Second CCW at cursor 0 -> zoom 2 (medium, 12 frames/col): each bin takes 1 column.
+    # First CCW at cursor 0 -> zoom 2 (mid, 6 frames/col): each bin takes 2 columns.
     mem.write(sp + 0x1C, b"\x00")
     _call(p, mem, "waveform_rotary_hook", 0, sp)
     assert mem.u32(_sym(p, "waveform_zoom")) == 2
     mem.put32(WF_CHANGED, 0)
     _call(p, mem, "waveform_hook", 0, 0)
-    samples_z2 = mem.read(WF_SAMPLES, 100)
-    assert [WF_DOTS[b] for b in samples_z2] == [1, 2, 2, 2, 4, 9] + [0] * 94
+    samples_z1 = mem.read(WF_SAMPLES, 100)
+    assert [WF_DOTS[b] for b in samples_z1] == [
+        1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 7, 7,
+    ] + [0] * 88
     assert mem.u32(WF_CHANGED) == 1
+
+    # Second CCW at cursor 0 -> zoom 3 (medium, 12 frames/col): each bin takes 1 column.
+    mem.write(sp + 0x1C, b"\x00")
+    _call(p, mem, "waveform_rotary_hook", 0, sp)
+    assert mem.u32(_sym(p, "waveform_zoom")) == 3
+    mem.put32(WF_CHANGED, 0)
+    _call(p, mem, "waveform_hook", 0, 0)
+    samples_z2 = mem.read(WF_SAMPLES, 100)
+    assert [WF_DOTS[b] for b in samples_z2] == [1, 2, 2, 2, 3, 7] + [0] * 94
+    assert mem.u32(WF_CHANGED) == 1
+
+    # Closer (2 frames/col): each bin takes 6 columns.
+    mem.put32(_sym(p, "waveform_zoom"), 0)
+    _call(p, mem, "waveform_hook", 0, 0)
+    assert [WF_DOTS[b] for b in mem.read(WF_SAMPLES, 100)] == [1] * 6 + [2] * 18 + [3] * 6 + [7] * 6 + [0] * 64
+    mem.put32(_sym(p, "waveform_zoom"), 3)
 
     # At the final frame, column 0 still shows audio and future columns are 0 (0 dots).
     mem.put32(PLAY_FRAME, 4799)
     _call(p, mem, "waveform_hook", 0, 0)
     assert mem.read(WF_SAMPLES, 100) == bytes([FULL] + [0] * 99)
 
-    # Third CCW at cursor 0 -> zoom 3 (whole-track overview restored from 0x0CE65B82)
+    # Third CCW at cursor 0 -> zoom 4 (whole-track overview restored from 0x0CE65B82)
     mem.write(sp + 0x1C, b"\x00")
     _call(p, mem, "waveform_rotary_hook", 0, sp)
-    assert mem.u32(_sym(p, "waveform_zoom")) == 3
+    assert mem.u32(_sym(p, "waveform_zoom")) == 4
     mem.put32(WF_CHANGED, 0)
     _call(p, mem, "waveform_hook", 0, 0)
     assert mem.read(WF_SAMPLES, 100) == overview
     assert mem.u32(WF_CHANGED) == 1
 
-    # Fourth CCW clamps at zoom 3
+    # Fourth CCW clamps at zoom 4
     mem.write(sp + 0x1C, b"\x00")
     _call(p, mem, "waveform_rotary_hook", 0, sp)
-    assert mem.u32(_sym(p, "waveform_zoom")) == 3
+    assert mem.u32(_sym(p, "waveform_zoom")) == 4
 
-    # CW at cursor 0 zooms back in 3 -> 2 -> 1 -> 0, consuming CW click (dir_p -> 0)
-    for want_z in (2, 1, 0):
+    # CW at cursor 0 zooms back in 4 -> 3 -> 2 -> 1 -> 0, consuming CW click (dir_p -> 0)
+    for want_z in (3, 2, 1, 0):
         mem.write(sp + 0x1C, b"\x01")
         _call(p, mem, "waveform_rotary_hook", 0, sp)
         assert mem.u32(_sym(p, "waveform_zoom")) == want_z
@@ -296,13 +301,13 @@ def test_interpreter_medium_waveform_preserves_detail_during_pcm_refill():
     mem.write(WF_PWAV, bytes([31, 0]) * 400)
     mem.put32(TRACK_LEN, 4800)
     mem.put32(DISPLAY_MODE, 10)
-    mem.put32(_sym(p, "waveform_zoom"), 2)
+    mem.put32(_sym(p, "waveform_zoom"), 3)
 
     _call(p, mem, "waveform_hook", 0, 0)
     detailed = mem.read(WF_SAMPLES, 100)
     # A transient in column 0 and loud PWAV in the partially filled column 1
     # cannot max out those columns. Column 2 has only PWAV available.
-    assert 1 <= WF_DOTS[detailed[0]] < 8, detailed[:3]
+    assert 1 <= WF_DOTS[detailed[0]] < 7, detailed[:3]
     assert 1 <= WF_DOTS[detailed[1]] < 6, detailed[:3]
     assert detailed[2] == FULL, detailed[:3]
 
@@ -471,17 +476,17 @@ def test_ext_waveform_is_read_in_small_steps_and_drawn():
     assert d.ready() == 1 and d.ready(8) == 0
     assert (d.mem.u32(d.calls + 4), d.mem.u32(d.calls + 8)) == (1, 1)   # opened and closed once
     body = d.draw(0)
-    assert max(body) == 9 and min(body) <= 5, body
+    assert max(body) == 7 and min(body) == 5, body
     assert d.draw(660)[:80] == [1] * 80               # quiet, not silent
     assert d.draw(960)[:80] == [0] * 80
     assert d.draw(1201)[:9] == [2] * 9 or min(d.draw(1201)[:9]) >= 2
     assert d.draw(1201)[12:] == [0] * 88              # past the end
     assert d.count("waveform_pcm_hits") == 0 and d.count("waveform_ext_renders") >= 4
-    d.mem.put32(_sym(d.p, "ui_ram_flags"), 0)         # BEAT GRID in the waveform: up to 7 dots
+    d.mem.put32(_sym(d.p, "ui_ram_flags"), 0)         # BEAT GRID in the waveform: up to 6 dots
     body = d.draw(0)
-    assert body[0] == 9                               # the playhead
+    assert body[0] == 7                               # the playhead
     body = body[1:]
-    assert max(body) == 7 and min(body) == 5, body
+    assert max(body) == 6 and min(body) == 4, body
     d.mem.put32(_sym(d.p, "ui_ram_flags"), WAVE_GRID_RED)
     d.tick(50)
     assert d.mem.u32(d.calls + 4) == 1                # not read again
@@ -585,7 +590,7 @@ def test_interpreter_playhead_setting_and_red_marker():
     assert _red_cols(mem.read(TX_BASE + 16, 16)) == [c for c in range(30, 44) if c != 33]
 
     # Mid and medium zoom also clear stock memory cues and invert playhead in loop.
-    for z, want_cols in ((1, [c for c in range(31, 39) if c != 33]), (2, [32, 34, 35])):
+    for z, want_cols in ((2, [c for c in range(31, 39) if c != 33]), (3, [32, 34, 35])):
         mem.put32(_sym(p, "waveform_zoom"), z)
         mem.put32(TX_LAST, 0)
         mem.write(TX_BASE + 16, base_packet)
@@ -593,13 +598,13 @@ def test_interpreter_playhead_setting_and_red_marker():
         assert _red_cols(mem.read(TX_BASE + 16, 16)) == want_cols
 
     # Zoomed out to overview: 0x60 behaves like stock (saved memory cue preserved).
-    mem.put32(_sym(p, "waveform_zoom"), 3)
+    mem.put32(_sym(p, "waveform_zoom"), 4)
     mem.put32(TX_LAST, 0)
     mem.write(TX_BASE + 16, base_packet)
     _call(p, mem, "waveform_center_marker")
     assert _red_cols(mem.read(TX_BASE + 16, 16)) == [0]
 
-    mem.put32(_sym(p, "waveform_zoom"), 0)
+    mem.put32(_sym(p, "waveform_zoom"), 1)
     mem.write(LOOP_ACTIVE, b"\x00")
 
     # Cycle UTILITY: item 7 is WAVEFORM, item 8 is WAVE PLAYHEAD (LEFT 1/3 -> CENTER -> LEFT -> LEFT 1/3).
@@ -688,10 +693,10 @@ def test_interpreter_cue_markers_hotcues_loop_in_and_bottom_cue_bar():
     assert mem.read(0x0C9D0AEF, 1)[0] == 31
 
     # 2. Overview zoom leaves stock 0x0C9D0AEF (42) untouched
-    mem.put32(_sym(p, "waveform_zoom"), 3)
+    mem.put32(_sym(p, "waveform_zoom"), 4)
     _call(p, mem, "waveform_cue_column")
     assert mem.read(0x0C9D0AEF, 1)[0] == 42
-    mem.put32(_sym(p, "waveform_zoom"), 0)
+    mem.put32(_sym(p, "waveform_zoom"), 1)
 
     # 3. Pending Loop-In marker (frame 360 -> 1-based col 50) displays on the
     #    bottom white bar; top red strip only shows playhead (ignoring memory
@@ -747,7 +752,7 @@ def test_interpreter_beat_markers_on_red_strip():
     base_packet = bytearray(16)
     base_packet[:2] = bytes([0x60, 1])
 
-    # Zoom 0 (close, step=3, base = 300 - 99 = 201, window 201..501):
+    # Zoom 1 (close, step=3, base = 300 - 99 = 201, window 201..501):
     # beats at 216(col 5), 252(17), 288(29), 324(41), 360(53), 396(65), 432(77), 468(89)
     # plus always-lit playhead at col 33.
     mem.put32(TX_LAST, 0)
@@ -780,18 +785,18 @@ def test_interpreter_beat_markers_on_red_strip():
     mem.write(LOOP_ACTIVE, b"\x00")
     mem.write(0x0CE65850, struct.pack(">H", 0))
 
-    # Zoom 1 (mid, step=6, base = 288 - 198 = 90, window 90..690):
+    # Zoom 2 (mid, step=6, base = 288 - 198 = 90, window 90..690):
     # beats at 108(3), 144(9), 180(15), 216(21), 252(27), 288(33), 324(39), 360(45),
     # 396(51), 432(57), 468(63), 504(69), 540(75)
-    mem.put32(_sym(p, "waveform_zoom"), 1)
+    mem.put32(_sym(p, "waveform_zoom"), 2)
     _call(p, mem, "waveform_hook", 0, 0)
     mem.put32(TX_LAST, 0)
     mem.write(TX_BASE + 16, base_packet)
     _call(p, mem, "waveform_center_marker")
     assert _red_cols(mem.read(TX_BASE + 16, 16)) == list(range(3, 76, 6))
 
-    # Zoom 2 (medium, step=12): no beat markers, only playhead 33.
-    mem.put32(_sym(p, "waveform_zoom"), 2)
+    # Zoom 3 (medium, step=12): no beat markers, only playhead 33.
+    mem.put32(_sym(p, "waveform_zoom"), 3)
     _call(p, mem, "waveform_hook", 0, 0)
     mem.put32(TX_LAST, 0)
     mem.write(TX_BASE + 16, base_packet)
@@ -835,43 +840,47 @@ def test_interpreter_beat_grid_in_the_waveform():
         return _red_cols(mem.read(TX_BASE + 16, 16))
 
     def marks(s):
-        return [i for i, b in enumerate(s) if b == FULL], [i for i, b in enumerate(s) if b == BEAT]
+        return [i for i, b in enumerate(s) if b == FULL]
 
     # Close, window 201..501: beats 6..13 (frames 216, 252, ..), downbeats alike.
-    # The 9-dot bar is the playhead (col 33). The loudest music has 7 dots; the red bar has the playhead only.
-    s = strip(0)
-    assert marks(s) == ([33], [5, 17, 29, 41, 53, 65, 77, 89])
-    assert {WF_DOTS[b] for b in s} == {7, 8, 9}
+    # Column 33 is the playhead. The loudest music has 6 dots; the red bar has the playhead only.
+    s = strip(1)
+    assert marks(s) == [5, 17, 29, 33, 41, 53, 65, 77, 89]
+    assert {WF_DOTS[b] for b in s} == {6, 7}
+    assert red() == [33]
+
+    # Closer, 2 frames a column, window 234..434: beats 7..12.
+    assert marks(strip(0)) == [9, 27, 33, 45, 63, 81, 99]
     assert red() == [33]
 
     # Mid, window 102..702: beats 3..14.
-    s = strip(1)
-    assert marks(s) == ([33], [1, 7, 13, 19, 25, 31, 37, 43, 49, 55, 61, 67, 73])
+    s = strip(2)
+    assert marks(s) == [1, 7, 13, 19, 25, 31, 33, 37, 43, 49, 55, 61, 67, 73]
     assert red() == [33]
 
     # Medium (beats 3 columns apart), window -96..1104: downbeats only.
-    assert marks(strip(2)) == ([33], [8, 20, 32, 44])
+    assert marks(strip(3)) == [8, 20, 32, 33, 44]
 
     # The playhead stays on a beat it stands on (frame 288).
-    assert marks(strip(0, 288)) == ([33], [9, 21, 45, 57, 69, 81, 93])
+    assert marks(strip(1, 288)) == [9, 21, 33, 45, 57, 69, 81, 93]
 
     # No grid: the playhead only.
     mem.put32(GRID_CTX + 0x70, 0)
-    s = strip(0)
-    assert marks(s) == ([33], []) and {WF_DOTS[b] for b in s} == {7, 9}
+    s = strip(1)
+    assert marks(s) == [33] and {WF_DOTS[b] for b in s} == {6, 7}
     mem.put32(GRID_CTX + 0x70, 1)
 
-    # The switch, on a paused frame: 9-dot music, beats on the red bar, and back.
-    before = strip(0)
+    # The switch, on a paused frame: 7-dot music, beats on the red bar, and back.
+    before = strip(1)
     mem.put32(_sym(p, "ui_ram_flags"), WAVE_GRID_RED)
-    assert strip(0) == [FULL] * 100
+    assert strip(1) == [FULL] * 100
     assert red() == [5, 17, 29, 33, 41, 53, 65, 77, 89]
     mem.put32(_sym(p, "ui_ram_flags"), 0)
-    assert strip(0) == before and red() == [33]
+    assert strip(1) == before and red() == [33]
 
     # The overview stays stock's.
     mem.write(WF_OVERVIEW, bytes([5]) * 100)
-    assert strip(3) == [5] * 100
+    assert strip(4) == [5] * 100
 
 
 @needs_toolchain
@@ -879,10 +888,10 @@ def test_interpreter_downbeat_wins_its_column():
     """Medium zoom draws downbeats only, also where a beat shares the column."""
     p = payloadbuild.build(MODS, "cdj850")
     mem = _beat_mem(p, period_ms=40, count=100)      # 3 frames a beat: a bar per column at medium zoom
-    mem.put32(_sym(p, "waveform_zoom"), 2)
+    mem.put32(_sym(p, "waveform_zoom"), 3)
     mem.put32(PLAY_FRAME, 396)                       # window from frame 0
     _call(p, mem, "waveform_hook", 0, 0)
-    assert list(mem.read(WF_SAMPLES, 50)) == [BEAT] * 25 + [15] * 8 + [FULL] + [15] * 16
+    assert list(mem.read(WF_SAMPLES, 50)) == [FULL] * 25 + [14] * 8 + [FULL] + [14] * 16
 
 
 @needs_toolchain
@@ -913,7 +922,7 @@ def test_interpreter_quiet_master_adaptation_and_zero_tx():
 
     _call(p, mem, "waveform_hook", 0, 0)
     wf = mem.read(WF_SAMPLES, 100)
-    # Silence = 0 dots; quiet sustain = 1 dot; quiet hit = 2 dots; loud = 9 dots
+    # Silence = 0 dots; quiet sustain = 1 dot; quiet hit = 2 dots; loud = 7 dots
     assert wf[0] == 0, wf[:5]
     assert WF_DOTS[wf[1]] == 1, wf[:5]
     assert WF_DOTS[wf[2]] == 2, wf[:5]
@@ -927,15 +936,25 @@ def test_interpreter_quiet_master_adaptation_and_zero_tx():
     _call(p, mem, "waveform_tx_waveform")
     assert mem.u32(TX_LAST) == 8
     f70 = mem.read(TX_BASE + 16, 16)
-    assert wf[3] > 15  # sent as it is, not clamped to stock's range
+    assert f70[2] == 0                                # BEAT GRID on RED BAR: no dot under the strip
     assert f70[0] == 0x70 and f70[3] == 0 and f70[4] == wf[1] and f70[5] == wf[2] and f70[6] == wf[3]
 
+    # Beat grid in the waveform: the panel's one dot under the strip is at the playhead (1-based column).
+    mem.put32(_sym(p, "ui_ram_flags"), 0)
+    for setting, col in ((b"\x56", 1), (b"\x00", 34)):
+        mem.write(SETTINGS + 0x22, setting)
+        mem.put32(TX_LAST, 0)
+        _call(p, mem, "waveform_tx_waveform")
+        assert mem.read(TX_BASE + 16, 3)[2] == col
+    mem.write(SETTINGS + 0x22, b"\x56")
+    mem.put32(_sym(p, "ui_ram_flags"), WAVE_GRID_RED)
+
     # Overview mode delegates to stock panel_tx_waveform (stub returns 42).
-    mem.put32(_sym(p, "waveform_zoom"), 3)
+    mem.put32(_sym(p, "waveform_zoom"), 4)
     assert _call(p, mem, "waveform_tx_waveform") == 42
 
     # Quiet master adaptation: track 8 peaks at 0x1000 (-18 dBFS), with PWAV = 31 confirming peak.
-    mem.put32(_sym(p, "waveform_zoom"), 0)
+    mem.put32(_sym(p, "waveform_zoom"), 1)
     mem.write(0x0C00586C, bytes.fromhex("e008 000b 0009"))  # mov #8,r0; rts; nop
     mem.write(INFO_TRACK, struct.pack(">h", 8))
     q_master_peak = struct.pack(">h", 0x1000) * (PCM_SECTOR_BYTES // 2)
@@ -1170,8 +1189,8 @@ def _waveform_scenario(no_memo, source=2):
     mem.write(WF_OVERVIEW, bytes((i * 3) % 16 for i in range(100)))
     for _ in range(3):
         tick()
-    # zoom out twice, paused and playing
-    for zoom in (1, 2):
+    # every other zoom, paused and playing
+    for zoom in (2, 3, 0):
         mem.put32(_sym(p, "waveform_zoom"), zoom)
         for i in range(6):
             tick()
@@ -1300,7 +1319,7 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
             time.sleep(1.5)
 
         mode, cur, zoom, seq1, upd1, pcm1, wf1, ov1, rows1 = snap(d)
-        assert mode == 10 and cur == 0 and zoom == 0, (mode, cur, zoom)
+        assert mode == 10 and cur == 0 and zoom == 1, (mode, cur, zoom)
         # info_order Page 1 row 1 (BPM/key/stars) is intact
         assert rows1[0][1] == "GRID128", rows1
         assert rows1[1][0] == 0x0D and "128.00" in rows1[1][1], rows1
@@ -1313,9 +1332,9 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
         d.q("stop")
         cue_packet = d.dump(TX_BASE + 16 * d.rw(TX_LAST), 16)
         d.q("cont")
-        # Close zoom shows the beats as 8-dot bars, the playhead (col 33) with 9 dots and alone on the red strip.
+        # Close zoom shows the beats and the playhead (col 33) as 7-dot bars, and only the playhead on the red strip.
         wf_c = snap(d)[6]
-        assert wf_c.count(BEAT) >= 5 and [i for i in range(100) if wf_c[i] == FULL] == [33], list(wf_c)
+        assert wf_c.count(FULL) >= 6 and wf_c[33] == FULL, list(wf_c)
         assert cue_packet[0] == 0x60 and cue_packet[6] & 0x40, cue_packet.hex()
         assert _red_cols(cue_packet) == [33]
         d.q("stop")
@@ -1339,22 +1358,22 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
             time.sleep(0.2)
         d.key("reloop")
 
-        # 1 click CCW on Page 1 -> zoom 1 (mid, 8 s window, every beat still shown)
+        # 1 click CCW on Page 1 -> zoom 2 (mid, 8 s window, every beat still shown)
         _udp(d, "0x03:-1:0:rot")
-        mode_mid, cur_mid, zoom_mid, _, _, _, wf_mid, _, _ = wait_for_snap(d, lambda s: s[2] == 1)
-        assert mode_mid == 10 and cur_mid == 0 and zoom_mid == 1, (mode_mid, cur_mid, zoom_mid)
+        mode_mid, cur_mid, zoom_mid, _, _, _, wf_mid, _, _ = wait_for_snap(d, lambda s: s[2] == 2)
+        assert mode_mid == 10 and cur_mid == 0 and zoom_mid == 2, (mode_mid, cur_mid, zoom_mid)
         assert all(b in WF_DOTS for b in wf_mid)
         time.sleep(0.2)
         d.q("stop")
         cue_mid = d.dump(TX_BASE + 16 * d.rw(TX_LAST), 16)
         d.q("cont")
         assert cue_mid[0] == 0x60 and _red_cols(cue_mid) == [33], _red_cols(cue_mid)
-        assert snap(d)[6].count(BEAT) >= 8
+        assert snap(d)[6].count(FULL) >= 9
 
-        # 2nd click CCW -> zoom 2 (medium, 16 s window, downbeats only)
+        # 2nd click CCW -> zoom 3 (medium, 16 s window, downbeats only)
         _udp(d, "0x03:-1:0:rot")
-        mode_m, cur_m, zoom_m, _, _, _, wf_m, _, _ = wait_for_snap(d, lambda s: s[2] == 2)
-        assert mode_m == 10 and cur_m == 0 and zoom_m == 2, (mode_m, cur_m, zoom_m)
+        mode_m, cur_m, zoom_m, _, _, _, wf_m, _, _ = wait_for_snap(d, lambda s: s[2] == 3)
+        assert mode_m == 10 and cur_m == 0 and zoom_m == 3, (mode_m, cur_m, zoom_m)
         assert all(b in WF_DOTS for b in wf_m)
         time.sleep(0.2)
         d.q("stop")
@@ -1362,18 +1381,18 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
         d.q("cont")
         assert cue_m[0] == 0x60 and _red_cols(cue_m) == [33], _red_cols(cue_m)
         wf_m = snap(d)[6]
-        assert 1 <= wf_m.count(BEAT) <= 10 and wf_m[33] == FULL, list(wf_m)
+        assert 2 <= wf_m.count(FULL) <= 11 and wf_m[33] == FULL, list(wf_m)
 
-        # 3rd click CCW -> zoom 3 (whole-track overview matching 0x0CE65B82)
+        # 3rd click CCW -> zoom 4 (whole-track overview matching 0x0CE65B82)
         _udp(d, "0x03:-1:0:rot")
         mode_o, cur_o, zoom_o, _, _, _, wf_o, ov_o, _ = wait_for_snap(
-            d, lambda s: s[2] == 3 and s[6] == s[7]
+            d, lambda s: s[2] == 4 and s[6] == s[7]
         )
-        assert mode_o == 10 and cur_o == 0 and zoom_o == 3, (mode_o, cur_o, zoom_o)
+        assert mode_o == 10 and cur_o == 0 and zoom_o == 4, (mode_o, cur_o, zoom_o)
         assert wf_o == ov_o
 
-        # 3 clicks CW -> zooms back in (3 -> 2 -> 1 -> 0) without leaving cursor 0
-        for want_z in (2, 1, 0):
+        # 4 clicks CW -> zooms back in past close to closer without leaving cursor 0
+        for want_z in (3, 2, 1, 0):
             _udp(d, "0x03:1:0:rot")
             _, cur_b, zoom_b, _, _, _, _, _, _ = wait_for_snap(d, lambda s: s[2] == want_z)
             assert cur_b == 0 and zoom_b == want_z, (cur_b, zoom_b, want_z)

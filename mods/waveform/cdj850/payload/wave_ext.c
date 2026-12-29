@@ -158,8 +158,8 @@ static __attribute__((noinline)) void ext_fit(void)
         if (share > curve)
             share = curve;
         share = (curve + 3u * share) >> 2;
-        waveform_ext_bar[h] = (u8)((2u * 256u + 6u * share + 128u) >> 8);
-        waveform_ext_bar_grid[h] = (u8)((2u * 256u + 5u * share + 128u) >> 8);
+        waveform_ext_bar[h] = (u8)((2u * 256u + 5u * share + 128u) >> 8);
+        waveform_ext_bar_grid[h] = (u8)((2u * 256u + 4u * share + 128u) >> 8);
     }
 }
 
