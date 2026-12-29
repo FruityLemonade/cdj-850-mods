@@ -89,7 +89,7 @@ MODS = {
         old=0x0C0664A8, routine='payload:c850_ui_tx_saved_cues',
     ),
     'usbb_tempo_keys': PoolRedirect(
-        what='USBdjLink: register BEAT SELECT + TEMPO with the shared key filter',
+        what='USBdjLink: register BEAT SELECT + TEMPO / MASTER TEMPO with the shared key filter',
         target='main', fw_versions=('1.13',),
         anchor=Anchor(sig=[0xD44E, 0x2AD1, 0xDE4E, 0x4E0B, 0x2401, 0xD94E],
                       index=2, literal=True),

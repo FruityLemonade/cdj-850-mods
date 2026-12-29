@@ -737,6 +737,8 @@ static void serve_phase(u32 value, u32 index, unsigned length)
                 tempo_reference |= TEMPO_REF_BEAT_CONTROL;
                 if (value & 0x1000u)
                     tempo_reference |= TEMPO_REF_REVISION;
+                if (value & 0x8000u)
+                    tempo_reference |= TEMPO_REF_OFFER_BEAT;
             }
             flags = phase_local_flags;
             put32(phase_pkt + 20, mounted ? phase_local_track : 0);
