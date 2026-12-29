@@ -14,7 +14,7 @@ from patch_update import conf_rows
 MODEL = "cdj850"
 
 # Two builds, both with the USB link. Every mod in the normal build has been tested
-# on a real CDJ-850 (88.2 kHz files and exFAT clusters over 64 KB are still to be
+# on a real CDJ-850 (exFAT clusters over 64 KB, usual above 32 GB, are still to be
 # tried there); development adds the ones that still have kinks to iron out.
 # To move a mod to the normal build, move its name to ALWAYS_ON or SWITCHABLE.
 ALWAYS_ON = (
