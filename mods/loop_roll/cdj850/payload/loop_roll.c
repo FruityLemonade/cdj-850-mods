@@ -28,7 +28,7 @@
 #include "c850_ui.h"
 
 #define LR_BEATS             (C850_K1_BEAT1 | C850_K1_BEAT2 | C850_K1_BEAT4 | C850_K1_BEAT8)
-#define LR_LATE              10u                    /* blocks (19 ms): a point this far behind counts as reached */
+#define LR_LATE              10u                    /* blocks (19 ms): a point this far behind counts as reached (quant_loops: or 1/4 step) */
 #define LR_STALL             50u                    /* player cycles (~0.6 s) without a feeder block: give up */
 #define SLIP_CLOCK_DEN       400000u                /* exact 525/10000000 = 21/400000 blocks/ms */
 #define SLIP_DT_MAX          1000u                  /* cap dt (ms) to keep dt * 21 * 20000 < 2^32 */

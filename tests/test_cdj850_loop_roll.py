@@ -296,8 +296,9 @@ def _roll_deck(div=1, quantize=True):
 
 
 @needs_toolchain
-@pytest.mark.parametrize("div,quantize", [(1, True), (4, True), (1, False)])
-def test_quantized_release_lands_on_the_next_point(div, quantize):
+@pytest.mark.parametrize("div,quantize,cur", [(1, True, 214), (4, True, 214), (1, False, 214),
+                                              (1, True, 200)])   # 28 blocks (53 ms) late: at once
+def test_quantized_release_lands_on_the_next_point(div, quantize, cur):
     p, mem, call, keys, sym, g = _roll_deck(div, quantize)
     keys(0x0040)                                         # BEAT SELECT + LOOP OUT: roll mode on
     keys(0x0840)
@@ -309,7 +310,7 @@ def test_quantized_release_lands_on_the_next_point(div, quantize):
     assert sym("loop_roll_rolls") == 1
     mem.write(0x0CE6D25D + 2, b"\x04")                   # the stock handler made the loop
     mem.write(LOOP_ACTIVE, b"\x01")
-    cur = 214                                            # read pointer: sector 214, block 3
+    # read pointer: sector cur, block 3
     mem.write(0x0C7F645C, struct.pack(">hh", cur, cur + 600))
     mem.put32(0x0C7F6470, 0x0C1E8E5C + cur * 0x930 + 3 * 0x150)
     for _ in range(40):                                  # 40 blocks counted while held
@@ -321,6 +322,8 @@ def test_quantized_release_lands_on_the_next_point(div, quantize):
     want = g.roll_target(release, 10, div) if quantize else None
     target = want if want is not None and want > release else release
     assert sym("loop_roll_quantized") == (1 if target > release else 0)
+    if cur == 200:
+        assert want < release == target                  # not the next beat
     n = 0
     while sym("loop_roll_jumps") == 0:
         call("c850_loop_out_isr", cur, 0, 0)
@@ -413,7 +416,7 @@ def test_slip_reverse_waits_for_alignment_and_quantize(quantize):
     call("c850_ui_tick")
     assert sym("loop_roll_slip_kind") == 1               # SLIP_REV
 
-    tick_ms += 400
+    tick_ms += 500                                       # over a quarter beat past a beat
     mem.put32(0x0CE49F54, tick_ms)
     mem.write(0x0C7F666C, b"\x00")                       # direction forward, but ptr still at +332
     call("c850_ui_tick")
@@ -625,7 +628,7 @@ def test_slip_rev_hold_release_quantize_and_cancel(lr_mode, div, quantize):
     p, mem, call, keys, sym, g = _roll_deck(div=div, quantize=quantize)
     mem.write(0x0CE6D252, b"\x02")
     mem.write(0x0CE6D25D + 2, b"\x03")
-    cur = 214
+    cur = 220                                            # released over a quarter step past a point
     mem.write(0x0C7F645C, struct.pack(">hh", cur, cur + 1200))
     mem.put32(0x0C7F6470, 0x0C1E8E5C + cur * 0x930)
     if lr_mode:

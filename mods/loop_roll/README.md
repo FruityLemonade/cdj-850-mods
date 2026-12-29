@@ -13,7 +13,7 @@ Default off. Tested on a CDJ-850; in the development build while its remaining k
 | short press REV (< 0.75 s) while playing | track reverses until REV is pressed again; on returning to forward playback, jumps to the shadow playhead | normal non-slip reverse |
 | touch jog top in VINYL mode (scratch / backspin), then release | platter scratches or spins back; once the release ramp ends, playback jumps to the shadow playhead | stock VINYL scratch |
 | pause with PLAY/PAUSE, then press PLAY | deck pauses; on PLAY (and after any VINYL ramp), playback jumps to the shadow playhead | stock pause |
-| release / return with quantize on (and `quant_loops`, a rekordbox grid) | playback waits until the next quantize point of the shadow (UTILITY `QUANTIZE SIZE`: 1, 1/2 or 1/4 beat) and lands there; a point at most 10 blocks (19 ms) behind counts as reached and lands at once; resuming a roll/gesture before it lands keeps slipping | same |
+| release / return with quantize on (and `quant_loops`, a rekordbox grid) | playback waits until the next quantize point of the shadow (UTILITY `QUANTIZE SIZE`: 1, 1/2 or 1/4 beat) and lands there; a release up to a quarter of that value after a point (at least 10 blocks, 19 ms) counts for the point just passed and lands at once; resuming a roll/gesture before it lands keeps slipping | same |
 
 BEAT SELECT alone still switches the 1/16–1/2 beat fractions, so rolls of 1/16 to 8 beats are
 possible. With `hot_cues` in hot-cue mode the beat buttons stay hot cues and nothing rolls (reverse,

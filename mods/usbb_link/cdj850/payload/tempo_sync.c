@@ -29,6 +29,8 @@ enum { TEMPO_OFF, TEMPO_ARMED, TEMPO_FOLLOWING, TEMPO_PICKUP };
  * player tick of lead and let the phase loop remove any residual offset. */
 #define PLAY_LEAD_MS 10u
 #define PLAY_LATE_MS 30
+/* A press this soon after a matching beat was meant for that beat. */
+#define PLAY_LATE_PHASE (PHASE_BEAT / 4u)
 
 volatile u32 usbb_tempo_state;
 volatile s32 usbb_tempo_applied_pitch;
@@ -160,8 +162,11 @@ static int queue_play(void)
     period = peer & 0xFFFFu;
     play_phase = peer >> 16;
     play_remaining = (s32)(((local >> 16) - play_phase) & (PHASE_BEAT - 1u));
-    if ((u32)play_remaining * period / PHASE_BEAT < PLAY_LEAD_MS)
-        play_remaining += PHASE_BEAT;
+    /* On the beat, or just after it: the caller plays now and the beat snap
+     * makes up the lateness. Waiting would start the cue a whole beat late. */
+    if ((u32)play_remaining * period / PHASE_BEAT < PLAY_LEAD_MS ||
+        (u32)play_remaining >= PHASE_BEAT - PLAY_LATE_PHASE)
+        return 0;
     play_expires = C850_TICK_MS + 2u * period + PHASE_MAX_AGE_MS;
     play_track = USBB_LOADED_TRACK;
     play_frame = C850_PLAY_FRAME;
