@@ -95,14 +95,6 @@
             <div class="step-body" hidden>
               <p id="patch-intro"></p>
               <p class="note" id="risk"></p>
-              <details class="advanced">
-                <summary>Version label (optional)</summary>
-                <div>
-                  <label for="version">Label shown on the deck</label>
-                  <input type="text" id="version" autocomplete="off" spellcheck="false" inputmode="decimal" maxlength="4" aria-describedby="version-help">
-                  <p class="hint" id="version-help">Leave it at <code id="version-default"></code> and the deck accepts this update over any firmware, including an earlier patched one. With a label of 1.00 or higher, the deck skips an update that has the same label as the one it's running.</p>
-                </div>
-              </details>
               <button type="button" class="button go" id="build">Patch firmware</button>
               <div class="progress" id="progress" hidden><i></i><i></i><i></i><i></i></div>
               <p class="status" id="status" role="status"></p>
@@ -203,7 +195,7 @@
         </details>
         <details>
           <summary>The deck said COMPLETE! but nothing changed</summary>
-          <p>The deck skips a file whose version label matches the one it's running, and still says COMPLETE!. This only happens if you set your own label of 1.00 or higher. Patch again with the default label.</p>
+          <p>The deck skips an update with the version number it's already running, and still says COMPLETE!. Look at VERSION No. in the UTILITY menu: if it shows the number of the build you picked, that build is already on the deck. To install the same number again, go <a href="#stock">back to stock</a> first.</p>
         </details>
         <details>
           <summary>Does the page send anything?</summary>
@@ -218,7 +210,7 @@
         <div>
           <p>Found a bug, missing a feature, or tried a mod that has only run in the emulator? Tell us on GitHub, even if it's just "works on my deck". You need a free GitHub account.</p>
           <p class="actions">
-            <a class="button go" href="https://github.com/FruityLemonade/cdj-850-mods/issues/new?body=%2A%2AWhat%20happened%2A%2A%0A%0A%0A%2A%2AWhat%20I%20expected%2A%2A%0A%0A%0A%2A%2ASteps%20to%20make%20it%20happen%20again%2A%2A%0A%0A%0A%2A%2ABuild%2A%2A%20%28normal%20or%20development%29%20%2A%2Aand%20VERSION%20No.%2A%2A%0A%0A%0A%2A%2AFile%20type%20and%20USB%20stick%2A%2A%0A%0A" target="_blank" rel="noopener">Report a problem</a>
+            <a class="button go" href="https://github.com/FruityLemonade/cdj-850-mods/issues/new?body=%2A%2AWhat%20happened%2A%2A%0A%0A%0A%2A%2AWhat%20I%20expected%2A%2A%0A%0A%0A%2A%2ASteps%20to%20make%20it%20happen%20again%2A%2A%0A%0A%0A%2A%2AVersion%2A%2A%20%28VERSION%20No.%20in%20the%20UTILITY%20menu%29%0A%0A%0A%2A%2AFile%20type%20and%20USB%20stick%2A%2A%0A%0A" target="_blank" rel="noopener">Report a problem</a>
             <a class="button" href="https://github.com/FruityLemonade/cdj-850-mods/issues/new?title=Feature%20request%3A%20&amp;body=%2A%2AWhat%20I%27d%20like%20the%20deck%20to%20do%2A%2A%0A%0A%0A%2A%2AWhen%20I%27d%20use%20it%2A%2A%0A%0A" target="_blank" rel="noopener">Request a feature</a>
           </p>
           <p class="hint"><a href="https://github.com/FruityLemonade/cdj-850-mods/issues">See what's already reported</a></p>

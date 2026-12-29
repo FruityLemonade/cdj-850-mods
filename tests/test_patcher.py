@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The browser patcher's builds, feature list and version-label rule (no firmware needed)."""
+"""The browser patcher's builds, feature list and version numbers (no firmware needed)."""
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -35,16 +36,33 @@ def test_every_feature_is_in_the_right_builds():
         assert not (feature.get("emulatorOnly") and mods <= normal), feature["name"]
 
 
-def test_default_label_goes_over_anything_and_stock_goes_back_over_it():
-    label = c850_repack.mod_label("1.13")
-    assert label == "0.13"
-    assert all(c850_repack.installs_over(label, running) for running in ("1.13", "0.13", "1.14"))
-    assert c850_repack.installs_over("1.13", label)
+def test_each_build_has_its_own_version_that_installs_over_the_others():
+    versions = [spec["version"] for spec in patcher.BUILDS.values()]
+    for version in versions:
+        assert re.fullmatch(r"[1-9]\.[0-9]{2}", version)
+        others = {"1.13", "0.13", *versions} - {version}
+        assert all(c850_repack.installs_over(version, running) for running in others)
+        assert c850_repack.installs_over("1.13", version)       # stock goes back over it
 
 
-@pytest.mark.parametrize("label", ["1.13", "1.2", "abc"])
-def test_labels_that_block_the_way_back_or_are_malformed_are_refused(monkeypatch, label):
+@pytest.mark.parametrize("build_id", list(patcher.BUILDS))
+def test_the_update_carries_the_version_of_its_build(monkeypatch, build_id):
+    """Only the real patching is left out: it needs the firmware."""
     stock = c850_repack.set_version(bytes(0x60020), "1.13")
+    seen = {}
+
+    def patch(image, names, model, report, spans):
+        report.update({name: ("applied",) for name in names})
+        return image + b"x"
+
+    def build_upd(stock, patched, version):
+        seen["version"] = version
+        return b"update"
+
     monkeypatch.setattr(patcher.modelfw, "main_file", lambda model: (None, hashlib.sha256(stock).hexdigest()))
-    with pytest.raises(ValueError):
-        patcher.patch_update(stock, "normal", label, lambda message: pytest.fail("patching started"))
+    monkeypatch.setattr(patcher.repack, "unpack_main", lambda stock: b"")
+    monkeypatch.setattr(patcher.patch_main, "patch", patch)
+    monkeypatch.setattr(patcher.repack, "build_upd", build_upd)
+    monkeypatch.setattr(patcher.validate, "verify", lambda *args: type("Checks", (), {"exit_code": 0}))
+    assert patcher.patch_update(stock, build_id, lambda message: None) == b"update"
+    assert seen["version"] == patcher.BUILDS[build_id]["version"]

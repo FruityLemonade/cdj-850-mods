@@ -23,7 +23,7 @@ The [patcher](https://fruitylemonade.github.io/cdj-850-mods/) guides you through
 
 1. **Choose a build**, normal or development (see below).
 2. **Add the original firmware**: Pioneer's CDJ-850 **v1.13** update file, `C850MAIN.UPD`. The patcher checks that it is the unmodified v1.13 update.
-3. **Patch it.** The update gets the version label `0.13`, which the deck accepts over any firmware, including an earlier patched one. You can set another label in `D.DD` format, but the USB updater skips a file with a label of `1.00` or higher when the deck already runs the same label.
+3. **Patch it.** The update carries the version number of its build, now `1.50` for normal and `1.51` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
 4. **Install it.** Copy the downloaded `C850MAIN.UPD` to the root of a FAT32 USB stick. Power on the deck while holding **USB SELECT + RELOOP**. Insert the stick when prompted. Once the display shows **COMPLETE!**, turn the deck off and back on.
 
 Your firmware file never leaves your computer. All the patching happens in the browser.
@@ -32,8 +32,8 @@ Your firmware file never leaves your computer. All the patching happens in the b
 
 | Build | What you get |
 |---|---|
-| **Normal** | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Development** | Everything in the normal build, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
+| **Normal** (1.50) | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
+| **Development** (1.51) | Everything in the normal build, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
 
 ### Switching mods on the deck
 
@@ -47,7 +47,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 
 | Mod | What it does | How to use it on the deck |
 |---|---|---|
-| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 0.13 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
+| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 1.50 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
 | **BPM up to 999** | Raises the BPM limit from 180 to 999, for both rekordbox beat grids and the BPM display. Useful for very fast genres. | Nothing to do. Fast tracks show and play with their real BPM. |
 | **USB FLAC playback** | Plays stereo FLAC from USB at 16 or 24 bits and 44.1 or 48 kHz. The deck resamples 48 kHz audio to 44.1 kHz and uses the upper 16 bits of 24-bit audio, as it does for WAV. | Load and seek through a FLAC track as you would any other track. |
 | **USB WIDE tempo** | Gives you ±100% tempo for USB tracks. | Press **TEMPO** to step through ±6%, ±10%, ±16% and **WIDE**, the same cycle as on a CD. |
@@ -109,7 +109,7 @@ Install Pioneer's original v1.13 `C850MAIN.UPD` with the USB update procedure ab
 
 ## Feedback
 
-Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-850-mods/issues/new). Reports from real decks are the most useful, above all for the mods that have only run in the emulator: say which build you use, what VERSION No. shows, the file type and the USB stick.
+Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-850-mods/issues/new). Reports from real decks are the most useful, above all for the mods that have only run in the emulator: say what VERSION No. shows, the file type and the USB stick.
 
 ## How the patcher works
 
@@ -120,6 +120,10 @@ The browser checks the SHA-256 of your file to make sure it is the original v1.1
 This repository holds the mod sources for the CDJ-850 and CDJ-350 (`mods/`: one folder per mod, plus the patching framework `sigpatch.py`, `patch_main.py`, `patch_update.py`, `validate.py`, `payloadbuild.py`, the loader and the shared payload code), their tests (`tests/`), the design notes (`docs/`, start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md)) and the browser patcher (`patcher.py`, `build.py`, `web/`; the builds and the feature list the site shows are in `patcher.py`). The [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator) is where the mods are tried out; this repository needs it only for the live tests.
 
 `vendor/` holds copies of emulator code the mods import: `launcher/`, `models/` and `scripts/firmware/`. Do not edit it by hand: `sync_vendor.py` replaces it, and `vendor/UPSTREAM` names the emulator commit.
+
+### Releasing a build
+
+Every release gets its own number, so a bug report's VERSION No. names one exact build. Raise `version` in `BUILDS` in `patcher.py` to a number no release has used, in `D.DD` format. The updater compares only the first digit and the two after the dot, so a longer number such as `1.50.1` would count as `1.50` and be skipped. Files made on the command line with `patch_update.py` still get `0.13`, which marks them as your own builds.
 
 ### Tests
 

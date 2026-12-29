@@ -17,7 +17,6 @@ DIST = ROOT / "dist"
 # The patcher zip keeps the old layout: launcher/, models/, mods/ and scripts/firmware/ side by
 # side. Here mods/ is this repo's and the rest comes from vendor/.
 sys.path[:0] = [str(VENDOR), str(ROOT / "mods"), str(VENDOR / "scripts/firmware")]
-import c850_repack  # noqa: E402
 import patcher  # noqa: E402
 import payloadbuild  # noqa: E402
 from launcher.model import load  # noqa: E402
@@ -64,10 +63,9 @@ def main():
     config = {
         "stockVersion": model.fw_version,
         "stockHash": model.upd_sha256[0],
-        "modVersion": c850_repack.mod_label(model.fw_version),
         "counterUrl": os.environ.get("PATCH_COUNTER_URL", "").strip(),
         "builds": [
-            {"id": build_id, **{key: spec[key] for key in ("title", "badge", "description")}}
+            {"id": build_id, **{key: spec[key] for key in ("title", "version", "badge", "description")}}
             for build_id, spec in patcher.BUILDS.items()
         ],
         "features": patcher.site_features(),

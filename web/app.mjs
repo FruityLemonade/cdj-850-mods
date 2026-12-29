@@ -6,7 +6,6 @@ const builds = get("builds");
 const dropzone = get("dropzone");
 const picker = get("firmware");
 const pick = get("pick");
-const version = get("version");
 const build = get("build");
 const download = get("download");
 
@@ -40,7 +39,7 @@ function buildCard(option, index) {
   for (const feature of stock.features) {
     if (inBuild(feature, option) && !(base && inBuild(feature, base))) list.append(el("li", "", feature.name));
   }
-  const card = el("label", "build", el("strong", "", option.title), radio,
+  const card = el("label", "build", el("strong", "", `${option.title} `, el("span", "version", `(${option.version})`)), radio,
     el("span", "badge", option.badge), el("p", "", option.description), list);
   card.dataset.build = option.id;
   return card;
@@ -82,7 +81,6 @@ builds.append(...stock.builds.map(buildCard));
 const groups = new Map();
 for (const feature of stock.features) groups.set(feature.group, [...(groups.get(feature.group) ?? []), feature]);
 get("feature-groups").append(...[...groups].map(featureGroup));
-version.value = get("version-default").textContent = stock.modVersion;
 
 // ---- Steps
 
@@ -97,7 +95,7 @@ function show(current, focus = true) {
     const change = step.querySelector(".change");
     if (change) change.hidden = state !== "done";
   }
-  get("summary-1").textContent = current > STEP_CHOOSE ? chosen.title : "";
+  get("summary-1").textContent = current > STEP_CHOOSE ? `${chosen.title} ${chosen.version}` : "";
   get("summary-2").textContent = current > STEP_FILE ? `CDJ-850 v${stock.stockVersion}, verified` : "";
   get("summary-3").textContent = current > STEP_PATCH ? "Patched and verified" : "";
   get("to-patch").hidden = !input;
@@ -123,7 +121,6 @@ function preparePatch() {
     : "") + "Custom firmware can cause playback problems or leave a deck unable to start. Install it at your own risk.";
   get("progress").hidden = true;
   setStatus("");
-  checkVersion();
 }
 
 for (const step of steps) {
@@ -149,7 +146,7 @@ function explainMismatch(bytes) {
   const text = (start, length) => String.fromCharCode(...bytes.subarray(start, start + length)).replace(/\0.*$/s, "");
   const found = text(LABEL_OFFSET + 0x10, 4);
   if (!text(LABEL_OFFSET, 16).includes("CDJ-850") || !/^\d\.\d\d$/.test(found)) return `This isn't a CDJ-850 update. ${wanted}`;
-  if (found.startsWith("0") || found === stock.stockVersion) return `This file has already been patched or changed. ${wanted}`;
+  if (found.startsWith("0") || found >= stock.stockVersion) return `This file has already been patched or changed. ${wanted}`;
   return `This file is v${found}. ${wanted}`;
 }
 
@@ -209,33 +206,15 @@ function setStatus(message, tone = "") {
   get("status").dataset.tone = tone;
 }
 
-// The updater compares the first digit and the two after the dot. A label
-// equal to stock's would keep the stock file from installing over the build.
-function versionProblem() {
-  if (!/^[0-9]\.[0-9]{2}$/.test(version.value)) return "Enter a label like 0.13: one digit, a dot and two digits.";
-  if (version.value === stock.stockVersion) return `${stock.stockVersion} is Pioneer's own label. Choose another one, so the deck can take the stock update back.`;
-  return "";
-}
-
-function checkVersion() {
-  const problem = versionProblem();
-  version.setAttribute("aria-invalid", String(Boolean(problem)));
-  build.disabled = busy || Boolean(problem);
-  if (!busy) setStatus(problem, problem ? "error" : "");
-}
-version.addEventListener("input", checkVersion);
-
 function setBusy(value) {
   busy = value;
-  version.disabled = value;
   build.disabled = value;
   build.textContent = value ? "Patching…" : "Patch firmware";
   for (const change of document.querySelectorAll(".change")) change.disabled = value;
 }
 
 build.addEventListener("click", () => {
-  if (!input || busy || versionProblem()) return;
-  const label = version.value;
+  if (!input || busy) return;
   const bars = [...get("progress").children];
   let phase = -1;
   let worker;
@@ -255,8 +234,8 @@ build.addEventListener("click", () => {
     setBusy(false);
     downloadUrl = URL.createObjectURL(new Blob([output], { type: "application/octet-stream" }));
     download.href = downloadUrl;
-    get("ready").textContent = `Your ${chosen.title.toLowerCase()} is ready.`;
-    get("version-check").textContent = `Ver. ${label} (${stock.stockVersion})`;
+    get("ready").textContent = `Your ${chosen.title.toLowerCase()} ${chosen.version} is ready.`;
+    get("version-check").textContent = `Ver. ${chosen.version} (${stock.stockVersion})`;
     show(STEP_INSTALL);
     void updatePatchCount("POST");
   }
@@ -279,7 +258,7 @@ build.addEventListener("click", () => {
     });
     worker.addEventListener("error", () => fail("Could not start the patching engine. Reload the page and try again."));
     const copy = input.slice(0);
-    worker.postMessage({ input: copy, build: chosen.id, version: label }, [copy]);
+    worker.postMessage({ input: copy, build: chosen.id }, [copy]);
   } catch {
     fail("Could not start the patching engine. Reload the page and try again.");
   }

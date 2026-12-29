@@ -226,15 +226,21 @@ FEATURES = (
     },
 )
 
+# "version" is what the deck shows and what its updater compares: the first digit
+# and the two after the dot. A file with the number the deck already runs is
+# skipped, so give a build a new, never used number for every release (D.DD, 1.00
+# or higher, not the stock 1.13).
 BUILDS = {
     "normal": {
         "title": "Normal build",
+        "version": "1.50",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-850 and has no known issues.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
         "title": "Development build",
+        "version": "1.51",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
@@ -272,17 +278,13 @@ def prebuilt_payload(folders, model):
     return payloadbuild.Payload(blob, symbols, tuple(folders), "", {})
 
 
-def patch_update(stock, build_id, version, progress):
+def patch_update(stock, build_id, progress):
     if build_id not in BUILDS:
         raise ValueError("Choose a valid firmware build option.")
     if hashlib.sha256(stock).hexdigest() != modelfw.main_file(MODEL)[1]:
         raise ValueError("Choose the original CDJ-850 firmware version 1.13.")
 
-    stock_label = repack.get_version(stock)
-    repack.set_version(stock, version)  # rejects a label that is not D.DD
-    if not repack.installs_over(stock_label, version):
-        raise ValueError(f"Choose a label other than {stock_label}, so the deck can take the stock update back.")
-
+    version = BUILDS[build_id]["version"]
     selections = BUILDS[build_id]["mods"]
     progress("Adding the mods…")
     image = repack.unpack_main(stock)
