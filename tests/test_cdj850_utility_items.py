@@ -75,11 +75,11 @@ def test_utility_words_shared_and_valid(names, folders):
 def test_item_table_has_the_linked_mods():
     for folders, want in (
         (["quant_loops"], ["ql_on_utility_item", "ql_q_utility_item"]),
-        (["waveform"], ["wf_mod_utility_item", "wf_utility_item"]),
+        (["waveform"], ["wf_grid_utility_item", "wf_mod_utility_item", "wf_utility_item"]),
         (["hot_cues"], ["hc_utility_item"]),
         (["loop_roll"], ["lr_utility_item"]),
         (["auto_standby"], ["as_utility_item"]),
-        (["quant_loops", "waveform"], ["ql_on_utility_item", "ql_q_utility_item", "wf_mod_utility_item", "wf_utility_item"]),
+        (["quant_loops", "waveform"], ["ql_on_utility_item", "ql_q_utility_item", "wf_grid_utility_item", "wf_mod_utility_item", "wf_utility_item"]),
     ):
         p = payloadbuild.build(folders, "cdj850")
         a, b = (payloadbuild.lookup(p.symbols, n) for n in ("c850_ui_items_start", "c850_ui_items_end"))
@@ -220,12 +220,20 @@ def test_all_experimental_utility_items_and_gating():
         ("SLIP MODE", "ON"),
         ("WAVEFORM", "ON"),
         ("WAVE PLAYHEAD", "LEFT 1/3"),
+        ("BEAT GRID", "WAVEFORM"),
     ]
     for i, item in enumerate(want):
         mem.write(CURSOR, bytes([7 + i]))
         assert _rows(p, mem) == item
-    _call(p, mem, "c850_ui_utility_scroll", 1, 5)         # nothing after WAVE PLAYHEAD
+    _call(p, mem, "c850_ui_utility_scroll", 1, 5)         # nothing after BEAT GRID
     assert mem.read(CURSOR, 1) == bytes([6 + len(want)])
+
+    # BEAT GRID (item 17, flag 0x40000) switches both ways
+    for value, flag in (("RED BAR", 1), ("WAVEFORM", 0)):
+        _call(p, mem, "c850_ui_utility_select", 3, 17)
+        mem.write(CURSOR, bytes([17]))
+        assert _rows(p, mem) == ("BEAT GRID", value)
+        assert bool(_call(p, mem, "c850_ui_flag", 0x40000)) == bool(flag)
 
     # Toggle BPM DECIMALS (item 10) -> OFF
     _call(p, mem, "c850_ui_utility_select", 3, 10)
