@@ -105,7 +105,7 @@ FEATURES = (
     },
     {
         "group": "The big upgrades",
-        "name": "Zoomed waveform",
+        "name": "Waveform",
         "mods": ("waveform",),
         "what": "A live waveform at 4 s or 16 s, with cues, loops and beat markers.",
         "use": "On INFO page 1, turn the rotary selector to zoom.",
