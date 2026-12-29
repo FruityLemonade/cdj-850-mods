@@ -5,7 +5,8 @@
  *
  * Built once into the payload when any built mod names 'c350_ui' in
  * PAYLOAD_COMMON (mods/payloadbuild.py). Users: quant_loops (QUANTIZE,
- * Q SIZE), browse (SORT).
+ * Q SIZE), browse (SORT), beat_jump (JUMP SIZE, messages), loop_resize
+ * (messages), version_display, usbb_link.
  */
 #include "c350_ui.h"
 
@@ -256,73 +257,75 @@ void c350_ui_utility_draw(void)
     UI_TEXT_COPY(3, 2);
 }
 
-/* ---- Shared key filter chain (pool 0x0C0C84A8) & 1.5 s FL row-2 flash ---- */
-#define UI_KEYS_CHECK       C350_FN(0x0C0DC9B4, int, (void))
+/* ---- 1.5 s message in row 2 (c350_ui_flash) ----
+ *
+ * The panel gets dots, not text. DisplayTask (loop 0x0C065380, 20 ms) fills the
+ * text slot, clears both rows of 13 cells and draws them from the slot, the
+ * phase meter or a mod, and packs the cells into the panel pages last. Text
+ * written to the slot from another task is cleared before it is drawn, so the
+ * message goes into the row 2 cells just before they are packed: over
+ * everything else, for that pass only. */
+#define UI_PANEL_PACK       C350_FN(0x0C069058, void, (void))
+#define UI_CELLS_ROW2       ((volatile u8 *)0x0C9B8A48)
+#define UI_CELL_BYTES       6u
+#define UI_FONT             ((const volatile u8 *)0x0C13EB3A)     /* 6 bytes per character code */
+#define UI_UTIL_EDITING     C350_U8(0x0C1CAF1D)
+#define UI_PANEL_TEST       C350_U8(0x0C1CAF42)                   /* the pass draws a service screen */
 #define UI_FLASH_MS         1500u
 
-static const char *ui_flash_msg;
-static u32 ui_flash_until;
-static u32 ui_flash_last;
+static const char *volatile ui_flash_msg;   /* written by the key task only */
+static volatile u32 ui_flash_until;
+volatile u32 c350_ui_flash_passes;          /* evidence: display passes that drew a message */
 
 void c350_ui_flash(const char *msg)
 {
-    ui_flash_msg = msg;
     ui_flash_until = C350_TICK_MS + UI_FLASH_MS;
-    ui_flash_last = 0;
+    ui_flash_msg = msg;
 }
 
-static void ui_text_pad(volatile u8 *row, const char *t)
+static int ui_flash_over(void)
 {
-    u32 k = 0;
-
-    while (t[k] != '\0' && k < C350_UI_ROW_CHARS) {
-        row[k] = (u8)t[k];
-        k++;
-    }
-    while (k < C350_UI_ROW_CHARS)
-        row[k++] = ' ';
-    row[k] = 0;
+    return (s32)(C350_TICK_MS - ui_flash_until) >= 0;
 }
 
-static int ui_row_eq_pad(const volatile u8 *row, const char *msg)
-{
-    u32 k = 0;
-
-    while (msg[k] != '\0' && k < C350_UI_ROW_CHARS) {
-        if (row[k] != (u8)msg[k])
-            return 0;
-        k++;
-    }
-    while (k < C350_UI_ROW_CHARS) {
-        if (row[k++] != ' ')
-            return 0;
-    }
-    return row[k] == 0;
-}
-
+/* Key task: forgets a shown message, so that it cannot come back when the ms
+ * tick wraps. */
 static void ui_flash_tick(void)
 {
-    u32 now;
-
-    if (ui_flash_msg == 0)
-        return;
-    now = C350_TICK_MS;
-    if ((s32)(now - ui_flash_until) >= 0) {
+    if (ui_flash_msg != 0 && ui_flash_over())
         ui_flash_msg = 0;
-        ui_flash_last = 0;
-        UI_UTIL_REDRAW(1);
-        return;
-    }
-    if (UI_TEXT_ROW1[0] == 'U' && UI_TEXT_ROW1[1] == 'S' &&
-        UI_TEXT_ROW1[2] == 'B' && UI_TEXT_ROW1[3] == 'L')
-        return;
-    if (ui_flash_last == 0 || !ui_row_eq_pad(UI_TEXT_ROW2, ui_flash_msg)) {
-        ui_flash_last = now ? now : 1u;
-        UI_TEXT_MODE = 3;
-        ui_text_pad(UI_TEXT_ROW2, ui_flash_msg);
-        UI_TEXT_COPY(3, 2);
-    }
 }
+
+/* The lists that use row 2 for their cursor item keep it: UTILITY (its items
+ * show their value themselves) and usbb_link's drive list. */
+static int ui_flash_hidden(void)
+{
+    return UI_PANEL_TEST != 0 || UI_UTIL_EDITING == 1 || UI_UTIL_LEVEL == 2 || UI_UTIL_LEVEL == 3 ||
+           (UI_TEXT_ROW1[0] == 'U' && UI_TEXT_ROW1[1] == 'S' &&
+            UI_TEXT_ROW1[2] == 'B' && UI_TEXT_ROW1[3] == 'L');
+}
+
+/* Pool 0x0C0654F4 (read at 0x0C0653C0): the packer, the last step of every
+ * display pass. */
+void c350_ui_panel_pack(void)
+{
+    const char *msg = ui_flash_msg;
+    u32 i, k;
+
+    if (msg != 0 && !ui_flash_over() && !ui_flash_hidden()) {
+        for (i = 0; i < C350_UI_ROW_CHARS; i++) {
+            u32 ch = *msg != '\0' ? (u8)*msg++ : ' ';
+
+            for (k = 0; k < UI_CELL_BYTES; k++)
+                UI_CELLS_ROW2[i * UI_CELL_BYTES + k] = UI_FONT[ch * UI_CELL_BYTES + k];
+        }
+        c350_ui_flash_passes++;
+    }
+    UI_PANEL_PACK();
+}
+
+/* ---- Shared key filter chain (pool 0x0C0C84A8) ---- */
+#define UI_KEYS_CHECK       C350_FN(0x0C0DC9B4, int, (void))
 
 int c350_usbb_link_keys_ui(void) __attribute__((weak, noinline));
 int c350_usbb_link_keys_ui(void) { return 0; }

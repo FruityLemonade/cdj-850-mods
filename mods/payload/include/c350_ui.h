@@ -77,8 +77,16 @@ void c350_ui_utility_draw(void);                         /* pool 0x0C0666A4 */
 /* For tests: the row text an item draws (NUL-terminated, at most 13 chars). */
 void c350_ui_utility_row(const c350_ui_utility_item *it, char *out);
 
-/* ---- Shared key filter chain (pool 0x0C0C84A8 -> 0x0C0DC9B4) & FL flash ---- */
+/* ---- Shared key filter chain (pool 0x0C0C84A8 -> 0x0C0DC9B4) ---- */
 int c350_ui_keys(void);
+
+/* ---- Message in row 2 for 1.5 s ----
+ * Call c350_ui_flash from the key task with static text (the pointer is kept;
+ * 13 characters are shown). A mod that uses it also redirects the display
+ * pass's word for the panel packer (0x0C069058), or nothing is shown. The
+ * message covers the INFO pages, the phase meter and the waveform, not the
+ * UTILITY and drive lists. */
 void c350_ui_flash(const char *msg);
+void c350_ui_panel_pack(void);                           /* pool 0x0C0654F4 */
 
 #endif /* C350_UI_H */

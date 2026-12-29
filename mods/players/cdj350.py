@@ -47,4 +47,6 @@ GATED_BOOT_POOLS = frozenset((
     0x0C0F6304, 0x0C06901C,
     # waveform: the display pass's word for the phase meter (read at 0x0C05FC74)
     0x0C05FCB4,
+    # c350_ui messages: the display pass's word for the panel packer (read at 0x0C0653C0)
+    0x0C0654F4,
 ))

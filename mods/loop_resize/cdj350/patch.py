@@ -5,6 +5,8 @@ On the CDJ-350, which has no CUE/LOOP CALL </> or MEMORY buttons, the
 dedicated BEAT LOOP / LOOP DIVIDE - / + rocker (K0.9 / K0.8) performs grid-aware
 halving and doubling (1/16 beat up to 32 beats, or frame halving/doubling off
 grid), routed through the shared c350_ui_keys hook on pool 0x0C0C84A8.
+loop_resize_flash (pool 0x0C0654F4, the display pass's panel packer) shows the
+new length in row 2.
 """
 from sigpatch import Anchor, PoolRedirect
 
@@ -19,5 +21,15 @@ MODS = {
                       index=12, literal=True),
         old=0x0C0DC9B4,
         routine='payload:c350_ui_keys',
+    ),
+    'loop_resize_flash': PoolRedirect(
+        what='loop resize: messages in row 2, drawn before the panel pages are packed (shared c350_ui)',
+        target='main',
+        fw_versions=('1.14',),
+        # 0x0C0653BA: jsr/n @r3; bsr; nop; mov.l @(0x0C0654F4),r3; jsr/n @r3; mov #0,r2; mov #20,r4
+        anchor=Anchor(sig=[0x434B, 0xBFA2, 0x0009, 0xD34C, 0x434B, 0xE200, 0xE414],
+                      index=3, literal=True),
+        old=0x0C069058,
+        routine='payload:c350_ui_panel_pack',
     ),
 }

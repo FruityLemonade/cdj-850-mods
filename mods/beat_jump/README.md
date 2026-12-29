@@ -99,6 +99,14 @@ Evidence counters for tests: `beat_jump_presses`, `_jumps`, `_restarts`, `_refus
 (the effective jump size in beats), `_loop_moves` (loops moved), `_last_loop_in` / `_last_loop_out`
 (the new in and out frames of the last loop move).
 
+## CDJ-350 messages
+On the CDJ-350 (`cdj350/`) the messages (`BJUMP +4`, `LMOVE -8`, `JUMP SIZE 16`, `BJ: NO GRID`) take
+row 2 for 1.5 s. `beat_jump_flash` (pool `0x0C0654F4`, `c350_ui_panel_pack` in
+`payload/common/c350_ui.c`, shared with `loop_resize_flash`) draws them into the row 2 cells just
+before MAIN packs the cells into the panel pages, over the INFO pages, the phase meter and the
+waveform; the UTILITY list, which shows the jump size itself, is not covered. Emulator tested only
+(`tests/test_cdj350_messages.py`).
+
 ## Use
 ```sh
 .venv/bin/python mods/patch_update.py --model cdj850 C850MAIN.UPD C850MAIN_MOD.UPD beat_jump hot_cues
