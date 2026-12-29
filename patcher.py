@@ -61,7 +61,9 @@ UNTESTED = (
 # What the site shows about each mod, biggest upgrade over stock first. "switch" names the
 # UTILITY items of a mod that can be turned off on the deck; "emulatorOnly"
 # marks one that has not run on a real deck yet. A feature is in every build
-# that has its mods.
+# that has its mods. UNLISTED mods are in the builds but no upgrade to advertise:
+# version_display only shows the custom version label.
+UNLISTED = ("version_display",)
 FEATURES = (
     {
         "group": "The big upgrades",
@@ -221,13 +223,6 @@ FEATURES = (
         "what": "Frees up more processor time, for every file type. Same sound.",
         "use": "Works by itself.",
         "emulatorOnly": True,
-    },
-    {
-        "group": "Small fixes and extras",
-        "name": "Version display",
-        "mods": ("version_display",),
-        "what": "Shows which firmware the deck is running.",
-        "use": "UTILITY, then VERSION No.",
     },
 )
 

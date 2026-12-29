@@ -21,7 +21,7 @@ def test_two_builds_and_development_extends_normal():
 
 def test_the_site_lists_every_mod():
     """A mod can have more than one entry: browse is both the played marks and the sorting."""
-    assert {mod for feature in patcher.FEATURES for mod in feature["mods"]} == set(patcher.MODS)
+    assert {mod for feature in patcher.FEATURES for mod in feature["mods"]} == set(patcher.MODS) - set(patcher.UNLISTED)
     names = [feature["name"] for feature in patcher.FEATURES]
     assert len(names) == len(set(names))
 
