@@ -3,140 +3,228 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Apply CDJ-850 modifications and repack an original Pioneer firmware update in your browser.">
-  <meta name="theme-color" content="#171819">
-  <title>CDJ-850 Firmware Patcher</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23171819'/%3E%3Cpath d='M7 16h18M16 7v18' fill='none' stroke='%23ffb455' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ffb455'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./assets/f916bdd10da3/style.css">
-  <script type="module" src="./assets/f916bdd10da3/app.mjs"></script>
+  <meta name="description" content="Add FLAC, quantized loops, hot cues and more to a Pioneer CDJ-850. Patch the original firmware in your browser, step by step.">
+  <meta name="theme-color" content="#0b0c0e">
+  <title>CDJ-850 firmware patcher</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0c0e'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23c9ccd2' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%239be22d'/%3E%3C/svg%3E">
+  <link rel="preload" href="./assets/d6a0628a2e7a/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./assets/d6a0628a2e7a/style.css">
+  <script type="module" src="./assets/d6a0628a2e7a/app.mjs"></script>
 </head>
 <body>
-  <div class="shell">
-    <header class="masthead">
-      <span class="brand"><span class="mark" aria-hidden="true"></span> CDJ-850 Mods</span>
-      <nav class="links">
+  <header class="hero band">
+    <nav class="wrap" aria-label="Page">
+      <strong>CDJ-850 mods</strong>
+      <span class="links">
+        <a href="#features">Features</a>
+        <a href="#stock">Back to stock</a>
         <a href="#usbdjlink">USBdjLink</a>
-        <a href="https://github.com/FruityLemonade/cdj-850-mods">Source on GitHub</a>
-      </nav>
-    </header>
+        <a href="https://github.com/FruityLemonade/cdj-850-mods">GitHub</a>
+      </span>
+    </nav>
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <h1>New tricks for your CDJ-850</h1>
+        <p>Your computer's rekordbox library, hot cues, slip mode, quantized loops and FLAC, on the deck you already own. Pick a build, add Pioneer's firmware file, and this page makes the update for you.</p>
+        <a class="button go" href="#patcher">Start patching</a>
+        <p class="counter" id="patch-count" hidden><strong id="patch-total"></strong> <span id="patch-unit"></span></p>
+      </div>
+      <img class="hero-deck" src="./assets/d6a0628a2e7a/deck.webp" width="960" height="1212" alt="CDJ-850 seen from above, with a USB track on its display">
+    </div>
+  </header>
 
-    <main>
-      <div class="intro">
+  <main>
+    <section class="band patcher" id="patcher" aria-labelledby="patcher-title">
+      <div class="wrap narrow">
+        <h2 id="patcher-title">Make your update</h2>
+        <p class="lead">Four steps. Your firmware file stays in this browser; nothing is uploaded.</p>
+        <noscript><p class="note bad">The patcher needs JavaScript.</p></noscript>
+
+        <ol class="steps" id="steps">
+          <li class="step" data-step="1" data-state="active">
+            <div class="step-head">
+              <span class="num" aria-hidden="true">1</span>
+              <h3 tabindex="-1">Choose a build</h3>
+              <span class="done" id="summary-1"></span>
+              <button type="button" class="change" hidden>Change<span class="sr"> build</span></button>
+            </div>
+            <div class="step-body">
+              <fieldset id="builds">
+                <legend class="sr">Firmware build</legend>
+              </fieldset>
+              <p class="hint"><a href="#features">Compare every feature</a> and how to use it.</p>
+              <button type="button" class="button go" id="to-file">Continue</button>
+            </div>
+          </li>
+
+          <li class="step" data-step="2" data-state="todo">
+            <div class="step-head">
+              <span class="num" aria-hidden="true">2</span>
+              <h3 tabindex="-1">Add the original firmware</h3>
+              <span class="done" id="summary-2"></span>
+              <button type="button" class="change" hidden>Change<span class="sr"> firmware file</span></button>
+            </div>
+            <div class="step-body" hidden>
+              <p>You need Pioneer's own <strong>v1.13</strong> update for the CDJ-850. It's a free download on the company's support site.</p>
+              <ol class="plain">
+                <li>Download the v1.13 update.</li>
+                <li>Unzip it. Inside is a file called <code>C850MAIN.UPD</code>.</li>
+                <li>Add that file here.</li>
+              </ol>
+              <div class="dropzone" id="dropzone">
+                <div>
+                  <strong id="file-title">Drop C850MAIN.UPD here</strong>
+                  <span id="file-detail">or choose it from your computer</span>
+                </div>
+                <input type="file" id="firmware" accept=".upd,application/octet-stream" aria-label="Original firmware file" hidden>
+                <button type="button" class="button" id="pick">Choose file</button>
+              </div>
+              <p class="note bad" id="file-error" role="alert" hidden></p>
+              <p class="hint">Keep this file. It's also your way <a href="#stock">back to stock</a>.</p>
+              <button type="button" class="button go" id="to-patch" hidden>Continue</button>
+            </div>
+          </li>
+
+          <li class="step" data-step="3" data-state="todo">
+            <div class="step-head">
+              <span class="num" aria-hidden="true">3</span>
+              <h3 tabindex="-1">Patch it</h3>
+              <span class="done" id="summary-3"></span>
+            </div>
+            <div class="step-body" hidden>
+              <p id="patch-intro"></p>
+              <p class="note" id="risk"></p>
+              <button type="button" class="button go" id="build">Patch firmware</button>
+              <div class="progress" id="progress" hidden><i></i><i></i><i></i><i></i></div>
+              <p class="status" id="status" role="status"></p>
+            </div>
+          </li>
+
+          <li class="step" data-step="4" data-state="todo">
+            <div class="step-head">
+              <span class="num" aria-hidden="true">4</span>
+              <h3 tabindex="-1">Install it on the deck</h3>
+            </div>
+            <div class="step-body" hidden>
+              <p class="note good" id="ready"></p>
+              <a class="button go" id="download" download="C850MAIN.UPD">Download C850MAIN.UPD</a>
+              <ol class="install">
+                <li><strong>Copy the file to a USB stick.</strong> The stick must be FAT32. Put <code>C850MAIN.UPD</code> at the top level, not in a folder. If your browser saved it as <code>C850MAIN (1).UPD</code>, rename it to <code>C850MAIN.UPD</code>.</li>
+                <li><strong>Turn the deck on while holding USB and RELOOP/EXIT.</strong> Start with the deck off and the stick out.
+                  <span class="deck-top">
+                    <img src="./assets/d6a0628a2e7a/deck-top.webp" width="1200" height="525" loading="lazy" alt="Top of the deck: USB is the middle key left of the display, RELOOP/EXIT is right of the two loop buttons, and the USB port is in the top left corner">
+                    <b class="ring key" style="left:22.45%;top:29%"></b>
+                    <b class="ring knob" style="left:36.66%;top:83.2%"></b>
+                    <b class="tag" style="left:22.45%;top:7%">Hold USB</b>
+                    <b class="tag" style="left:50.4%;top:92%">and RELOOP/EXIT</b>
+                  </span>
+                </li>
+                <li><strong>Insert the stick when the display asks for it.</strong> Leave the power and the stick alone while it updates.</li>
+                <li><strong>Wait for COMPLETE!</strong> Then turn the deck off and on again.</li>
+                <li><strong>Check it.</strong> Hold MENU/UTILITY and turn to VERSION No. It should read <code id="version-check"></code>.</li>
+              </ol>
+              <p class="hint">Optional mods are in the same UTILITY menu, after VERSION No. They start switched on.</p>
+              <div class="follow">
+                <p><strong>Enjoying the mods?</strong> Follow me on Instagram for new builds and what's coming next.</p>
+                <a class="button" href="https://www.instagram.com/dj_sittenlos/" target="_blank" rel="noopener">Follow @dj_sittenlos</a>
+              </div>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band features" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">What's in each build</h2>
+        <p class="lead">Switchable mods have an item in the UTILITY menu. Hold MENU/UTILITY, turn to the item and press to change it. The setting is saved on your USB stick.</p>
+        <div id="feature-groups"></div>
+        <figure>
+          <img src="./assets/d6a0628a2e7a/waveform.webp" width="1280" height="480" loading="lazy" alt="Deck display with a zoomed waveform, 124.00 BPM and key 8A under the track title, and red beat markers">
+          <figcaption>The zoomed waveform from the development build, in the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a>.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band stock" id="stock" aria-labelledby="stock-title">
+      <div class="wrap split">
         <div>
-          <h1>Firmware Patcher</h1>
-          <p>Build a custom CDJ-850 firmware update from mods tested on the deck, or repack the stock firmware to roll back.</p>
+          <h2 id="stock-title">Going back to stock</h2>
+          <p class="lead">Pioneer's original v1.13 file installs straight over a patched deck. There's nothing to patch or change first.</p>
         </div>
-        <div class="compatibility">
-          <span class="label">Supported firmware</span>
-          <strong>CDJ-850 <span>v1.13</span></strong>
-          <small>Original <code>C850MAIN.UPD</code></small>
+        <ol class="plain">
+          <li>Copy the original <code>C850MAIN.UPD</code> to the top level of a FAT32 stick.</li>
+          <li>Turn the deck on while holding <strong>USB</strong> and <strong>RELOOP/EXIT</strong>, and insert the stick when asked.</li>
+          <li>Wait for <strong>COMPLETE!</strong>, then turn the deck off and on. VERSION No. reads 1.13 again.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band link" id="usbdjlink" aria-labelledby="link-title">
+      <div class="wrap split">
+        <div>
+          <h2 id="link-title">Play from your computer with USBdjLink</h2>
+          <p class="lead">Both builds can play a rekordbox export straight from a Mac, Linux or Windows computer, as if its stick were in the deck. Tested on real CDJ-850s.</p>
+          <ol class="plain">
+            <li>Install either build, and set up the free <a href="https://github.com/FruityLemonade/USBdjLink#quick-start">USBdjLink bridge</a> on the computer.</li>
+            <li>Run <code>cdj850-bridge link-usb</code> and plug in a rekordbox stick, or name an export folder.</li>
+            <li>Connect the deck's rear USB-B port to the computer and press <strong>USB</strong> and <strong>PC</strong> together.</li>
+            <li>Pick a drive with the rotary selector.</li>
+          </ol>
+          <h3>Other Pioneer players on your network</h3>
+          <p>The bridge also works over LAN with Pro DJ Link players such as the CDJ-2000 or XDJ-1000. Add <code>--lan</code> to the command, and the USB sticks and SD cards in those players show up in your CDJ-850's drive list, ready to browse and play. This part is new and has only been tested with a simulated player so far. <a href="https://github.com/FruityLemonade/USBdjLink#browse-a-lan-players-stick">Set up LAN</a>.</p>
+        </div>
+        <figure>
+          <img src="./assets/d6a0628a2e7a/phase.webp" width="1280" height="480" loading="lazy" alt="Deck display with the phase meter comparing this deck's beats with a linked deck's">
+          <figcaption>Two decks on one bridge share cues, the Tag List and History, and show each other's beats. <strong>BEAT SELECT + TEMPO</strong> matches tempo, <strong>BEAT SELECT + INFO</strong> matches beats. <a href="https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md">How it works</a>.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band help" id="help" aria-labelledby="help-title">
+      <div class="wrap narrow">
+        <h2 id="help-title">Good to know</h2>
+        <details>
+          <summary>What can go wrong?</summary>
+          <p>Custom firmware can cause playback problems or leave the deck unable to start. Don't cut the power or pull the stick during an update, keep the original file, and try a new build at home before you play out with it.</p>
+        </details>
+        <details>
+          <summary>How do I update a deck that's already patched?</summary>
+          <p>Make a new file here and install it the same way. You don't need to go back to stock first.</p>
+        </details>
+        <details>
+          <summary>The deck said COMPLETE! but nothing changed</summary>
+          <p>The deck skips an update with the version number it's already running, and still says COMPLETE!. Look at VERSION No. in the UTILITY menu: if it shows the number of the build you picked, that build is already on the deck. To install the same number again, go <a href="#stock">back to stock</a> first.</p>
+        </details>
+        <details>
+          <summary>Does the page send anything?</summary>
+          <p>Your firmware is checked and patched in the browser. When a patch finishes, the page adds one to the public total. That request carries no firmware data and no cookies.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="band feedback" id="feedback" aria-labelledby="feedback-title">
+      <div class="wrap split">
+        <h2 id="feedback-title">Help make it better</h2>
+        <div>
+          <p>Found a bug, missing a feature, or tried a mod that has only run in the emulator? Tell us on GitHub, even if it's just "works on my deck". You need a free GitHub account.</p>
+          <p class="actions">
+            <a class="button go" href="https://github.com/FruityLemonade/cdj-850-mods/issues/new?body=%2A%2AWhat%20happened%2A%2A%0A%0A%0A%2A%2AWhat%20I%20expected%2A%2A%0A%0A%0A%2A%2ASteps%20to%20make%20it%20happen%20again%2A%2A%0A%0A%0A%2A%2AVersion%2A%2A%20%28VERSION%20No.%20in%20the%20UTILITY%20menu%29%0A%0A%0A%2A%2AFile%20type%20and%20USB%20stick%2A%2A%0A%0A" target="_blank" rel="noopener">Report a problem</a>
+            <a class="button" href="https://github.com/FruityLemonade/cdj-850-mods/issues/new?title=Feature%20request%3A%20&amp;body=%2A%2AWhat%20I%27d%20like%20the%20deck%20to%20do%2A%2A%0A%0A%0A%2A%2AWhen%20I%27d%20use%20it%2A%2A%0A%0A" target="_blank" rel="noopener">Request a feature</a>
+          </p>
+          <p class="hint"><a href="https://github.com/FruityLemonade/cdj-850-mods/issues">See what's already reported</a></p>
         </div>
       </div>
+    </section>
+  </main>
 
-      <div class="workspace">
-        <div class="inputs">
-          <section class="panel" aria-labelledby="file-heading">
-            <div class="panel-heading">
-              <span class="step" aria-hidden="true">01</span>
-              <h2 id="file-heading">Original firmware</h2>
-            </div>
-            <div class="dropzone" id="dropzone">
-              <div class="file-icon" aria-hidden="true"></div>
-              <div class="drop-copy">
-                <strong id="file-title">Drop your update file here</strong>
-                <span id="file-detail">Original v1.13 update · .UPD</span>
-              </div>
-              <input type="file" id="firmware" accept=".upd,application/octet-stream" aria-label="Choose original firmware" hidden>
-              <button type="button" class="button secondary" id="pick">Choose file</button>
-            </div>
-            <p class="file-error" id="file-error" role="alert" hidden></p>
-            <p class="privacy">Your firmware stays in this browser.</p>
-          </section>
-
-          <section class="panel" aria-labelledby="builds-heading">
-            <div class="panel-heading">
-              <span class="step" aria-hidden="true">02</span>
-              <h2 id="builds-heading">Build</h2>
-            </div>
-            <p class="section-note">Optional mods are enabled or disabled in the <strong>UTILITY</strong> menu and saved to <code>PIONEER/MODSET.DAT</code> on your USB stick. <strong>BEAT SELECT</strong> combos (Quantize, Hot cues, Slip mode) only arm or disarm them in RAM for your current session and never write to your drive mid-playback.</p>
-            <fieldset id="builds">
-              <legend class="sr-only">Choose firmware build</legend>
-              <div class="build-list" id="build-options"></div>
-            </fieldset>
-            <template id="build-template">
-              <label class="build-card">
-                <input type="radio" name="build">
-                <span class="build-copy">
-                  <span class="build-title"><strong></strong><span class="badge"></span></span>
-                  <span class="build-desc"></span>
-                </span>
-              </label>
-            </template>
-            <div class="build-details" id="build-details" hidden>
-              <div class="feature-columns">
-                <div>
-                  <span class="label">Always on</span>
-                  <ul id="always-on-list"></ul>
-                </div>
-                <div>
-                  <span class="label">Switched on the deck</span>
-                  <ul id="toggleable-list"></ul>
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <section class="panel output" aria-labelledby="output-heading">
-          <div class="panel-heading">
-            <span class="step" aria-hidden="true">03</span>
-            <h2 id="output-heading">Repack &amp; download</h2>
-          </div>
-          <dl>
-            <div><dt>Input</dt><dd id="input-summary">Awaiting file</dd></div>
-            <div><dt>Build</dt><dd id="build-summary">Standard build</dd></div>
-          </dl>
-          <label for="version" class="version-label">Output version</label>
-          <input type="text" id="version" value="1.14" autocomplete="off" spellcheck="false" aria-describedby="version-help">
-          <p class="version-help" id="version-help">Use one digit, a dot and two digits. The USB updater skips a matching version such as <code>1.14</code> over <code>1.14</code>. Use <code>0.13</code> for a modded build you can reinstall, then restore stock with the original <code>1.13</code> update.</p>
-          <div class="warning">
-            <strong>Firmware installation risk</strong>
-            <p>Every mod in both builds, including the USB link (USBdjLink), has been tested on a CDJ-850, except the jog effects, exFAT support, the two USB decode-buffer changes and the shorter MEMORY CALL prefill, which have run in the emulator only. Standard holds the mods with no known issues; Experimental adds Hot cues, the zoomed waveform, Slip mode (loop roll, reverse, scratch, pause), 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects (JET, WAH, BUBBLE, TRANS, ROLL), exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix, which still have kinks to iron out. Custom firmware can still cause playback problems or leave the deck unable to boot, so keep the original update for recovery.</p>
-          </div>
-          <button class="button primary" type="button" id="build" disabled>Repack firmware</button>
-          <a class="button primary" id="download" download="C850MAIN.UPD" hidden>Download C850MAIN.UPD</a>
-          <p class="status" id="status" role="status">Choose an original firmware file.</p>
-        </section>
-      </div>
-
-      <section class="panel link-panel" id="usbdjlink" aria-labelledby="link-heading">
-        <div class="panel-heading">
-          <span class="step" aria-hidden="true">USB</span>
-          <h2 id="link-heading">USBdjLink: play your library from a computer</h2>
-        </div>
-        <p class="section-note">Both builds include the USB link. With the free <a href="https://github.com/FruityLemonade/USBdjLink">USBdjLink bridge</a> running on a Mac, Linux or Windows computer, the deck's rear USB-B port browses rekordbox exports on the computer as if a stick were in the top port. Tested on real CDJ-850s.</p>
-        <div class="link-columns">
-          <div>
-            <span class="label">How to use it</span>
-            <ol>
-              <li>Install this firmware and build the bridge (<a href="https://github.com/FruityLemonade/USBdjLink#quick-start">quick start</a>).</li>
-              <li>Run <code>cdj850-bridge link-usb</code> and plug a rekordbox USB stick into the computer, or name an export folder.</li>
-              <li>Connect the deck's rear USB-B port to the computer and press <strong>USB + PC</strong> together.</li>
-              <li>Pick a drive with the rotary selector. The normal rekordbox browser opens.</li>
-            </ol>
-          </div>
-          <div>
-            <span class="label">How it works</span>
-            <p>On <strong>USB + PC</strong> the mod switches the deck's single USB controller to the rear port while it stays a player. The deck mounts the drive you pick as its normal USB drive, and every sector it reads is answered by the bridge from the stick, folder or image. With several decks on one bridge, memory cues, the Tag List and History are shared, INFO page 2 shows the other deck's beat phase, and <strong>BEAT SELECT + TEMPO</strong> / <strong>BEAT SELECT + INFO</strong> sync tempo or beats. <a href="https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md">More detail</a>.</p>
-          </div>
-        </div>
-      </section>
-    </main>
-
-    <footer>
-      <p>Unofficial tool for Pioneer CDJ-850 owners.</p>
-      <p id="patch-count" hidden></p>
-    </footer>
-  </div>
+  <footer class="band">
+    <div class="wrap">
+      <p>An unofficial tool for CDJ-850 owners, not made or supported by Pioneer DJ or AlphaTheta.</p>
+      <p><a href="https://fruitylemonade.github.io/cdj-350-mods/">CDJ-350 patcher</a></p>
+      <p><a href="https://www.instagram.com/dj_sittenlos/" target="_blank" rel="noopener">Instagram: @dj_sittenlos</a></p>
+      <p><a href="https://github.com/FruityLemonade/cdj-850-mods">GitHub</a></p>
+    </div>
+  </footer>
 </body>
 </html>
