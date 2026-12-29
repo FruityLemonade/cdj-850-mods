@@ -9,3 +9,6 @@
 #define FLAC_STOCK_HEADER 0x0c000bc4
 #define FLAC_STOCK_PCM    0x0c0b2e46
 #define FLAC_STOCK_OPEN   0x0c0551f4
+/* 88.2 and 96 kHz FLAC is not offered on the CDJ-350 (not tested there). */
+#define FLAC_HIGH_RATES 0
+#define FLAC_WAV_READ_AHEAD 0
