@@ -1,6 +1,7 @@
 # master_tempo
 
-**Experimental; not yet tried on a deck.** Cleaner Master Tempo.
+**Experimental. Tried on a deck on 2026-12-29: no noticeable improvement**, so it is not offered in
+the patcher. The figures below are bench measurements only.
 
 The DSP stretches time by playing at 1x and jumping when it has drifted too far from the
 tempo. It prefers a jump between two matching points of the waveform, with a long crossfade.
