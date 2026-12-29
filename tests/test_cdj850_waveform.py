@@ -479,6 +479,8 @@ def test_ext_waveform_is_read_in_small_steps_and_drawn():
     assert d.count("waveform_pcm_hits") == 0 and d.count("waveform_ext_renders") >= 4
     d.mem.put32(_sym(d.p, "ui_ram_flags"), 0)         # BEAT GRID in the waveform: up to 7 dots
     body = d.draw(0)
+    assert body[0] == 9                               # the playhead
+    body = body[1:]
     assert max(body) == 7 and min(body) == 5, body
     d.mem.put32(_sym(d.p, "ui_ram_flags"), WAVE_GRID_RED)
     d.tick(50)
@@ -835,24 +837,28 @@ def test_interpreter_beat_grid_in_the_waveform():
     def marks(s):
         return [i for i, b in enumerate(s) if b == FULL], [i for i, b in enumerate(s) if b == BEAT]
 
-    # Close, window 201..501: beats 6..13 (frames 216, 252, ..), downbeats 8 and 12.
-    # The loudest music has 7 dots between them; the red bar has the playhead only.
+    # Close, window 201..501: beats 6..13 (frames 216, 252, ..), downbeats alike.
+    # The 9-dot bar is the playhead (col 33). The loudest music has 7 dots; the red bar has the playhead only.
     s = strip(0)
-    assert marks(s) == ([29, 77], [5, 17, 41, 53, 65, 89])
+    assert marks(s) == ([33], [5, 17, 29, 41, 53, 65, 77, 89])
     assert {WF_DOTS[b] for b in s} == {7, 8, 9}
     assert red() == [33]
 
     # Mid, window 102..702: beats 3..14.
     s = strip(1)
-    assert marks(s) == ([7, 31, 55], [1, 13, 19, 25, 37, 43, 49, 61, 67, 73])
+    assert marks(s) == ([33], [1, 7, 13, 19, 25, 31, 37, 43, 49, 55, 61, 67, 73])
     assert red() == [33]
 
     # Medium (beats 3 columns apart), window -96..1104: downbeats only.
-    assert marks(strip(2)) == ([8, 20, 32, 44], [])
+    assert marks(strip(2)) == ([33], [8, 20, 32, 44])
 
-    # No grid: no bar over 7 dots.
+    # The playhead stays on a beat it stands on (frame 288).
+    assert marks(strip(0, 288)) == ([33], [9, 21, 45, 57, 69, 81, 93])
+
+    # No grid: the playhead only.
     mem.put32(GRID_CTX + 0x70, 0)
-    assert {WF_DOTS[b] for b in strip(0)} == {7}
+    s = strip(0)
+    assert marks(s) == ([33], []) and {WF_DOTS[b] for b in s} == {7, 9}
     mem.put32(GRID_CTX + 0x70, 1)
 
     # The switch, on a paused frame: 9-dot music, beats on the red bar, and back.
@@ -870,12 +876,13 @@ def test_interpreter_beat_grid_in_the_waveform():
 
 @needs_toolchain
 def test_interpreter_downbeat_wins_its_column():
+    """Medium zoom draws downbeats only, also where a beat shares the column."""
     p = payloadbuild.build(MODS, "cdj850")
-    mem = _beat_mem(p, period_ms=40, count=100)      # 3 frames a beat: two per column at mid zoom
-    mem.put32(_sym(p, "waveform_zoom"), 1)
-    mem.put32(PLAY_FRAME, 198)                       # window from frame 0
+    mem = _beat_mem(p, period_ms=40, count=100)      # 3 frames a beat: a bar per column at medium zoom
+    mem.put32(_sym(p, "waveform_zoom"), 2)
+    mem.put32(PLAY_FRAME, 396)                       # window from frame 0
     _call(p, mem, "waveform_hook", 0, 0)
-    assert list(mem.read(WF_SAMPLES, 50)) == [FULL, BEAT] * 25
+    assert list(mem.read(WF_SAMPLES, 50)) == [BEAT] * 25 + [15] * 8 + [FULL] + [15] * 16
 
 
 @needs_toolchain
@@ -1306,8 +1313,9 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
         d.q("stop")
         cue_packet = d.dump(TX_BASE + 16 * d.rw(TX_LAST), 16)
         d.q("cont")
-        # Close zoom shows the beats as 8 and 9 dot bars and only the playhead (col 33) on the red strip.
-        assert sum(b in (BEAT, FULL) for b in snap(d)[6]) >= 5
+        # Close zoom shows the beats as 8-dot bars, the playhead (col 33) with 9 dots and alone on the red strip.
+        wf_c = snap(d)[6]
+        assert wf_c.count(BEAT) >= 5 and [i for i in range(100) if wf_c[i] == FULL] == [33], list(wf_c)
         assert cue_packet[0] == 0x60 and cue_packet[6] & 0x40, cue_packet.hex()
         assert _red_cols(cue_packet) == [33]
         d.q("stop")
@@ -1341,7 +1349,7 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
         cue_mid = d.dump(TX_BASE + 16 * d.rw(TX_LAST), 16)
         d.q("cont")
         assert cue_mid[0] == 0x60 and _red_cols(cue_mid) == [33], _red_cols(cue_mid)
-        assert sum(b in (BEAT, FULL) for b in snap(d)[6]) >= 8
+        assert snap(d)[6].count(BEAT) >= 8
 
         # 2nd click CCW -> zoom 2 (medium, 16 s window, downbeats only)
         _udp(d, "0x03:-1:0:rot")
@@ -1354,7 +1362,7 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
         d.q("cont")
         assert cue_m[0] == 0x60 and _red_cols(cue_m) == [33], _red_cols(cue_m)
         wf_m = snap(d)[6]
-        assert FULL in wf_m and BEAT not in wf_m, list(wf_m)
+        assert 1 <= wf_m.count(BEAT) <= 10 and wf_m[33] == FULL, list(wf_m)
 
         # 3rd click CCW -> zoom 3 (whole-track overview matching 0x0CE65B82)
         _udp(d, "0x03:-1:0:rot")

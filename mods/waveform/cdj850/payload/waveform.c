@@ -515,11 +515,11 @@ static const u16 wf_log32_thresh[30] = {
  * 1..15 are stock's levels: bars of 1..7 dots that stand one dot above the bottom of
  * the 9-dot row. 126 is beyond stock's range and lights all 9. The panel has no bar
  * for every height standing on the bottom dot, and its 8-dot bar (216) only adds that
- * bottom dot to the 7-dot one, so it only marks beats. 126 and 216 depend on the panel
+ * bottom dot to the 7-dot one, so it only marks beats, and 126 the playhead. 126 and 216 depend on the panel
  * firmware. */
 static const u8 wf_bar[9] = { 0, 1, 2, 8, 11, 13, 14, 15, 126 };
 #define WF_BAR_BEAT       216u           /* 8 dots, down to the bottom of the row */
-#define WF_BAR_DOWNBEAT   126u           /* all 9 */
+#define WF_BAR_PLAYHEAD   126u           /* all 9 */
 
 /* Map relative-to-track-peak level (0..31, 1.5 dB a step) to an index into wf_bar.
  * Close to the amplitude at the top (a dot every 1.5 dB), so the peaks of a loud
@@ -1050,20 +1050,23 @@ static int wf_render_zoomed(u32 zoom, s32 play_frame, s32 playhead_col)
 
 static u8 wf_grid_buf[WF_COLS];
 
-/* The columns in src with the beat grid drawn in: the music stops at 7 dots, so the
- * bottom dot is lit by beats only (8 dots) and downbeats (9). At medium zoom beats are
- * about 3 columns apart: only downbeats there. */
-static const u8 *wf_draw_grid(const u8 *src, u32 zoom, s32 base)
+/* The columns in src with the beat grid and the playhead drawn in: the music stops at 7
+ * dots, so the bottom dot is lit by beats (8 dots) and the playhead (9) only. At medium
+ * zoom beats are about 3 columns apart: only downbeats there. */
+static const u8 *wf_draw_grid(const u8 *src, u32 zoom, s32 play_frame)
 {
+    u32 playhead_col = (u32)wf_playhead_column(wf_playhead_pos());
+    s32 step = wf_zoom_step(zoom);
     u32 col;
 
-    wf_find_beats(base, wf_zoom_step(zoom));
+    wf_find_beats(play_frame - (s32)playhead_col * step, step);
     for (col = 0; col < WF_COLS; col++) {
         u8 v = src[col];
 
-        if (wf_beats[col] == WF_DOWNBEAT)
-            v = WF_BAR_DOWNBEAT;
-        else if (wf_beats[col] == WF_BEAT && zoom != WF_ZOOM_MEDIUM)
+        if (col == playhead_col)
+            v = WF_BAR_PLAYHEAD;
+        else if (wf_beats[col] == WF_DOWNBEAT ||
+                 (wf_beats[col] == WF_BEAT && zoom != WF_ZOOM_MEDIUM))
             v = WF_BAR_BEAT;
         wf_grid_buf[col] = v;
     }
@@ -1173,8 +1176,7 @@ void waveform_hook(u32 *regs, u32 *sp)
     }
 
     if (rendered == wf_buf && wf_grid_in_waveform())     /* a held image has its grid already */
-        rendered = wf_draw_grid(wf_buf, zoom,
-                                play_frame - wf_playhead_column(wf_playhead_pos()) * wf_zoom_step(zoom));
+        rendered = wf_draw_grid(wf_buf, zoom, play_frame);
 
     dst = (volatile u8 *)C850_WAVEFORM_SAMPLES;
     changed = (wf_force_redraw != 0u) || (!wf_was_zoomed);

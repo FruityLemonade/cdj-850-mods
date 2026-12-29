@@ -82,7 +82,7 @@ Row 1 shows the same group and the index in hex, for example `1-80`.
 Run this one on its own, after the others: press BEAT SELECT + TAG TRACK, TRACK SEARCH |◀◀ (the BPM
 box shows `900`), start the video, press MEMORY. It ends by itself after about 3 minutes. Stock
 sends only the types `01`, `02`, `60`, `70`–`77` and `80`–`AF`, and nobody has the panel's
-firmware, so **what another type does is unknown**. Most likely the panel ignores it. CALL and
+firmware, so **what another type does is unknown**. On the one deck tried, nothing visible (see the result below). CALL and
 auto-run never go from the other groups into this one. The types nearest the known ones come first and
 the low ones, beside the status pages, last. Byte 8, which carries the power flags in status page `02`, is 0
 in all of them except `78`–`7F`. If the display stops, switch the deck off and on, and note the
@@ -112,7 +112,8 @@ values opens a larger waveform.
   scroll bar at the left, a tree line (4, 5) and an item count (3, 13). Modes from 14 up look like mode 1.
 - **Row attributes 1 and 2 and header byte 14 change nothing visible** (800–839) in display mode 10.
 
-Still untried on a deck: frame types stock never sends (group 9).
+- **Frame types stock never sends change nothing visible** (group 9, 900–968), as reported by the user
+  after running it on a deck; there is no video of this run. So no second waveform row was found.
 
 ## How it works
 
@@ -138,4 +139,4 @@ All three sit behind the service-mode gate.
 - A real CDJ-850, 2026-12-29: the full auto-run with a track loaded, filmed. Every step drew something and
   none froze the panel. The video stops during the last step, so the return to normal is not on it.
 
-**Not verified:** group 9 (900–968) and the manual group 200–455 on a real deck, and any second deck.
+**Not verified:** the manual group 200–455 on a real deck, and any second deck.
