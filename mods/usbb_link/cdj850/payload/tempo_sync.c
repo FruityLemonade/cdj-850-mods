@@ -763,6 +763,14 @@ const char *usbb_tempo_status(void)
     }
 }
 
+/* USB is the source in link mode, so stock lights USB and keeps PC dark. The
+ * master lights both. */
+void usbb_master_led(void)
+{
+    if (usbb_sync_master && usbb_link_mode())
+        C850_LEDS_PAGE2_B5 |= C850_LED_PC;
+}
+
 void usbb_tempo_display(u32 *regs, u32 *sp)
 {
     s32 pitch;

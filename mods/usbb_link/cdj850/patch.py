@@ -110,6 +110,15 @@ MODS = {
         routine='payload:usbb_tempo_display',
         **BPM_SITE,
     ),
+    'usbb_master_led': PoolRedirect(
+        what='USBdjLink: light the PC button on the sync master',
+        target='main', fw_versions=('1.13',),
+        # display_stage_status 0x0C062FF2 calls display_pack_saved_cues through
+        # pool 0x0C063130 once the button LEDs are staged (a gated boot pool).
+        anchor=Anchor(sig=[0xB005, 0x0009, 0xD34F, 0x434B, 0xD34F, 0x432B],
+                      index=2, literal=True),
+        old=0x0C06664E, routine='payload:c850_ui_leds',
+    ),
     'usbb_tempo_flash': Mod(
         what='USBdjLink: show Tempo Sync and fader pickup messages',
         target='main', fw_versions=('1.13',),

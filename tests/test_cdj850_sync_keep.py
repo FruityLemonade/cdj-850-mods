@@ -321,3 +321,21 @@ def test_a_late_grant_is_not_an_offer(deck):
     assert deck.state == PICKUP
     deck.run(LINK | BPM, 300)
     assert deck.state == PICKUP
+
+
+@pytest.mark.parametrize("reference,playing,link,lit", [
+    (MASTER, True, 1, True), (GRANTED, True, 1, False), (LINK, True, 1, False),
+    (MASTER, False, 1, False), (MASTER, True, 0, False)])
+def test_the_pc_led_marks_the_master(deck, reference, playing, link, lit):
+    """The shared LED hook keeps every stock bit and adds PC on the master in link mode only."""
+    _stub(deck.mem, 0x0C06664E, "rts\nmov #7,r0")
+    status = payloadbuild.lookup(deck.p.symbols, "usbb_link_status")
+    if not playing:
+        deck.cue()
+    deck.run(reference | BPM, 50)
+    deck.mem.write(status, struct.pack(">I", 0 if link else 1))      # MOUNTED / OFF
+    deck.mem.add(0x0C9D0AE8, bytes(4))
+    for stock in (0x80, 0xF2):
+        deck.mem.write(0x0C9D0AE9, bytes([stock]))
+        assert tq._call(deck.p, deck.mem, "c850_ui_leds") == 7
+        assert deck.mem.read(0x0C9D0AE9, 1)[0] == stock | (4 if lit else 0)

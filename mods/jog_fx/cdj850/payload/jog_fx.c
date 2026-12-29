@@ -129,7 +129,6 @@ enum { RL_IDLE, RL_START, RL_ROLL, RL_LAND, RL_LANDED, RL_EXIT };
 #define JF_TRANS_FREE_MS    48u         /* the CDJ-400's free clock: 48 ms open, 48 ms muted */
 #define JF_TRANS_FAST_MS    37u         /* ... while the jog turns at 200 % or more */
 #define JF_BUILD_SHI        C850_FN(C850_DSP_BUILD_RUNTIME_SHI, u32, (u32, u32, u32, u32))
-#define JF_PACK_SAVED_CUES  C850_FN(C850_DISPLAY_PACK_SAVED_CUES, u32, (u32, u32, u32, u32))
 #define JF_LED_BLINK_MS     250u        /* on and off while the effect sounds */
 
 #define JF_GAIN_Q8          32          /* depth units per jog count x 256: about one turn from 0 to full [todo: calibrate] */
@@ -712,25 +711,23 @@ u32 jog_fx_led_bits(u32 now)
     return m;
 }
 
-/* DisplayTask calls display_pack_saved_cues right after
- * display_stage_navigation_leds staged the beat-loop LEDs (S[0x13] bits 0..3)
- * and before panel_tx_build_status_pages copies them, so in FX mode this
- * replaces the stagers' nibble for that pass. While ROLL's stock loop plays,
- * RELOOP (S[0x12] bit 0) stays dark: the loop is the effect's. The pool word is
- * in the boot-critical closure: a gated boot pool (players/cdj850.py). */
-u32 jog_fx_leds(u32 a, u32 b, u32 c, u32 d)
+/* c850_ui_leds calls this right after display_stage_navigation_leds staged the
+ * beat-loop LEDs (S[0x13] bits 0..3) and before panel_tx_build_status_pages
+ * copies them, so in FX mode this replaces the stagers' nibble for that pass.
+ * While ROLL's stock loop plays, RELOOP (S[0x12] bit 0) stays dark: the loop is
+ * the effect's. */
+void jog_fx_leds(void)
 {
-    u32 r = JF_PACK_SAVED_CUES(a, b, c, d), m;
+    u32 m;
 
-    if (c850_ui_jog_fx_armed()) {
-        m = jog_fx_led_bits(C850_TICK_MS);
-        C850_LEDS_PAGE2_B7 = (u8)((C850_LEDS_PAGE2_B7 & 0xF0u) | m);
-        if (jog_fx_roll_phase != RL_IDLE)
-            C850_LEDS_PAGE2_B6 &= (u8)~1u;
-        jog_fx_leds_shown = (u8)m;
-        jog_fx_led_passes++;
-    }
-    return r;
+    if (!c850_ui_jog_fx_armed())
+        return;
+    m = jog_fx_led_bits(C850_TICK_MS);
+    C850_LEDS_PAGE2_B7 = (u8)((C850_LEDS_PAGE2_B7 & 0xF0u) | m);
+    if (jog_fx_roll_phase != RL_IDLE)
+        C850_LEDS_PAGE2_B6 &= (u8)~1u;
+    jog_fx_leds_shown = (u8)m;
+    jog_fx_led_passes++;
 }
 
 /* ---- keys: the shared filter chain c850_ui_keys (pool 0x0C0ED038) ---- */
