@@ -36,9 +36,8 @@ function buildCard(option, index) {
   const list = el("ul");
   const base = stock.builds[index - 1];
   if (base) list.append(el("li", "all", `Everything in the ${base.title.toLowerCase()}`));
-  for (const feature of stock.features) {
-    if (inBuild(feature, option) && !(base && inBuild(feature, base))) list.append(el("li", "", feature.name));
-  }
+  const fresh = stock.features.filter((feature) => feature.card && inBuild(feature, option) && !(base && inBuild(feature, base)));
+  for (const line of new Set(fresh.map((feature) => feature.card))) list.append(el("li", "", line));
   const card = el("label", "build", el("strong", "", `${option.title} `, el("span", "version", `(${option.version})`)), radio,
     el("span", "badge", option.badge), el("p", "", option.description), list);
   card.dataset.build = option.id;

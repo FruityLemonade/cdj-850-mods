@@ -59,6 +59,7 @@ There are two builds and no more. Visitors can't pick single mods or type their 
 | `mods` | The folder names in `mods/`. Several mods that give one benefit share an entry; one mod that gives two benefits gets two | |
 | `what` | What it does, in one or two short sentences. Include a limit that people would trip over | 130 |
 | `use` | The buttons to press, in order. `Works by itself.` if there is nothing to do | 90 |
+| `card` | Its line in the build selection. Lead with what makes people want the build. Related entries share one line, word for word, so the list stays short. Small fixes can leave it out | 60 |
 | `switch` | Optional. Its UTILITY items, exactly as the deck shows them | |
 | `emulatorOnly`, `note`, `danger` | Optional. The [status](#status) | 80 |
 
@@ -99,8 +100,7 @@ Write like a DJ explaining it to another DJ: short, friendly and exact. The text
 
 | Instead of | Write |
 |---|---|
-| Faster USB decode buffering | Less memory copying during USB playback |
-| Shorter MEMORY CALL prefill | Faster start from memory cues |
+| Faster USB decode buffering, shorter MEMORY CALL prefill | Improved playback performance |
 | Loop cleared on track load | No leftover loops |
 | Browse history & sort | Two entries: Played track marks, and Sort by key or BPM |
 | Implements a shadow playhead during loop rolls | The track keeps running underneath a loop roll |
