@@ -22,6 +22,7 @@
  * The USBdjLink phase page can then replace both auxiliary displays. */
 int waveform_center_marker(void) __attribute__((weak));
 void usbb_phase_tx(void) __attribute__((weak));
+void panel_probe_tx(void) __attribute__((weak));     /* last: replaces the whole burst while armed */
 
 int c850_ui_tx_saved_cues(void)
 {
@@ -30,6 +31,8 @@ int c850_ui_tx_saved_cues(void)
 
     if (usbb_phase_tx)
         usbb_phase_tx();
+    if (panel_probe_tx)
+        panel_probe_tx();
     return result;
 }
 

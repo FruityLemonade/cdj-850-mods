@@ -1,0 +1,103 @@
+# panel_probe (CDJ-850 MAIN 1.13): what can the panel draw?
+
+A probe, not a feature. Off by default, and not in the browser patcher. Use it on one real
+deck to answer one question: **can MAIN make the panel CPU (`IC1007`) draw a waveform taller
+than the 100×5 strip, or a second row of it?**
+
+MAIN sends the three text rows as character codes and the panel draws them with its own font
+([modding reference §5](../../docs/cdj850-modding.md#5-scif1-panel-protocol-main--panel-cpu-ic1007)).
+The panel firmware is not available and the emulator's panel is our own stand-in, so only a real
+panel can show what it does with values stock never sends.
+
+## Way back
+
+- **Nothing happens until you arm it** with BEAT SELECT + TAG TRACK. Until then the deck
+  sends its stock display data.
+- **BACK**, or BEAT SELECT + TAG TRACK again, returns to the normal display.
+- **60 seconds without a key** also returns to normal, even if the panel has stopped reporting keys.
+- **Power off and on** always returns to normal. The probe is only in RAM and saves nothing.
+- It does nothing in the RELOOP power-on update mode, so the stock `C850MAIN.UPD` installs over it
+  as over any other build.
+
+The probe leaves the status page with the power and standby flags alone, except for the BPM number.
+What the panel does with an unknown value is not known. It could show garbage or stop
+responding until the power is switched off. Do not run it during a set, and use an idle deck.
+
+## Build and install
+
+```sh
+python3 mods/patch_update.py --model cdj850 C850MAIN.UPD out/C850MAIN.UPD panel_probe
+python3 mods/validate.py --model cdj850 --stock C850MAIN.UPD out/C850MAIN.UPD
+```
+
+This needs the [SH toolchain](../../tools/sh_elf_toolchain.sh). Install it with the normal service-mode
+USB update (USB + RELOOP/EXIT at power-on). To remove it, install the stock file the same way.
+
+## Keys while armed
+
+| key | does |
+|---|---|
+| CUE/LOOP CALL ▶ / ◀ | next / previous step |
+| TRACK SEARCH ▶▶\| / \|◀◀ | next / previous group; between groups 1 and 2 it goes from a page to its first code and back |
+| MEMORY | auto-run on / off: 2.5 s a step, about 5 minutes from the start, then back to normal |
+| BACK | leave |
+
+**The BPM box shows the step number**, so every photo or video frame says which step it is.
+Row 1 shows the same group and the index in hex, for example `1-80`.
+
+## What to do
+
+1. Load and pause a track, so the normal loaded view is on the display. Take one photo of it.
+2. Press BEAT SELECT + TAG TRACK. The BPM box shows `100`.
+3. Start a video of the display, close and in focus, and press MEMORY. Let it run to the end.
+4. If any character in group 1 (steps 100–131) looks like a bar, a block or part of one, arm the
+   probe again, step to that page, press TRACK SEARCH ▶▶| for its first code, then CALL ▶ to the
+   code. Photograph it: 16 of them side by side on two rows show whether cells touch.
+5. Note any step where the display goes blank, freezes, or the deck stops reacting, and what
+   brought it back.
+
+## Steps, and what each outcome means
+
+| BPM box | what is sent | look for | if you see it |
+|---|---|---|---|
+| 100–131 | character codes `00`–`FF`, eight a page, a `\|` after each | bars of different heights, blocks, half blocks. A missing `\|` means the code took the next byte with it (a two-byte character) | bars at several heights: a second row of 16 or so coarse columns is possible. Only a full block: an on/off row, not a waveform. Neither: the text rows cannot draw one |
+| 200–455 | one code (step − 200) filling rows 2 and 3 | whether neighbouring cells touch, across and between rows | gaps mean separate bars, not a continuous wave |
+| 500 | strip levels 1–15 repeating | the reference: this is what stock can do | – |
+| 501–503 | strip levels 1–100, 101–200, 156–255, left to right | columns taller than 5 dots, a second band, or a different brightness | taller or a second band: a larger waveform is possible at full 100-column width, the best result. The 1–15 pattern repeating, or all columns full: the panel masks or clamps the level, no gain |
+| 504, 505 | all columns at level 31, then 255 | as above | as above |
+| 600–613 | `0x70` byte 2 = 0–8, 10, 20, 40, 80, FF (hex); stock always sends 0 | the strip moving, growing or changing style against step 600 | a layout or style switch: a follow-up probe can map it |
+| 700–731 | display mode byte 00–1F | any mode where the strip is taller, elsewhere, or drawn twice | that mode is a candidate layout. Known: 1 browser, 7 dialog, 8 message, 10 loaded track, 11 INFO, 12 UTILITY |
+| 800–815 | row attribute 1 = 0–15 | graphics beside or in rows 2 and 3 (UTILITY's scroll arrows are `0B`) | a gauge or bar here could carry a coarse level |
+| 816–831 | row attribute 2 = 0–15 (stock: 0) | as above | as above |
+| 832–839 | header byte 14, one bit at a time (stock: 0) | any change against step 600 | a header switch to follow up |
+
+The red strip has a tick every 10 columns (0, 10, …, 90) in all steps, to read a column off a photo.
+
+**If every step only shows normal text, garbage characters and the 5-dot strip**, none of these
+values opens a larger waveform. The one thing left untried would be frame types stock never sends
+(such as `61` or `78`–`7F`). They are not in this probe because nothing is known about what they do.
+
+## How it works
+
+`panel_probe_tx` runs last in the text pass (pool `0x0C064DDC`, through the shared
+`c850_ui_tx_saved_cues`) and writes a complete burst over the frame buffer `0x0C9D07D0`, after the
+stock builders. It never touches the row records, the header context or the cue data they read, so
+leaving is just not overwriting the next burst. Keys come through the shared key filter
+(pool `0x0C0ED038`); the step number and the time-out run on the tail of `display_stage_bpm`.
+All three sit behind the service-mode gate.
+
+## Verified
+
+- Interpreter (`tests/test_cdj850_panel_probe.py`): nothing is written and no key is taken while off;
+  every step's burst is well formed and changes one thing at a time; all 256 codes and levels
+  1–255 are covered; the keys, auto-run, BACK, the combo and the time-out.
+- Emulator, no disc: the probe build boots to `NO DISC`, arms, steps, and BACK brings back the stock
+  burst (`test_live_boot_arm_step_and_leave`).
+- Emulator, WAV track paused in the loaded view: a full auto-run over all 124 steps, then the same
+  view as before by itself, and the track plays on. Only unused padding behind the last (empty) row
+  differed: stock does not clear it.
+- `mods/validate.py` passes on the built update file.
+
+**Not verified:** anything about the real panel. The emulator's panel is not Pioneer's, so passing
+there says that MAIN keeps running, not that the panel copes with the values. The probe has not run
+on a real deck.

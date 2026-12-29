@@ -32,6 +32,7 @@ it on. All of them target CDJ-850 MAIN 1.13.
 | [`loader`](../mods/loader/README.md) | Infrastructure: at boot, copies a blob of custom code and data to unused SDRAM (`0x0DE00000..0x0DF79E00`, high guard `0x0DF79DFC`) for payload mods to run from. Added automatically when a mod needs it. |
 | [`payload_demo`](../mods/payload_demo/README.md) | Reference payload mod: a C hook and a pool-literal redirect into the SDRAM payload, both only counting calls. |
 | [`bpm_probe`](../mods/bpm_probe/README.md) | Hardware probe: the BPM box shows 199 and the frame digits cycle 75–99 (a test of the display segments on one deck). |
+| [`panel_probe`](../mods/panel_probe/README.md) | Hardware probe for a taller waveform: BEAT SELECT + TAG TRACK steps the panel through character codes, strip levels and header values stock never sends, with the step number in the BPM box. Nothing changes until armed; BACK, 60 s without a key or a power cycle ends it. |
 | [`dsp_probe`](../mods/dsp_probe/cdj850/patch.py) | DSP56371 segment probe: routes a main-loop NOP slot in the audio DSP program through an unused vector subroutine (`P:$0080`). |
 
 See [CDJ-850 Reverse Engineering & Modding Reference](cdj850-modding.md) for the CDJ-850's memory map, code cave, DSP56371 SHI segments, and modding guide.
