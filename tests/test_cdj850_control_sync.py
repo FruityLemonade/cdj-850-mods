@@ -883,6 +883,113 @@ def test_pulse_width_telemetry_and_diag_utility_item(csync_payload):
     assert _util_rows(p, c.mem) == ("CONTROL DIAG", "BAD:0 F:0 X:1")
 
 
+def test_pm_grid_clock_uses_block_precise_read_pos(csync_payload):
+    p = csync_payload
+    mem = _deck_mem(p, bpm100=12800, start_ms=0, beats=64)
+    bpm_out = 0x0DDFD400
+
+    # Playing with PLAY_FRAME fixed at 0: phase must advance across PCM blocks 0..6.
+    _set_playing(mem, True)
+    mem.put32(PLAY_FRAME, 0)
+    mem.write(RING_READ_INDEX, struct.pack(">H", 0))
+    phases = []
+    for blk in range(7):
+        mem.put32(PCM_READ_PTR, PCM_RING_BASE + blk * PCM_BLOCK_BYTES)
+        mem.put32(bpm_out, 0)
+        clk_sample = _call(p, mem, "usbb_phase_sample", bpm_out)
+        clk_beat = _call(p, mem, "usbb_beat_clock")
+        assert clk_sample != 0 and clk_sample == clk_beat
+        phases.append(clk_sample >> 16)
+    assert phases == [0, 4, 8, 13, 17, 21, 24], phases
+
+    # Cued fallback uses PLAY_FRAME (frame 3 = 40 ms -> phase 87 at 469 ms/beat).
+    _set_playing(mem, False)
+    mem.put32(PLAY_FRAME, 3)
+    mem.put32(PCM_READ_PTR, PCM_RING_BASE)
+    assert (_call(p, mem, "usbb_grid_clock") >> 16) == 87
+
+    # Invalid PCM_READ_PTR while playing falls back cleanly to PLAY_FRAME.
+    _set_playing(mem, True)
+    mem.put32(PLAY_FRAME, 3)
+    mem.put32(PCM_READ_PTR, 0)
+    assert (_call(p, mem, "usbb_beat_clock") >> 16) == 87
+
+
+def test_adaptive_multibeat_bpm_and_fractional_phase(csync_payload):
+    p = csync_payload
+    d = VirtualDeck(p, bpm100=12800)
+    dummy = VirtualDeck(p, bpm100=12800)
+    wire = VirtualWire(t_rise=0)
+    d.enable_sync(True)
+    # Prime playertask tick so csync_isr_enabled is set before the first pulse.
+    wire.step(0, d, dummy)
+
+    def send_at(t_cur, beat_t, low_ms):
+        while t_cur < beat_t:
+            wire.step(t_cur, d, dummy)
+            t_cur += 1
+        wire.ext_low = True
+        for _ in range(low_ms):
+            wire.step(t_cur, d, dummy)
+            t_cur += 1
+        wire.ext_low = False
+        return t_cur
+
+    def drain(t_cur, until_t):
+        while t_cur < until_t:
+            wire.step(t_cur, d, dummy)
+            t_cur += 1
+        return t_cur
+
+    # 128.00 BPM (468.75 ms) quantized to 1 ms ticks, shifted by +10 ms.
+    beats = [10, 479, 948, 1416, 1885, 2354, 2823, 3291, 3760]
+    t = 1
+    for i, bt in enumerate(beats):
+        t = send_at(t, bt, 42 if i % 4 == 0 else 6)
+        if i in (4, 8):
+            t = drain(t, bt + 65)
+            assert d.mem.u32(_sym(p, "csync_peer_bpm_x25")) == 3200, (i, d.mem.u32(_sym(p, "csync_peer_bpm_x25")))
+            assert d.mem.u32(_sym(p, "csync_peer_period_x16")) == 7500, i
+            assert d.mem.u32(_sym(p, "csync_peer_period_ms")) == 469, i
+
+    # Page 5 displays exact 128.00 BPM.
+    d.mem.write(CURSOR, b"\x09")
+    for _ in range(5):
+        _call(p, d.mem, "c850_ui_utility_select", 3, 9)
+    assert _util_rows(p, d.mem) == ("CONTROL DIAG", "F:128.00 469ms")
+
+    # Fractional period_x16 (7500 = 468.75 ms) extrapolates half-beat age 234 ms -> phase 511 (not 510).
+    d.mem.put32(TICK_MS, beats[-1] + 234)
+    ref, peer = d.ref()
+    assert (ref & 0x3FFF) == 3200
+    assert peer == ((511 << 16) | 469), hex(peer)
+
+    # > 3.0 ms pitch fader move (450 ms, within 15%) collapses window to K=1 immediately.
+    t = send_at(t, 4210, 6)
+    t = drain(t, 4235)
+    assert d.mem.u32(_sym(p, "csync_peer_period_ms")) == 450
+    assert d.mem.u32(_sym(p, "csync_peer_period_x16")) == 7200
+
+    # Two steady 450 ms beats, then one >15% hot-cue outlier (210 ms), then two steady 450 ms beats:
+    # the outlier must neither change BPM/period nor contaminate the subsequent window.
+    for bt in (4660, 5110):
+        t = send_at(t, bt, 6)
+    t = drain(t, 5135)
+    assert d.mem.u32(_sym(p, "csync_peer_period_ms")) == 450
+    assert d.mem.u32(_sym(p, "csync_peer_period_x16")) == 7200
+
+    t = send_at(t, 5320, 6)
+    t = drain(t, 5345)
+    assert d.mem.u32(_sym(p, "csync_peer_period_ms")) == 450
+    assert d.mem.u32(_sym(p, "csync_peer_period_x16")) == 7200
+
+    for bt in (5770, 6220):
+        t = send_at(t, bt, 6)
+    t = drain(t, 6245)
+    assert d.mem.u32(_sym(p, "csync_peer_period_ms")) == 450
+    assert d.mem.u32(_sym(p, "csync_peer_period_x16")) == 7200
+
+
 @needs_toolchain
 @pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 def test_live_control_sync_boots_and_polls_control_port(tmp_path):

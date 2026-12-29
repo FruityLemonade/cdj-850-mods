@@ -16,6 +16,8 @@
 
 #define CSYNC_EV_CAP        8u
 #define CSYNC_EV_MASK       (CSYNC_EV_CAP - 1u)
+#define CSYNC_WIN_MAX       8u
+#define CSYNC_STEADY_TOL_X16 48u   /* 3.0 ms in 1/16 ms units (pitch-fader reset threshold) */
 #define DSP_SPEED_ONE       0x080000u
 #define DSP_SPEED_MASK      0x3FFFFFu
 #define DSP_SPEED_SCALE     4096u      /* DSP_SPEED_ONE >> 7 */
@@ -44,6 +46,7 @@ volatile u32 csync_rx_collisions;
 volatile u32 csync_rx_faults;
 volatile u32 csync_tx_deadlines;
 volatile u32 csync_peer_period_ms;
+volatile u32 csync_peer_period_x16;
 volatile u32 csync_peer_bpm_x25;
 volatile u32 csync_idle_high_ms;
 volatile u32 csync_revision;
@@ -92,6 +95,8 @@ static u8 pt_stop_flush;
 static u8 pt_claim_pending;
 static u8 pt_beat_count;
 static u8 pt_last_beat_in_bar;
+static u8 pt_win_len;
+static u32 pt_beat_t[CSYNC_WIN_MAX + 1u];
 static u32 pt_last_beat_ms;
 static u32 pt_pending_dt;
 static u32 pt_holdoff_until;
@@ -411,10 +416,12 @@ static void csync_clear_follower(void)
     u32 sr = c850_irq_save();
 
     csync_peer_period_ms = 0u;
+    csync_peer_period_x16 = 0u;
     csync_peer_bpm_x25 = 0u;
     c850_irq_restore(sr);
     pt_beat_count = 0u;
     pt_last_beat_in_bar = 0u;
+    pt_win_len = 0u;
     pt_pending_dt = 0u;
 }
 
@@ -451,13 +458,6 @@ static u32 csync_jitter_ms(u32 now)
 static u32 csync_abs_diff(u32 a, u32 b)
 {
     return a > b ? a - b : b - a;
-}
-
-static u32 csync_bpm_x25_from_period(u32 period_ms)
-{
-    u32 bpm = (1500000u + period_ms / 2u) / period_ms;
-
-    return bpm > TEMPO_REF_BPM_MASK ? TEMPO_REF_BPM_MASK : bpm;
 }
 
 static u32 csync_stale_timeout(u32 period_ms)
@@ -535,7 +535,7 @@ static void csync_set_deadline(u32 now, u32 due_ms, u8 len_ms)
 
 static void csync_update_tx_deadline(u32 now)
 {
-    u32 sr, ptr, pos, speed, speed_s, cur_ms;
+    u32 sr, s, ptr, base, pos, speed, speed_s, cur_ms;
     u32 next_ms = 0u, dur_ms = 0u, delta_ms, real_ms;
     int is_downbeat = 0, have_next, loop_on;
 
@@ -544,9 +544,10 @@ static void csync_update_tx_deadline(u32 now)
         return;
     }
     sr = c850_irq_save();
+    s = (u32)C850_RING_READ_INDEX;
     ptr = C850_PCM_READ_PTR;
-    if (ptr < C850_PCM_RING_BASE ||
-        ptr >= C850_PCM_RING_BASE + C850_PCM_RING_SLOTS * C850_PCM_SECTOR_BYTES) {
+    base = C850_PCM_RING_BASE + s * C850_PCM_SECTOR_BYTES;
+    if (s >= C850_PCM_RING_SLOTS || ptr < base || ptr >= base + C850_PCM_SECTOR_BYTES) {
         c850_irq_restore(sr);
         csync_clear_tx_due();
         return;
@@ -554,13 +555,17 @@ static void csync_update_tx_deadline(u32 now)
     pos = c850_read_pos();
     speed = C850_DSP_TARGET_SPEED & DSP_SPEED_MASK;
     c850_irq_restore(sr);
+    if (pos >= 0x10000000u) {
+        csync_clear_tx_due();
+        return;
+    }
 
     speed_s = speed >> 7;
     if (speed_s < 256u) {
         csync_clear_tx_due();
         return;
     }
-    cur_ms = (pos / 21u) * 40u + ((pos % 21u) * 40u) / 21u;
+    cur_ms = (pos / 21u) * 40u + ((pos % 21u) * 40u + 10u) / 21u;
     have_next = c850_grid_next_beat(cur_ms, &next_ms, &is_downbeat, &dur_ms);
     loop_on = C850_AUDIO_LOOP_PLAYING != 0u && C850_LOOP_OUT_FRAME > C850_LOOP_IN_FRAME;
 
@@ -624,12 +629,19 @@ static void csync_update_tx_deadline(u32 now)
                        (u8)(is_downbeat ? CSYNC_TX_DOWNBEAT_MS : CSYNC_TX_BEAT_MS));
 }
 
-static void csync_accept_period(u32 dt)
+static void csync_accept_span(u32 total_ms, u32 beats)
 {
-    u32 sr = c850_irq_save();
+    u32 period_ms = (total_ms + beats / 2u) / beats;
+    u32 period_x16 = (total_ms * 16u + beats / 2u) / beats;
+    u32 bpm = (beats * 1500000u + total_ms / 2u) / total_ms;
+    u32 sr;
 
-    csync_peer_period_ms = dt;
-    csync_peer_bpm_x25 = csync_bpm_x25_from_period(dt);
+    if (bpm > TEMPO_REF_BPM_MASK)
+        bpm = TEMPO_REF_BPM_MASK;
+    sr = c850_irq_save();
+    csync_peer_period_ms = period_ms;
+    csync_peer_period_x16 = period_x16;
+    csync_peer_bpm_x25 = bpm;
     c850_irq_restore(sr);
     pt_pending_dt = 0u;
 }
@@ -643,6 +655,8 @@ static void csync_on_rx_beat(u8 kind, u32 t_ms, u32 now)
 
         csync_clear_tx_due();
         csync_clear_follower();
+        pt_beat_t[0] = t_ms;
+        pt_win_len = 0u;
         sr = c850_irq_save();
         csync_role = CSYNC_ROLE_FOLLOWER;
         csync_revision ^= 1u;
@@ -661,22 +675,51 @@ static void csync_on_rx_beat(u8 kind, u32 t_ms, u32 now)
     /* CSYNC_ROLE_FOLLOWER */
     if (pt_beat_count == 0u) {
         pt_beat_count = 1u;
+        pt_beat_t[0] = t_ms;
+        pt_win_len = 0u;
     } else {
         u32 dt = t_ms - pt_last_beat_ms;
-        if (dt >= 100u && dt <= 3000u) {
-            u32 cur = csync_peer_period_ms;
-            if (cur == 0u) {
-                csync_accept_period(dt);
+        if (dt < 100u || dt > 3000u) {
+            pt_beat_t[0] = t_ms;
+            pt_win_len = 0u;
+            pt_pending_dt = 0u;
+        } else {
+            u32 cur_x16 = csync_peer_period_x16;
+            if (cur_x16 == 0u) {
+                pt_beat_t[0] = pt_last_beat_ms;
+                pt_beat_t[1] = t_ms;
+                pt_win_len = 1u;
+                csync_accept_span(dt, 1u);
                 pt_beat_count = 2u;
-            } else if (csync_abs_diff(dt, cur) * 100u > cur * 15u) {
+            } else if (csync_abs_diff(dt * 16u, cur_x16) * 100u > cur_x16 * 15u) {
                 if (pt_pending_dt != 0u &&
                     csync_abs_diff(dt, pt_pending_dt) * 100u <= pt_pending_dt * 15u) {
-                    csync_accept_period(dt);
+                    pt_beat_t[0] = pt_last_beat_ms;
+                    pt_beat_t[1] = t_ms;
+                    pt_win_len = 1u;
+                    csync_accept_span(dt, 1u);
                 } else {
                     pt_pending_dt = dt;
+                    pt_beat_t[0] = t_ms;
+                    pt_win_len = 0u;
                 }
             } else {
-                csync_accept_period(dt);
+                pt_pending_dt = 0u;
+                if (pt_win_len == 0u ||
+                    csync_abs_diff(dt * 16u, cur_x16) > CSYNC_STEADY_TOL_X16) {
+                    pt_beat_t[0] = pt_last_beat_ms;
+                    pt_beat_t[1] = t_ms;
+                    pt_win_len = 1u;
+                } else if (pt_win_len < CSYNC_WIN_MAX) {
+                    pt_win_len++;
+                    pt_beat_t[pt_win_len] = t_ms;
+                } else {
+                    u32 i;
+                    for (i = 0u; i < CSYNC_WIN_MAX; i++)
+                        pt_beat_t[i] = pt_beat_t[i + 1u];
+                    pt_beat_t[CSYNC_WIN_MAX] = t_ms;
+                }
+                csync_accept_span(pt_beat_t[pt_win_len] - pt_beat_t[0], pt_win_len);
             }
         }
     }
@@ -744,7 +787,7 @@ int csync_sync_active(void)
 
 u32 csync_tempo_reference(u32 *peer_phase)
 {
-    u32 role, period, bpm, last_ms, beat_idx, rev, age, timeout, bar_phase;
+    u32 role, period, period_x16, bpm, last_ms, beat_idx, rev, age, timeout, bar_phase;
     u32 sr;
 
     *peer_phase = 0u;
@@ -753,6 +796,7 @@ u32 csync_tempo_reference(u32 *peer_phase)
     sr = c850_irq_save();
     role = csync_role;
     period = csync_peer_period_ms;
+    period_x16 = csync_peer_period_x16;
     bpm = csync_peer_bpm_x25;
     last_ms = pt_last_beat_ms;
     beat_idx = pt_last_beat_in_bar;
@@ -766,13 +810,14 @@ u32 csync_tempo_reference(u32 *peer_phase)
         return TEMPO_REF_SUPPORTED | TEMPO_REF_BEAT_CONTROL | TEMPO_REF_MASTER | rev;
 
     /* CSYNC_ROLE_FOLLOWER */
-    if (!period || !bpm)
+    if (!period || !period_x16 || !bpm)
         return TEMPO_REF_SUPPORTED | TEMPO_REF_BEAT_CONTROL | rev;
     age = C850_TICK_MS - last_ms;
     timeout = csync_stale_timeout(period);
     if (age > timeout)
         return TEMPO_REF_SUPPORTED | TEMPO_REF_BEAT_CONTROL | rev;
-    bar_phase = (beat_idx * PHASE_BEAT + (age * PHASE_BEAT) / period) & PHASE_MASK;
+    bar_phase = (beat_idx * PHASE_BEAT +
+                 (age * (PHASE_BEAT * 16u) + period_x16 / 2u) / period_x16) & PHASE_MASK;
     *peer_phase = (bar_phase << 16) | period;
     return TEMPO_REF_SUPPORTED | TEMPO_REF_BEAT_CONTROL | TEMPO_REF_GRANTED | rev |
            (bpm & TEMPO_REF_BPM_MASK);

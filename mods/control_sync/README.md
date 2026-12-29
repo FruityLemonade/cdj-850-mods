@@ -64,4 +64,16 @@ reports the exact `PF15` (`CONTI1`) pulse widths and RC rise times measured by t
 - **Measured on real CDJ-850 hardware:** `TR 12/12 ms`, `BT 15–16 ms`, `DB 51–52 ms`, `S:91 ms`,
   `BAD:0 X:0` (`11–12 ms` rise time with `1 ms` jitter; `13–24 ms` margin inside every window).
 
+## Sync Accuracy
+
+- **Local deck clock (`c850_phase_meter.c`, shared with `usbb_link`):** `pm_grid_clock()` reads
+  `c850_read_pos()` (`1.9 ms` PCM block resolution, rounded to `±0.5 ms`) while playing, with
+  `C850_PLAY_FRAME` fallback when cued/paused or if the ring pointer is out of bounds.
+- **Tighter Beat Sync windows (`c850_tempo_sync.c`, shared with `usbb_link`):** `BEAT_DEADBAND = 16`,
+  `BEAT_LOCK_WINDOW = 40`, `BEAT_UNLOCK_WINDOW = 64` (1/1024-beat units).
+- **Adaptive multi-beat BPM estimator (`control_sync.c`):** averages beat timestamps over a sliding
+  `K = 1..8` beat window (resetting to `K = 1` on `> 3.0 ms` pitch-fader moves and resetting the
+  window on `> 15%` outliers so hot cues never skew the span) and extrapolates phase in `1/16 ms`
+  units (`csync_peer_period_x16`).
+
 See [docs/cdj850-control-sync-design.md](../../docs/cdj850-control-sync-design.md) for full details.

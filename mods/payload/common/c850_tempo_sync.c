@@ -5,12 +5,13 @@
 enum { TEMPO_OFF, TEMPO_ARMED, TEMPO_FOLLOWING, TEMPO_PICKUP };
 #define TEMPO_GRACE_MS 1500u
 /* Units are hundredths of a percent for pitch and 1/1024 beat for phase.
- * The player samples once per 10 ms. Limit both the correction and its slew. */
+ * The player samples once per 10 ms against the 1.9 ms c850_read_pos() clock.
+ * Limit both the correction and its slew. */
 #define BEAT_MAX_BEND 400
 #define BEAT_BEND_STEP 12
-#define BEAT_DEADBAND 40
-#define BEAT_LOCK_WINDOW 64
-#define BEAT_UNLOCK_WINDOW 96
+#define BEAT_DEADBAND 16
+#define BEAT_LOCK_WINDOW 40
+#define BEAT_UNLOCK_WINDOW 64
 #define BEAT_LOCK_SAMPLES 30u
 #define BEAT_SNAP_TOLERANCE 2
 /* A step in the beat error larger than this, on either deck, is a jump: a Hot

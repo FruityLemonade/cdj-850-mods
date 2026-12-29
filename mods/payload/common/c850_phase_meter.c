@@ -145,9 +145,33 @@ static u32 pm_beat_duration(u32 index, u32 count, u32 start)
     return duration >= 50u && duration <= 6000u ? duration : 0;
 }
 
+static u32 pm_current_ms(void)
+{
+    u8 state = C850_PLAYER_STATE;
+
+    if ((state == C850_STATE_PLAYING || state == C850_STATE_LOOPING) &&
+        C850_AUDIO_STATE == 3u) {
+        u32 sr, s, ptr, base, pos = 0u;
+        int have = 0;
+
+        sr = c850_irq_save();
+        s = (u32)C850_RING_READ_INDEX;
+        ptr = C850_PCM_READ_PTR;
+        base = C850_PCM_RING_BASE + s * C850_PCM_SECTOR_BYTES;
+        if (s < C850_PCM_RING_SLOTS && ptr >= base && ptr < base + C850_PCM_SECTOR_BYTES) {
+            pos = c850_read_pos();
+            have = pos < 0x10000000u;
+        }
+        c850_irq_restore(sr);
+        if (have)
+            return (pos / 21u) * 40u + ((pos % 21u) * 40u + 10u) / 21u;
+    }
+    return C850_PLAY_FRAME * 40u / 3u;
+}
+
 static u32 pm_grid_clock(u32 *base_bpm, u32 speed)
 {
-    u32 ms = C850_PLAY_FRAME * 40u / 3u;
+    u32 ms = pm_current_ms();
     u32 window, n, index, start, duration, beat, bpm;
     s32 offset;
 

@@ -257,20 +257,23 @@ Widths **`> 220 ms`** are treated as a **stuck-LOW fault** (not a valid command)
 
 Do **not** schedule master TX by detecting `(local_phase >> 10)` crossings from
 `usbb_phase_sample()`:
-- `pm_grid_clock()` reads `C850_PLAY_FRAME` (**13.33 ms** steps), and `playertask` polls every
-  **~10–12 ms**, creating **0–25 ms** latency and **±13 ms** beat-to-beat jitter. At 128 BPM
-  (468.75 ms/beat), that injects ±3–7 BPM raw inter-beat error and consumes over half of
-  `BEAT_DEADBAND` (`40/1024 ≈ 18 ms`).
+- Originally `pm_grid_clock()` read `C850_PLAY_FRAME` (**13.33 ms** steps), and `playertask` polls
+  every **~10–12 ms**, creating **0–25 ms** latency and **±13 ms** beat-to-beat jitter. (Both
+  `usbb_link` and `control_sync` now share the upgraded `pm_current_ms()` using `c850_read_pos()`
+  at **1.9 ms** block resolution while playing, rounded to `±0.5 ms`, with `C850_PLAY_FRAME`
+  fallback when cued/paused or out of bounds — allowing `BEAT_DEADBAND = 16`,
+  `BEAT_LOCK_WINDOW = 40`, and `BEAT_UNLOCK_WINDOW = 64` in `c850_tempo_sync.c`.)
 - Checking only `(local_phase >> 10) != last_beat_in_bar` **fails completely on 1-beat loops**,
   because beat 1 wraps back to beat 1 (`0 == 0`) and TX goes silent until the follower times out.
 
 Instead, compute the next beat's `C850_TICK_MS` deadline in `playertask` and fire it in
 `csync_tick_1ms()`:
-1. Under `c850_irq_save()` / `c850_irq_restore()`, read `pos = c850_read_pos()` (**1.9 ms** per
-   block; `c850_ring.c`) and `speed = C850_DSP_TARGET_SPEED & DSP_SPEED_MASK` (`DSP_SPEED_ONE =
-   0x080000`).
-2. Convert block position to track milliseconds (matching `phase_meter.c:201`):
-   `cur_ms = (pos / 21u) * 40u + ((pos % 21u) * 40u) / 21u`.
+1. Under `c850_irq_save()` / `c850_irq_restore()`, validate `C850_RING_READ_INDEX` and
+   sector-relative `C850_PCM_READ_PTR`, read `pos = c850_read_pos()` (**1.9 ms** per block;
+   `c850_ring.c`, requiring `pos < 0x10000000u`) and `speed = C850_DSP_TARGET_SPEED &
+   DSP_SPEED_MASK` (`DSP_SPEED_ONE = 0x080000`).
+2. Convert block position to track milliseconds, rounded to nearest ms:
+   `cur_ms = (pos / 21u) * 40u + ((pos % 21u) * 40u + 10u) / 21u`.
 3. Look up the current beat index in the resident PQTZ window (`C850_GRID_CTX`, `0x0C9D24FC`):
    - **Normal play / loop ≥ 1 beat:** find `next_beat_ms` (wrapping at loop-out to loop-in if a
      loop is active and its next beat crosses `C850_LOOP_OUT_FRAME`), determine `next_is_downbeat`
@@ -285,18 +288,25 @@ Instead, compute the next beat's `C850_TICK_MS` deadline in `playertask` and fir
    (clearing the slot immediately on fire). Re-arm/update the deadline whenever tempo changes,
    a loop wraps, or a cue/seek jumps `pos`.
 
-### RX Interval Estimator & Outlier Rejection
+### Adaptive Multi-Beat RX Estimator & Outlier Rejection
 
 - **Initial lock:** Require **2 valid beat edges** (`100 ms <= dt <= 3000 ms`) before setting
-  `peer_period_ms` and asserting `TEMPO_REF_GRANTED`.
+  `csync_peer_period_ms` / `csync_peer_period_x16` and asserting `TEMPO_REF_GRANTED`.
 - **Outlier rejection:** On a master hot cue, beat jump, or loop exit, a single inter-beat `dt`
-  will be abnormally short or long. If `|dt - peer_period_ms| > peer_period_ms * 15 / 100`
-  (>15% jump), hold the previous `peer_period_ms` and store `pending_dt = dt`; accept the new
-  period only when a second consecutive interval agrees with `pending_dt` within 15%.
+  will be abnormally short or long. If `|dt * 16 - csync_peer_period_x16| > 15%`, hold the previous
+  estimate, store `pending_dt = dt`, and reset the window (`pt_win_len = 0`, `pt_beat_t[0] = t_ms`)
+  so the outlier never contaminates future spans; accept the new period (`K = 1`) only when a second
+  consecutive interval agrees with `pending_dt` within 15%.
+- **Adaptive sliding window (`K = 1..8` beats):** When steady (`|dt * 16 - cur_x16| <= 48`, i.e.,
+  `≤ 3.0 ms`), accumulate up to `CSYNC_WIN_MAX = 8` beat intervals (`total_ms = pt_beat_t[K] -
+  pt_beat_t[0]`). Pitch-fader moves `> 3.0 ms` (still within 15%) collapse immediately to `K = 1`
+  for zero-lag tracking.
 - **Derived values:**
-  - `peer_bpm_x25 = (1500000u + peer_period_ms / 2u) / peer_period_ms` (clamped to `0x3FFFu`).
+  - `csync_peer_period_ms = (total_ms + K / 2u) / K`.
+  - `csync_peer_period_x16 = (total_ms * 16u + K / 2u) / K` (`1/16 ms` units).
+  - `csync_peer_bpm_x25 = (K * 1500000u + total_ms / 2u) / total_ms` (clamped to `0x3FFFu`).
   - Extrapolated bar phase (when `age_ms <= max(2u * peer_period_ms, 1500u)`):
-    `bar_phase = (last_bar_phase + (age_ms * PHASE_BEAT) / peer_period_ms) & PHASE_MASK`.
+    `bar_phase = (last_bar_phase + (age_ms * (PHASE_BEAT * 16u) + period_x16 / 2u) / period_x16) & PHASE_MASK`.
   - `*peer_phase = (bar_phase << 16) | peer_period_ms`.
 - **Staleness / pause timeout:** Clear `peer_phase = 0` and drop `TEMPO_REF_GRANTED` if no valid
   beat arrives for `max(2u * peer_period_ms, 1500u)` (or immediately on `PULSE_STOP`).
