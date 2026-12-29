@@ -76,7 +76,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 
 | Mod | What it does | How to use it on the deck |
 |---|---|---|
-| **96 and 88.2 kHz WAV/AIFF playback** | Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. | Load the track as you would any other track. |
+| **96 and 88.2 kHz WAV/AIFF playback** | 16-bit files play cleanly on a real deck; 24-bit ones can still drop out ([#24](https://github.com/FruityLemonade/cdj-850-mods/issues/24)). Loads 96 kHz and 88.2 kHz WAV and AIFF files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other WAV/AIFF files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. | Load the track as you would any other track. |
 | **Faster USB WAV decode** | Byte-swaps only the PCM the USB WAV decoder produced, and decodes each block in one pass. Decoded audio is unchanged. | Nothing to do. |
 | **Beat Jump (prototype)** | **BEAT SELECT + TRACK SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **TRACK SEARCH**. |
 | **Jog effects (prototype, emulator tested only)** | The CDJ-400's jog effects, played by the CDJ-850's own DSP program: **JET** or **BUBBLE**, **WAH**, and **TRANS** or **ROLL** (USB), with **HOLD**. In CDJ jog mode a touch engages JET or WAH and the jog sets the depth, which fades after you let go; the pitch bend still works when no effect is engaged. In VINYL jog mode BUBBLE, WAH and TRANS sound while the platter is held (or on HOLD), and the platter scratches as usual. ROLL loops a quarter beat while you touch the jog, faster or slower as you turn it, and slips back on release. The BEAT LEDs show the effect and HOLD. FX mode and hot-cue mode switch each other off. Not yet run on a real deck. See the [mod README](mods/jog_fx/README.md). | Press **BEAT SELECT + VINYL** to arm FX mode (`JOG FX ON`). Then **BEAT 1** is JET (CDJ mode) or BUBBLE (VINYL mode), **BEAT 2** WAH, **BEAT 4** ROLL (CDJ mode) or TRANS (VINYL mode), **BEAT 8** HOLD; press the lit key again to turn the effect off. |
@@ -106,6 +106,10 @@ This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, play
 ## Going back to stock firmware
 
 Install Pioneer's original v1.13 `C850MAIN.UPD` with the USB update procedure above. It installs over a patched deck as it is: there is nothing to patch, relabel or rename.
+
+## Feedback
+
+Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-850-mods/issues/new). Reports from real decks are the most useful, above all for the mods that have only run in the emulator: say which build you use, what VERSION No. shows, the file type and the USB stick.
 
 ## How the patcher works
 
