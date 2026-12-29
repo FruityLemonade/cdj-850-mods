@@ -56,12 +56,11 @@ UNTESTED = (
     "loop_load_reset",
 )
 
-# What the site shows about each mod, biggest upgrade over stock first. "switch" names the
-# UTILITY items of a mod that can be turned off on the deck; "emulatorOnly"
-# marks one that has not run on a real deck yet, "note" says what is still open,
-# "danger" what nobody should use for now.
-# A feature is in every build
-# that has its mods. UNLISTED mods are in the builds but no upgrade to advertise:
+# What the site shows about each mod, biggest upgrade over stock first. How to
+# write an entry: docs/site-guide.md. "switch" names the UTILITY items of a mod
+# that can be turned off on the deck; "emulatorOnly" marks one that has not run
+# on a real deck yet, "note" says what is still open, "danger" what nobody
+# should use for now. A feature is in every build that has its mods. UNLISTED mods are in the builds but no upgrade to advertise:
 # version_display only shows the custom version label.
 UNLISTED = ("version_display",)
 FEATURES = (
