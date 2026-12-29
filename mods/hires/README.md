@@ -2,7 +2,9 @@
 
 Lets the CDJ-850 MAIN v1.13 load 96 kHz and 88.2 kHz WAV and AIFF files from USB. Stock firmware refuses them with "Not Loaded".
 
-> **Experimental.** Tested only in the emulator (QEMU). Nothing of this mod has run on a deck yet. Keep the original update for recovery.
+> **Experimental.** It has run on one CDJ-850 ([issue 24](https://github.com/FruityLemonade/cdj-850-mods/issues/24)): loading, pitch and the filter work, and 96 kHz/16-bit plays clean with the current filter. **24-bit files dropped out**: 11 times in 6 minutes at 88.2 kHz, about every 6.5 s at 96 kHz. That was before `wav_one_pass`, `cached_decode_buf`, `pcm_zero_copy` and the read-ahead below, none of which has been measured on a deck. Keep the original update for recovery.
+
+With [`flac`](../flac/README.md#882-and-96-khz) in the build, 88.2 and 96 kHz FLAC plays through the same gate and filter, and 88.2/96 kHz WAV and AIFF are read ahead in 32 KB blocks. That helps on sticks with small clusters (about a quarter of the playback read commands with 2 KB clusters) and changes little with 32 KB clusters, where stock already reads a cluster per command. 96 kHz/24-bit WAV and AIFF need 576 KB/s, about what the deck managed in total, so expect them to keep dropping out. The same audio as FLAC needs less.
 
 ## How it works
 

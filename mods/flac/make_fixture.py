@@ -15,7 +15,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=Path("build/fixture"))
-    parser.add_argument("--rate", type=int, choices=(44100, 48000), default=44100)
+    parser.add_argument("--rate", type=int, choices=(44100, 48000, 88200, 96000), default=44100,
+                        help="88200 and 96000 need a flash with the hires mod too (CDJ-850)")
     parser.add_argument("--bits", type=int, choices=(16, 24), default=16,
                         help="24: the WAV and FLAC carry random low bytes below the 16-bit tone")
     args = parser.parse_args()

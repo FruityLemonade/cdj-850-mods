@@ -1,11 +1,34 @@
 # CDJ USB FLAC mod
 
-Opt-in native USB FLAC playback for CDJ-850 v1.13 and CDJ-350 v1.14. It supports stereo native FLAC at 16 or 24 bits and 44.1 or 48 kHz, with a known sample count and blocks up to 4608 frames. It uses the stock transport and DSP:
+Opt-in native USB FLAC playback for CDJ-850 v1.13 and CDJ-350 v1.14. It supports stereo native FLAC at 16 or 24 bits and 44.1 or 48 kHz, with a known sample count and blocks up to 4608 frames. On the CDJ-850 in a build that also has [`hires`](../hires/README.md), it plays 88.2 and 96 kHz too ([below](#882-and-96-khz)). It uses the stock transport and DSP:
 
 - The virtual WAV it hands the firmware carries the stream's sample rate. A 48 kHz track goes through the stock resampler (`pcm_rate_copy` and `pcm_resample_cubic`, a 4-point cubic on MAIN), as a 48 kHz WAV does; the DSP plays 44.1 kHz only.
 - The virtual WAV is always 16-bit. 24-bit samples are cut to their top 16 bits, which is exactly what the stock reader does with a 24-bit WAV (`wav_decode_block`, `0x0C058FF2`): no dither, and nothing past 16 bits reaches the DSP either way.
 
 At 48 kHz the decoder delivers about 9% more frames per second of track, and MAIN also runs the resampler, as it does for a 48 kHz WAV. The same decoder handles 16-bit and 24-bit streams.
+
+## 88.2 and 96 kHz
+
+CDJ-850 only, and only with `hires` in the build (the patcher's Experimental build). **Tested in the emulator, not yet on a deck.** Without `hires`, and on the CDJ-350, such a file is refused as before (Not Loaded) and the deck stays usable: `FLAC_HIGH_RATES` in each model's `flac_stock.h` is a weak reference to the `hires` rate gate, or 0.
+
+- The virtual WAV carries the high rate and 16 bits, so it goes through the `hires` gate and halfband filter like a 96/88.2 kHz 16-bit WAV.
+- Blocks up to 16384 frames, the FLAC streamable subset's limit above 48 kHz. `ffmpeg` writes 8192 at these rates, `flac` 4096. The largest needs 135 KB of the 256 KB arena and leaves room for about 3,600 seek points.
+- Seek tables are not used at these rates. With one, dr_flac fell back to reading every frame from the last seek point, up to 10 s of audio. Its binary search reads 7 clusters of 32 KB per landing on average instead of 28 (host count, 240 s of 96 kHz/24-bit noise, landings 7.57 s apart). At 44.1 and 48 kHz nothing was changed.
+- Tracks above 48 kHz (WAV and AIFF as well) are read ahead in aligned 32 KB blocks once they play in sequence. This saves USB commands on sticks with small clusters; with 32 KB clusters stock already reads that way ([modding reference](../../docs/cdj850-modding.md), section 4b.13).
+
+Emulator results, patcher Experimental build, 18 s tracks: 96 kHz/24-bit, 96 kHz/16-bit and 88.2 kHz/24-bit FLAC (`ffmpeg`, 8192-frame blocks) load with the BPM detected, and all 1,350 sectors of the track in the PCM ring equal those of the same track as WAV. A loop, reverse, track search and jog run made no failed read. The cache model reported no coherency findings. The Standard build shows Not Loaded, then loads the next track.
+
+**CPU and dropouts (estimates).** In the SH7263 cache model with the usual guessed penalties, decoding a noisy 96 kHz/24-bit FLAC takes about 12 % of the 200 MHz core, twice the 48 kHz figure (6 %). The filter, resampler and WAV path add 5-8 %. The runs in [issue 24](https://github.com/FruityLemonade/cdj-850-mods/issues/24) roughly fit "USB time at 576 KB/s plus CPU time must stay under 100 %":
+
+| Track | USB | USB + CPU |
+|---|---|---|
+| 96 kHz/16-bit WAV (played clean) | 384 KB/s | about 80 % |
+| 88.2 kHz/24-bit WAV, current Experimental build | 529 KB/s | about 98 %, borderline |
+| 96 kHz/24-bit WAV, current Experimental build | 576 KB/s | about 108 %, expect dropouts |
+| 96 kHz/16-bit FLAC, 1,500-2,000 kbit/s | 190-250 KB/s | 50-65 % |
+| 96 kHz/24-bit FLAC, 2,400-3,300 kbit/s | 300-410 KB/s | 70-90 % |
+
+By this estimate dropouts start near 3,700 kbit/s. It rests on one deck and one stick, and only a deck can confirm it.
 
 ## Build and run
 
@@ -42,7 +65,7 @@ Tested on a real CDJ-350.
 
 ## Verification
 
-`make -C mods/flac/cdj850 test` checks bit-exact PCM in the WAV's byte order (LPC orders up to 32 from `--lax -l 32`, wasted bits, all four stereo decorrelations), sample-accurate reads with and without seek tables, final-sector padding at 16 and 24 bits and at 44.1 and 48 kHz, and rejection of other rates (host build of `payload/decoder.c`, which runs the C predictor; the SH-2A `mac.l` path is checked by the QEMU folder probe below). `pytest tests/test_cdj850_flac_patch.py` checks the signatures, the eight gated writes, the moved classifier entry, the private stack, the boot-critical closure and that no FPU code reaches the payload; `tests/test_cdj850_service_gate.py` runs the gates.
+`make -C mods/flac/cdj850 test` checks bit-exact PCM in the WAV's byte order (LPC orders up to 32 from `--lax -l 32`, wasted bits, all four stereo decorrelations), sample-accurate reads with and without seek tables, final-sector padding at 16 and 24 bits and at 44.1, 48, 88.2 and 96 kHz, and rejection of other rates, of oversized blocks and, as without `hires`, of 88.2 and 96 kHz (host build of `payload/decoder.c`, which runs the C predictor; the SH-2A `mac.l` path is checked by the QEMU folder probe below, and at 48, 88.2 and 96 kHz by `tests/test_cdj850_flac_hires.py`, which runs the compiled payload in the interpreter, read-ahead included). `pytest tests/test_cdj850_flac_patch.py` checks the signatures, the eight gated writes, the moved classifier entry, the private stack, the boot-critical closure and that no FPU code reaches the payload; `tests/test_cdj850_service_gate.py` runs the gates.
 
 Use the repository Python environment with `pyfatfs` and the bundled `baken` tool for the end-to-end QEMU probes.
 
@@ -62,7 +85,7 @@ python3 mods/flac/verify_probe.py mods/flac/build/fixture/music/Baseline.wav \
 
 The FLAC fixture has no seek table. The folder run compares the entire 18-second track against the PCM ring.
 
-For 48 kHz or 24 bits, build the fixture with `--rate 48000` and/or `--bits 24`. The WAV and the FLAC then share that format, and the PCM ring holds resampled or truncated audio rather than the source. So run the stock WAV path too, and check that the FLAC ring holds the WAV ring's audio byte for byte:
+For 48 kHz or 24 bits, build the fixture with `--rate 48000` and/or `--bits 24` (`--rate 88200` and `96000` need the five `hires` patches in the flash as well). The WAV and the FLAC then share that format, and the PCM ring holds resampled or truncated audio rather than the source. So run the stock WAV path too, and check that the FLAC ring holds the WAV ring's audio byte for byte:
 
 ```sh
 .venv/bin/python mods/flac/make_fixture.py --repo . --out mods/flac/build/fixture48 --rate 48000 --bits 24
