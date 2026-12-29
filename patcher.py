@@ -143,9 +143,9 @@ FEATURES = (
     },
     {
         "group": "Better every day",
-        "name": "96 and 88.2 kHz WAV/AIFF",
+        "name": "96 and 88.2 kHz files",
         "mods": ("hires",),
-        "what": "Plays high sample rate files that stock refuses to load. 16-bit files play cleanly; 24-bit ones can still drop out.",
+        "what": "Plays high sample rate WAV, AIFF and FLAC. 24-bit files load more slowly, keep less buffer and can drop out.",
         "use": "Load it like any other track.",
     },
     {
@@ -240,7 +240,7 @@ BUILDS = {
     },
     "development": {
         "title": "Development build",
-        "version": "1.51",
+        "version": "1.53",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
