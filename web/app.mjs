@@ -118,7 +118,7 @@ function preparePatch() {
   const untested = stock.features.filter((feature) => feature.emulatorOnly && inBuild(feature, chosen));
   get("patch-intro").textContent = `The page adds the ${chosen.title.toLowerCase()} mods to your firmware, then checks the result.`;
   get("risk").textContent = (untested.length
-    ? `${untested.length} features in this build have only run in the emulator, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
+    ? `Only run in the emulator so far, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
     : "") + "Custom firmware can cause playback problems or leave a deck unable to start. Install it at your own risk.";
   get("progress").hidden = true;
   setStatus("");

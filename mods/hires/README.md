@@ -2,7 +2,7 @@
 
 Lets the CDJ-850 MAIN v1.13 load 96 kHz and 88.2 kHz WAV and AIFF files from USB. Stock firmware refuses them with "Not Loaded".
 
-> **Experimental.** Tested only in the emulator (QEMU). Nothing of this mod has run on a deck yet. Keep the original update for recovery.
+> **Experimental.** On a real CDJ-850, 16-bit files play cleanly; 24-bit ones can still drop out ([#24](https://github.com/FruityLemonade/cdj-850-mods/issues/24)). Keep the original update for recovery.
 
 ## How it works
 

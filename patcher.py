@@ -14,8 +14,7 @@ from patch_update import conf_rows
 MODEL = "cdj850"
 
 # Two builds, both with the USB link. Every mod in the normal build has been tested
-# on a real CDJ-850; jog_fx, exfat, cached_decode_buf, pcm_zero_copy and
-# fast_prefill have run in the emulator only. Normal holds the ones with no known issues;
+# on a real CDJ-850; exfat has run in the emulator only. Normal holds the ones with no known issues;
 # development adds the ones that still have kinks to iron out or no hardware
 # test yet.
 ALWAYS_ON = (
@@ -41,9 +40,8 @@ KNOWN_ISSUES = (
     "waveform",
     "loop_roll",
 )
-# Development only, always on, no UTILITY item. Still being refined. exfat,
-# jog_fx, cached_decode_buf, pcm_zero_copy and fast_prefill have not run on a real deck
-# yet (their READMEs); loop_load_reset has (its README). exfat fits beside the
+# Development only, always on, no UTILITY item. Still being refined. exfat
+# has not run on a real deck yet (its README). It fits beside the
 # rest only since the hot-cue cache moved up to just below the CD sector ring.
 UNTESTED = (
     "hires",
@@ -120,6 +118,7 @@ FEATURES = (
         "mods": ("beat_jump",),
         "what": "Jumps by the beat-loop size. In a loop, it moves the loop. Prototype.",
         "use": "Hold BEAT SELECT and press TRACK SEARCH.",
+        "note": "Runs out of buffer on bigger jumps",
     },
     {
         "group": "The big upgrades",
@@ -127,7 +126,6 @@ FEATURES = (
         "mods": ("jog_fx",),
         "what": "JET, BUBBLE, WAH, TRANS and ROLL on the jog wheel, with HOLD. Prototype.",
         "use": "BEAT SELECT + VINYL arms it, then pick an effect on the BEAT keys.",
-        "emulatorOnly": True,
     },
     {
         "group": "Better every day",
@@ -204,7 +202,6 @@ FEATURES = (
         "mods": ("fast_prefill",),
         "what": "A called memory cue plays after loading 2.4 seconds of audio instead of 5.3. Slow sticks get less reserve.",
         "use": "Works by itself.",
-        "emulatorOnly": True,
     },
     {
         "group": "Small fixes and extras",
@@ -226,7 +223,6 @@ FEATURES = (
         "mods": ("cached_decode_buf", "pcm_zero_copy"),
         "what": "Frees up more processor time, for every file type. Same sound.",
         "use": "Works by itself.",
-        "emulatorOnly": True,
     },
 )
 
@@ -248,7 +244,7 @@ BUILDS = {
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
-            "Some have only run in the emulator."
+            "exFAT has only run in the emulator."
         ),
         "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
     },
