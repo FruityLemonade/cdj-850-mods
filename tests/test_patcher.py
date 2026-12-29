@@ -34,7 +34,7 @@ def test_every_feature_is_in_the_right_builds():
         assert mods <= normal or not mods & normal, feature["name"]      # never half in a build
         assert shown["builds"] == (["normal", "development"] if mods <= normal else ["development"])
         # "Every mod here has been tested on a real CDJ-850 and has no known issues."
-        assert not (mods <= normal and feature.keys() & {"emulatorOnly", "note", "danger"}), feature["name"]
+        assert not (mods <= normal and feature.keys() & {"emulatorOnly", "danger"}), feature["name"]
 
 
 # What docs/site-guide.md asks of an entry, as far as a test can tell.

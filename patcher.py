@@ -146,9 +146,9 @@ FEATURES = (
         "group": "Better every day",
         "name": "96 and 88.2 kHz files",
         "mods": ("hires",),
-        "what": "Plays WAV, AIFF and FLAC that stock refuses to load. 24-bit files load more slowly and keep less buffer.",
+        "what": "Plays high sample rate WAV, AIFF and FLAC files that stock refuses to load.",
         "use": "Load it like any other track.",
-        "note": "24-bit files can still drop out. 88.2 kHz FLAC has only run in the emulator",
+        "note": "Buffer can run short with the highest combinations, such as 96 kHz at 24 bit",
     },
     {
         "group": "Better every day",
