@@ -121,7 +121,8 @@ effect is suspended: no effect bits, the jog behaves as stock, and the depth is 
 - **`jog_fx_leds`:** pool `0x0C063130` (read only at `0x0C062FF2`), `display_stage_status`'s call
   of `display_pack_saved_cues`, the first call after `display_stage_navigation_leds` staged the
   BEAT LEDs (`S[0x13]` bits 0..3, `0x0C9D0AEB`) and before `panel_tx_build_status_pages` copies
-  them. In FX mode `jog_fx_leds` calls the stock packer and then replaces the nibble. The word is
+  them. The shared `c850_ui_leds` calls the stock packer and then `jog_fx_leds`, which replaces the
+  nibble in FX mode. The word is
   in the boot-critical closure, so it is a gated boot pool. `hot_cues`' LED trick (pool
   `0x0C0ED244`) only runs in hot-cue mode, which FX mode disarms, so the two never meet.
 - **`jog_fx_flash`:** the shared `c850_ui_flash_hook` on the tail of `display_stage_bpm`, for the

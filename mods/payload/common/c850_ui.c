@@ -36,6 +36,23 @@ int c850_ui_tx_saved_cues(void)
     return result;
 }
 
+/* Pool 0x0C063130: DisplayTask calls display_pack_saved_cues right after the
+ * stock stagers set the button LEDs and before panel_tx_build_status_pages
+ * copies them, so what the mods write here is what the panel shows. */
+void jog_fx_leds(void) __attribute__((weak));
+void usbb_master_led(void) __attribute__((weak));
+
+u32 c850_ui_leds(void)
+{
+    u32 result = C850_FN(C850_DISPLAY_PACK_SAVED_CUES, u32, (void))();
+
+    if (jog_fx_leds)
+        jog_fx_leds();
+    if (usbb_master_led)
+        usbb_master_led();
+    return result;
+}
+
 /* ---- keys ---- */
 
 u16 c850_ui_kt[3];                   /* K0..K2 as the remap built them (true held state) */

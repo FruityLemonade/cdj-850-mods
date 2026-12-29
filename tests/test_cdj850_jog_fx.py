@@ -49,7 +49,7 @@ POOLS = [(0x0C0ED038, 0x0C0DD492, 0x0C0ECEFC, "c850_ui_keys", False),
          (0x0C014EDC, 0x0C005D54, 0x0C014E08, "jog_fx_shi_send", True),
          (0x0C0EC838, 0x0C0EB388, 0x0C0EC73E, "c850_ui_tick", False),
          (0x0C07730C, 0x0C0158D4, 0x0C07715E, "c850_loop_out_isr", False),
-         (0x0C063130, 0x0C06664E, 0x0C062FF2, "jog_fx_leds", True)]
+         (0x0C063130, 0x0C06664E, 0x0C062FF2, "c850_ui_leds", True)]
 SEND_B = 0x0C0159BC                  # the USB-audio (mode 2) send: left stock
 RX_POOL, RX_RAW, RX_POOL_READER = 0x0C0D62EC, 0x0CE6C960, 0x0C0D610E
 WORD0 = 0x0CE6C938

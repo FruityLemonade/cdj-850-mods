@@ -59,7 +59,7 @@ MAIN_PROFILE = ImageProfile(
 #               TRANS gate bits before the stock builder).
 #   0x0C063130  display_pack_saved_cues (0x0C06664E), read only at 0x0C062FF2 in
 #               display_stage_status, right after display_stage_navigation_leds
-#               (jog_fx_leds, the BEAT LEDs in FX mode).
+#               (c850_ui_leds: the BEAT LEDs in FX mode, the PC LED on the sync master).
 # The exfat mod's 25 type-3 backend pool words of the file-system dispatcher
 # 0x0C10E150..0x0C10ED9C (mods/exfat/cdj850/patch.py CALLS): the USB update
 # reads its file through these dispatchers, so in service mode the gate sends
