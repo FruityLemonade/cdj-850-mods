@@ -37,6 +37,7 @@ SWITCHABLE = (
     "bpm_decimals",
     "info_order",
     "browse",
+    "waveform",
 )
 # USBdjLink (mods/usbb_link). Its settings are in UTILITY.
 LINK = (
@@ -44,7 +45,6 @@ LINK = (
 )
 KNOWN_ISSUES = (
     "hot_cues",
-    "waveform",
     "loop_roll",
 )
 # Development only, always on, no UTILITY item. Still being refined.
