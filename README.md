@@ -7,10 +7,10 @@
 </p>
 <p align="center">
   <a href="docs/img/decks/cdj850-phase.png"><img src="docs/img/decks/cdj850-phase.png" alt="INFO Page 2 phase meter reading YOU / PEER: the deck's own beat grid on the bottom row and a linked peer's beats on the red strip above the progress bar" width="420"></a>
-  <a href="docs/img/decks/cdj850-waveform.png"><img src="docs/img/decks/cdj850-waveform.png" alt="INFO Page 1 with the zoomed scrolling waveform at close zoom: a snare roll, a one-beat gap and the drop coming in, with beat markers on the red strip" width="420"></a>
+  <a href="docs/img/decks/cdj850-waveform.png"><img src="docs/img/decks/cdj850-waveform.png" alt="INFO Page 1 with the zoomed waveform at close zoom: a snare roll, a one-beat gap and the drop coming in, with beat markers on the red strip" width="420"></a>
 </p>
 
-CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed scrolling waveform (development build).
+CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed waveform (development build).
 
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser.
 
@@ -33,7 +33,7 @@ Your firmware file never leaves your computer. All the patching happens in the b
 | Build | What you get |
 |---|---|
 | **Normal** (1.50) | Every mod tested on a CDJ-850 with no known issues, plus the USB link (USBdjLink). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Development** (1.51) | Everything in the normal build, plus Hot cues, the zoomed scrolling waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
+| **Development** (1.51) | Everything in the normal build, plus Hot cues, the zoomed waveform, Slip mode, 96/88.2 kHz WAV/AIFF playback, faster USB WAV decoding, Beat Jump, the CDJ-400's jog effects, exFAT USB sticks, faster USB decode buffering, a shorter MEMORY CALL prefill and a loop-on-load fix. The jog effects, exFAT, the decode-buffer changes and the shorter prefill have run in the emulator only; the rest are tested on a CDJ-850 but still have kinks to iron out. |
 
 ### Switching mods on the deck
 
@@ -69,7 +69,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | Mod | UTILITY item | What it does | How to use it on the deck |
 |---|---|---|---|
 | **Hot cues** | **HOT CUES** | Turns **BEAT 1**, **2** and **4** into hot cues A, B and C. Reads the hot cues set in rekordbox and saves new ones to the USB stick. Lit beat LEDs mark set slots, blinking ones empty slots, and **BEAT 8** blinks while active. Triggering a hot cue auto-plays immediately even from pause or cue. With quantize on, a new cue lands on the nearest beat. Jumps are instant from anywhere in the track, even on the first press: after a track loads, the first 1.92 seconds of each hot cue are decoded into memory in the background while it plays. Until a cue is ready (the first seconds after loading) a jump prefills 2.4 s instead of 5.3 s. | Enable in **UTILITY > HOT CUES**. Press **BEAT SELECT + RELOOP** to arm or disarm hot cues in RAM (`HOT CUE ON`/`OFF`). Press a pad to jump and play, or set an empty slot. Hold **BEAT 8** and press a pad to delete its cue. |
-| **Zoomed scrolling waveform** | **WAVEFORM**, **WAVE PLAYHEAD** | Replaces the **INFO** page 1 waveform strip with a live zoomed scrolling waveform. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: close (4 s), medium (16 s), whole track. Turn clockwise to zoom back in. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. |
+| **Zoomed waveform** | **WAVEFORM**, **WAVE PLAYHEAD** | Replaces the **INFO** page 1 waveform strip with a live zoomed waveform. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: close (4 s), medium (16 s), whole track. Turn clockwise to zoom back in. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. |
 | **Slip mode** | **SLIP MODE** | Keeps a shadow playhead running at the tempo-fader speed during held beat-button loop rolls, **REV** reverse, **VINYL** scratch/backspin, and pause, then jumps back to where the track would have been (or the next quantize point with quantize on). The jog **VINYL** indicator blinks while slip mode is active. Holding **REV** for 1.5 s triggers momentary slip-reverse until released even when slip mode isn't armed; normal **REV** presses stay stock unless armed. | Enable in **UTILITY > SLIP MODE**. Press **BEAT SELECT + LOOP OUT** to arm/disarm slip mode in RAM (`SLIP ON`/`SLIP OFF`). Hold **BEAT 1**, **2**, **4** or **8** to roll, hold **REV** >= 1.5 s for momentary slip-reverse, or use **REV**, jog touch (**VINYL**), or **PLAY/PAUSE** while armed. |
 
 ### Development only: always on, kinks left to iron out
