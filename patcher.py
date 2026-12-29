@@ -107,9 +107,9 @@ FEATURES = (
         "group": "The big upgrades",
         "name": "Waveform",
         "mods": ("waveform",),
-        "what": "A live waveform at 4 s or 16 s, with cues, loops and beat markers.",
+        "what": "A live waveform at four zoom levels from 2.7 s to 16 s, with cues, loops and beat markers.",
         "use": "On INFO page 1, turn the rotary selector to zoom.",
-        "switch": "WAVEFORM, WAVE PLAYHEAD",
+        "switch": "WAVEFORM, WAVE PLAYHEAD, BEAT GRID",
     },
     {
         "group": "The big upgrades",
