@@ -38,8 +38,8 @@ USB update (USB + RELOOP/EXIT at power-on). To remove it, install the stock file
 | key | does |
 |---|---|
 | CUE/LOOP CALL ▶ / ◀ | next / previous step |
-| TRACK SEARCH ▶▶\| / \|◀◀ | next / previous group; between groups 1 and 2 it goes from a page to its first code and back |
-| MEMORY | auto-run on / off: 2.5 s a step, about 5 minutes from the start, then back to normal |
+| TRACK SEARCH ▶▶\| / \|◀◀ | next / previous group; between groups 1 and 2 it goes from a page to its first code and back. **\|◀◀ in group 1 enters group 9**, the only way in |
+| MEMORY | auto-run on / off: 2.5 s a step, about 5 minutes from the start (3 minutes for group 9), then back to normal |
 | BACK | leave |
 
 **The BPM box shows the step number**, so every photo or video frame says which step it is.
@@ -71,11 +71,27 @@ Row 1 shows the same group and the index in hex, for example `1-80`.
 | 816–831 | row attribute 2 = 0–15 (stock: 0) | as above | as above |
 | 832–839 | header byte 14, one bit at a time (stock: 0) | any change against step 600 | a header switch to follow up |
 
+| 900 | group 9's reference: nothing unusual | – | – |
+| 901 | types `78`–`7F` as a second strip, all columns at level 126 | a second band of bars anywhere | the best result: a second waveform row |
+| 902–916, 917–924 | one type each: `61`–`6F`, `78`–`7F` | any change against 900 | that type does something: a follow-up probe can map it |
+| 925–944 | four types each: `B0`–`FF` | as above | as above |
+| 945–968 | four types each: `03`–`5F` | as above | as above |
+
+### Group 9: frame types stock never sends
+
+Run this one on its own, after the others: press BEAT SELECT + TAG TRACK, TRACK SEARCH |◀◀ (the BPM
+box shows `900`), start the video, press MEMORY. It ends by itself after about 3 minutes. Stock
+sends only the types `01`, `02`, `60`, `70`–`77` and `80`–`AF`, and nobody has the panel's
+firmware, so **what another type does is unknown**. Most likely the panel ignores it. CALL and
+auto-run never go from the other groups into this one. The types nearest the known ones come first and
+the low ones, beside the status pages, last. Byte 8, which carries the power flags in status page `02`, is 0
+in all of them except `78`–`7F`. If the display stops, switch the deck off and on, and note the
+last number in the BPM box.
+
 The red strip has a tick every 10 columns (0, 10, …, 90) in all steps, to read a column off a photo.
 
 **If every step only shows normal text, garbage characters and the 5-dot strip**, none of these
-values opens a larger waveform. The one thing left untried would be frame types stock never sends
-(such as `61` or `78`–`7F`). They are not in this probe because nothing is known about what they do.
+values opens a larger waveform.
 
 ## Result on a real deck (2026-12-29)
 
@@ -96,7 +112,7 @@ values opens a larger waveform. The one thing left untried would be frame types 
   scroll bar at the left, a tree line (4, 5) and an item count (3, 13). Modes from 14 up look like mode 1.
 - **Row attributes 1 and 2 and header byte 14 change nothing visible** (800–839) in display mode 10.
 
-Still untried: frame types stock never sends.
+Still untried on a deck: frame types stock never sends (group 9).
 
 ## How it works
 
@@ -122,4 +138,4 @@ All three sit behind the service-mode gate.
 - A real CDJ-850, 2026-12-29: the full auto-run with a track loaded, filmed. Every step drew something and
   none froze the panel. The video stops during the last step, so the return to normal is not on it.
 
-**Not verified:** the manual group 200–455 on a real deck, and any second deck.
+**Not verified:** group 9 (900–968) and the manual group 200–455 on a real deck, and any second deck.

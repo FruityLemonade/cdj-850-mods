@@ -112,11 +112,14 @@ class Deck:
         return [self.mem.read(TX + 16 * f, 16) for f in range(n)]
 
     def step(self):
-        """(number, header, rows, strip levels, 0x70 byte 2) of the current step."""
+        """(number, header, rows, strip levels, 0x70 byte 2) of the current step.
+        self.extra: the frames after the known ones."""
         self.tick(0)
         fr = self.burst()
         head, chunks = fr[0], fr[0][12]
-        assert [f[0] for f in fr] == [0x80 + i for i in range(chunks + 1)] + list(range(0x70, 0x78)) + [0x60]
+        known = chunks + 10
+        self.extra = fr[known:]
+        assert [f[0] for f in fr[:known]] == [0x80 + i for i in range(chunks + 1)] + list(range(0x70, 0x78)) + [0x60]
         text, rows = b"".join(f[1:15] for f in fr[1:chunks + 1]), []
         for r in range(3):
             assert text[0] == r + 1
@@ -169,6 +172,44 @@ def test_every_step_and_its_values():
         assert n // 100 == 7 or head[2] == 10
         assert n // 100 == 6 or b2 == 0
         assert n // 100 == 5 or max(strip) == 15
+    d.tap(k2=CALL_NEXT)
+    d.step()
+    assert not d.extra                                    # 839 is the end: CALL never enters 900
+
+
+def _known(t):
+    return t in (0x01, 0x02, 0x60) or 0x70 <= t <= 0x77 or 0x80 <= t <= 0xAF
+
+
+@needs_toolchain
+def test_frame_types_only_on_purpose_and_never_a_known_one():
+    d = Deck()
+    d.arm()
+    d.tap(k0=TRACK_PREV)
+    n, _, _, strip, _ = d.step()
+    assert n == 900 and not d.extra and max(strip) == 15   # the reference
+    d.tap(k2=CALL_PREV)
+    d.tap(k0=TRACK_PREV)
+    assert d.step()[0] == 900
+    d.tap(k2=MEMORY)
+    sent = {}
+    while d.on():
+        n, _, rows, _, _ = d.step()
+        sent[n] = [f[0] for f in d.extra]
+        assert rows[0][1] == b"9-%02X" % (sent[n] or [0])[0]
+        for f in d.extra:
+            assert set(f[3:8] + f[9:15]) == {0x7E}
+            assert f[8] == (0x7E if 0x78 <= f[0] <= 0x7F else 0)   # the power flags of page 02
+        d.tick(2500)
+    assert sorted(sent) == list(range(900, 969))           # auto-run ends there by itself
+    assert sent[901] == list(range(0x78, 0x80))
+    single = [t for n in range(902, 969) for t in sent[n]]
+    assert len(single) == len(set(single)) and not any(map(_known, single))
+    assert set(single) == {t for t in range(1, 256) if not _known(t)}
+    d.arm()
+    d.tap(k0=TRACK_PREV)
+    d.tap(k0=TRACK_NEXT)
+    assert d.step()[0] == 100
 
 
 @needs_toolchain

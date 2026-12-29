@@ -23,9 +23,11 @@
 #define PP_TEXT_MAX     70u          /* 5 chunk frames of 14 bytes */
 
 /* The groups. A step's number in the BPM box is `base` + its index. */
-enum { PP_CODES, PP_FILL, PP_LEVELS, PP_WAVE_B2, PP_MODES, PP_ATTR, PP_GROUPS };
+enum { PP_CODES, PP_FILL, PP_LEVELS, PP_WAVE_B2, PP_MODES, PP_ATTR,
+       PP_TYPES,     /* frame types stock never sends: only entered on purpose */
+       PP_GROUPS };
 static const struct { u16 base, count; } pp_group[PP_GROUPS] = {
-    {100, 32}, {200, 256}, {500, 6}, {600, 14}, {700, 32}, {800, 40},
+    {100, 32}, {200, 256}, {500, 6}, {600, 14}, {700, 32}, {800, 40}, {900, 69},
 };
 static const u8 pp_wave_b2[14] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 0x10, 0x20, 0x40, 0x80, 0xFF};
 
@@ -56,7 +58,8 @@ static void pp_stop(void)
 }
 
 /* dir +1/-1; past the end of a group the next one starts. The fill group is
- * only entered with TRACK SEARCH: CALL and auto-run pass it by. */
+ * only entered with TRACK SEARCH: CALL and auto-run pass it by. The frame types
+ * group is the end of its own run, and nothing steps into it. */
 static void pp_step(int dir)
 {
     u32 g = panel_probe_group, i = panel_probe_index;
@@ -64,7 +67,7 @@ static void pp_step(int dir)
     if (dir > 0) {
         if (i + 1u < pp_group[g].count) {
             i++;
-        } else if (g + 1u < PP_GROUPS) {
+        } else if (g < PP_ATTR) {
             g += (g == PP_CODES) ? 2u : 1u;
             i = 0;
         } else if (panel_probe_auto) {
@@ -73,7 +76,7 @@ static void pp_step(int dir)
         }
     } else if (i > 0u) {
         i--;
-    } else if (g > 0u) {
+    } else if (g > 0u && g != PP_TYPES) {
         g -= (g == PP_LEVELS) ? 2u : 1u;
         i = pp_group[g].count - 1u;
     }
@@ -81,14 +84,19 @@ static void pp_step(int dir)
 }
 
 /* Codes page n and fill step 8n show the same codes, so the group key moves
- * between a page and its first code. */
+ * between a page and its first code. Back from the first group is the only way
+ * into the frame types, forward from there leads back to the first group. */
 static void pp_jump(int dir)
 {
     u32 g = panel_probe_group, i = panel_probe_index;
 
-    if (dir > 0 && g + 1u < PP_GROUPS)
+    if (g == PP_TYPES)
+        pp_go(dir > 0 ? PP_CODES : PP_TYPES, 0);
+    else if (dir < 0 && g == PP_CODES)
+        pp_go(PP_TYPES, 0);
+    else if (dir > 0 && g < PP_ATTR)
         pp_go(g + 1u, g == PP_CODES ? i * 8u : 0u);
-    else if (dir < 0 && g > 0u)
+    else if (dir < 0)
         pp_go(g - 1u, g == PP_FILL ? i / 8u : 0u);
 }
 
@@ -192,11 +200,37 @@ static u8 pp_column(u32 c)
     return (u8)(c % 15u + 1u);              /* 1..15 repeating: stock levels */
 }
 
+/* The frame types of step n of PP_TYPES: *count types from the returned one.
+ * Next to the known ones first (0x60 red strip, 0x70..0x77 strip), then past the
+ * text chunks (0x81..0xAF), and the low ones beside the status pages last. */
+static u32 pp_types(u32 n, u32 *count)
+{
+    *count = 1;
+    if (n == 0u) {                          /* reference: none */
+        *count = 0;
+        return 0;
+    }
+    if (n == 1u) {                          /* as a second strip */
+        *count = 8;
+        return 0x78u;
+    }
+    if (n <= 16u)
+        return 0x61u + (n - 2u);            /* 61..6F */
+    if (n <= 24u)
+        return 0x78u + (n - 17u);           /* 78..7F */
+    *count = 4;
+    if (n <= 44u)
+        return 0xB0u + (n - 25u) * 4u;      /* B0..FF */
+    if (n == 68u)
+        *count = 1;                         /* 5F */
+    return 0x03u + (n - 45u) * 4u;          /* 03..5F */
+}
+
 void panel_probe_tx(void)
 {
     u8 text[PP_TEXT_MAX], line[PP_CELLS], label[8];
     u8 mode = 0x0A, head14 = 0, b2 = 0, attr1 = 0, attr2 = 0;
-    u32 g, n, i, c, f, chunks, last;
+    u32 g, n, i, c, f, chunks, last, first = 0, types = 0;
     volatile u8 *h = PP_FRAME(0), *fr;
     u8 *o = text;
 
@@ -250,6 +284,11 @@ void panel_probe_tx(void)
         else
             head14 = (u8)(1u << (n - 32u));
         break;
+    case PP_TYPES:
+        first = pp_types(n, &types);
+        label[2] = pp_hex(first >> 4);      /* the first type of the step */
+        label[3] = pp_hex(first);
+        break;
     default:
         break;
     }
@@ -297,5 +336,24 @@ void panel_probe_tx(void)
         fr[i] = 0;
     for (c = 0; c < 100u; c += 10u)
         fr[2u + c / 8u] |= (u8)(0x80u >> (c % 8u));
+    /* Frame types stock never sends. 0x7E reads as a full bar in a strip and as
+     * six of eight dots in a bitmap. Byte 1 is the sequence, as in 0x60 and 0x70.
+     * Byte 8 stays 0 outside 78..7F: in status page 02 it holds the power flags,
+     * should the panel take a type for that page. */
+    for (f = 0; f < types; f++) {
+        fr = PP_FRAME(++last);
+        fr[0] = (u8)(first + f);
+        for (i = 1; i < 15u; i++)
+            fr[i] = 0x7E;
+        if ((first & 0xF8u) == 0x78u) {
+            if (first + f == 0x78u) {
+                fr[1] = C850_WAVEFORM_SEQUENCE;
+                fr[2] = 0;
+            }
+        } else {
+            fr[1] = PP_RED_SEQ;
+            fr[8] = 0;
+        }
+    }
     PP_TX_LAST = last;
 }
