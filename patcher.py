@@ -67,10 +67,10 @@ UNLISTED = ("version_display",)
 FEATURES = (
     {
         "group": "The big upgrades",
-        "name": "USBdjLink",
+        "name": "Link support",
         "mods": ("usbb_link",),
         "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Tempo Sync, Beat Sync and a phase meter.",
-        "use": "Run the bridge on the computer, then press USB + PC.",
+        "use": "Run the free USBdjLink app on the computer, then press USB + PC.",
     },
     {
         "group": "The big upgrades",
@@ -90,15 +90,15 @@ FEATURES = (
     },
     {
         "group": "The big upgrades",
-        "name": "Quantized loops",
+        "name": "Quantize",
         "mods": ("quant_loops",),
-        "what": "Loop points snap to the rekordbox grid, and loops never drift.",
+        "what": "Loop points snap to the rekordbox grid, and loops never drift. In the development build, new hot cues snap too.",
         "use": "BEAT SELECT + LOOP IN arms or disarms it.",
         "switch": "QUANTIZE, QUANTIZE SIZE",
     },
     {
         "group": "The big upgrades",
-        "name": "FLAC from USB",
+        "name": "FLAC playback",
         "mods": ("flac",),
         "what": "Plays stereo FLAC, 16 or 24 bit, at 44.1 or 48 kHz.",
         "use": "Load it like any other track.",
@@ -128,7 +128,7 @@ FEATURES = (
     },
     {
         "group": "Better every day",
-        "name": "Loop resize",
+        "name": "Loop resize and divide",
         "mods": ("loop_resize",),
         "what": "Halves or doubles a playing loop, on the beat grid when the track has one.",
         "use": "In a loop, press CUE/LOOP CALL ◀ or ▶.",
