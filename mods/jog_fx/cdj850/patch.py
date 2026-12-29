@@ -83,7 +83,7 @@ MODS = {
     'jog_fx_leds': _redirect(
         'jog fx: the BEAT LEDs show the effect and HOLD in FX mode (display_stage_status, gated)',
         [0xB005, 0x0009, 0xD34F, 0x434B, 0xD34F, 0x432B], 2,
-        0x0C06664E, 'jog_fx_leds'),
+        0x0C06664E, 'c850_ui_leds'),
     'jog_fx_flash': Mod(
         what='jog fx: JOG FX ON / OFF and the effect names on the dot matrix',
         target='main',

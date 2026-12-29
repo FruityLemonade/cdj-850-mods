@@ -255,7 +255,8 @@ void c850_pcm_ring_changed(u32 slot, u32 count); /* c850_pcm.c: `count` ring slo
 /* ---- Panel LEDs and status staging (section 4b.5) ---- */
 #define C850_STATUS_STAGING     0x0C9D0AD8           /* S, copied into TX pages 1/2 */
 #define C850_FRAME_DIGIT        C850_U8(0x0C9D0ADE)  /* S[6], page 1 byte 7 */
-#define C850_LEDS_PAGE2_B5      C850_U8(0x0C9D0AE9)  /* LOOP IN 0x20, LOOP OUT 0x40 */
+#define C850_LEDS_PAGE2_B5      C850_U8(0x0C9D0AE9)  /* PC 0x04, LOOP IN 0x20, LOOP OUT 0x40, USB 0x80 */
+#define C850_LED_PC             0x04u
 #define C850_LEDS_PAGE2_B6      C850_U8(0x0C9D0AEA)  /* bit 0 RELOOP */
 #define C850_LEDS_PAGE2_B7      C850_U8(0x0C9D0AEB)  /* bits 0..3 beat-loop 1/2/4/8 */
 /* display_pack_saved_cues, called by display_stage_status right after

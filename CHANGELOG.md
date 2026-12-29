@@ -2,7 +2,7 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
-## 1.59 Normal build, 2026-12-29
+## 1.61 Normal build, 2026-12-29
 
 - New here, from the development build: the waveform, exFAT sticks, and 96 and 88.2 kHz WAV, AIFF and FLAC files. With the highest combinations, such as 96 kHz at 24 bit, the buffer can run short.
 - Compared with the earlier development builds, the waveform is taller and drawn from rekordbox's analysis: peaks stand out in loud tracks, and quiet parts no longer look like silence.
@@ -17,12 +17,13 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 - New sync buttons, like SYNC on Pioneer's own players: BEAT SELECT + TEMPO turns Beat Sync on and off. BEAT SELECT + INFO no longer does anything.
 - Nudging the jog while Beat Sync is on keeps only the tempo matched. After you turn sync off, the tempo holds until the fader meets it.
 - Sync stays on for the next track, until you turn it off or switch the deck off.
-- BEAT SELECT + MASTER TEMPO makes a playing deck the master. This needs the latest USBdjLink bridge. With an older one the deck shows MASTER REFUSED.
+- BEAT SELECT + MASTER TEMPO makes a playing deck the master. This needs USBdjLink 0.2.0 or later. With an older bridge the deck shows MASTER REFUSED.
+- In USB link mode, the sync master lights PC as well as USB. The other deck lights only USB.
 - The phase meter only shows in USB link mode, no longer when you play from a stick.
 
-## 1.58 Development build, 2026-12-29
+## 1.60 Development build, 2026-12-29
 
-- Everything that's new in normal build 1.59.
+- Everything that's new in normal build 1.61.
 - Jog effects: it now takes about two turns of the jog from the lowest to the highest setting instead of half a turn, for finer control.
 - With quantize on, a hot cue pressed slightly late stays on the beat.
 - With quantize on, letting go of a slip move slightly late lands at once instead of on the next quantize point.
