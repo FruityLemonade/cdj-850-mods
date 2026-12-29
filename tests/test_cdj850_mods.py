@@ -194,6 +194,28 @@ def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
     assert mod_flash[0x3F8000:] == bytes(flash[0x3F8000:])
 
 
+def test_master_tempo_changes_only_three_words_of_dsp_segment_3():
+    if not UNPACKED_BIN.is_file():
+        pytest.skip("extract/cdj850/main_unpacked.bin is not present (needs CDJ_EMULATOR)")
+    stock = UNPACKED_BIN.read_bytes()
+    dsp = patch_main.DSP_SETS["cdj850"]
+    report = {}
+    patched = patch_main.patch(stock, ["mastertempo"], "cdj850", report)
+    assert report["mastertempo"][0] == "applied"
+    start = dsppatch.find_blob(stock, dsp.profile)
+    end = start + dsp.profile.length
+    assert patched[:start] == stock[:start] and patched[end:] == stock[end:]
+    before, after = stock[start:end], patched[start:end]
+    segs = dsppatch.shi_segments(before)
+    assert segs == dsppatch.shi_segments(after)
+    changed = []
+    for index, count, _, offset, _ in segs:
+        old, new = (dsppatch.shi_words(b, offset, count) for b in (before, after))
+        # each changed word is the literal of a MOVE #xxxx,Y0
+        changed += [(index, old[i - 1], old[i], new[i]) for i in range(count) if old[i] != new[i]]
+    assert changed == [(2, 0x46F400, 0x632, 0x960), (2, 0x46F400, 0x5F3, 0x960), (2, 0x46F400, 0x328, 0x6A4)]
+
+
 def test_cdj850_modded_flash_boots_and_runs_both_mods(tmp_path):
     binary = _cdj850_binary()
     if not FLASH_BIN.is_file():
