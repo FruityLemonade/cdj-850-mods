@@ -103,7 +103,11 @@ values opens a larger waveform.
   own table. [`strip_levels.txt`](strip_levels.txt) lists them as read from the video. Level 216 is
   an 8-dot bar and 126 a full 9-dot column, so bars of 1–9 dots exist, as do symmetric ones (53, 94, 15, 126 =
   1, 5, 7, 9 dots about the centre). This is outside the table and differs between decks: on a second CDJ-850 (photo, 2026-12-29)
-  126 draws `..##.#.##` and 216 `##.#..###`. Levels 1–15 are the same on both.
+  126 draws `..##.#.##` and 216 `##.#..###`. Levels 1–15 are the same on both, and both
+  report panel firmware 1.00. The first deck kept its patterns after a restart.
+  Photos of steps 501–503 on the second deck ([`strip_levels_deck2.txt`](strip_levels_deck2.txt)) show no level with 8 dots
+  in a row: the longest bar is still 7. The nearest is 212, `#######.#`. Levels 1–22 match the first deck; above
+  that the two agree no more than chance.
 - **The font has no bars of graded height** (100–131). `7F` is a solid 5×7 block, `A0` its upper four rows,
   `|` one full-height column. The font is proportional with a blank column after each character, so
   row 2 could show full-height on/off bars at 50 columns, with one blank dot row above the strip.

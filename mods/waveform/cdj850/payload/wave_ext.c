@@ -44,7 +44,7 @@ enum { EXT_IDLE, EXT_OPEN, EXT_TAGS, EXT_READ, EXT_DONE, EXT_NONE };
 
 volatile u32 waveform_ext_gen;
 volatile u32 waveform_ext_loads, waveform_ext_misses;   /* evidence for the tests */
-u8 waveform_ext_bar[32], waveform_ext_bar_grid[32];
+u8 waveform_ext_bar[32];
 
 static volatile u8 ext_state;
 static volatile s16 ext_track = -1;
@@ -150,7 +150,7 @@ static __attribute__((noinline)) void ext_fit(void)
             total++;
         }
     }
-    waveform_ext_bar[0] = waveform_ext_bar_grid[0] = 1;
+    waveform_ext_bar[0] = 1;
     for (h = 1; h < 32u; h++) {
         u32 curve = ext_curve[h], share;
         sum += count[h];
@@ -159,7 +159,6 @@ static __attribute__((noinline)) void ext_fit(void)
             share = curve;
         share = (curve + 3u * share) >> 2;
         waveform_ext_bar[h] = (u8)((2u * 256u + 5u * share + 128u) >> 8);
-        waveform_ext_bar_grid[h] = (u8)((2u * 256u + 4u * share + 128u) >> 8);
     }
 }
 

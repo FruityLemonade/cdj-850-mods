@@ -92,6 +92,11 @@ typedef void c850_ui_tick_fn(void);
 #define C850_UI_FLAG_WAVE_CENTER 0x10            /* stored in +0x21 bit 0 */
 #define C850_UI_FLAG_DRIFT_OFF   0x20            /* +0x21 bit 1: CDJ-350 drift correction off; the CDJ-850 ignores it (block loops) */
 #define C850_UI_FLAGS2_MASK      0x03
+/* Settings of this deck's hardware, never on the stick: other bits of +0x21, by their own
+ * bit there (c850_ui_deck_flag). Kept until power-off when the HISTORY name is too long. */
+#define C850_UI_DECK_GRID_A      0x04            /* waveform BEAT GRID: DECK A, DECK B; neither = OFF */
+#define C850_UI_DECK_GRID_B      0x08
+#define C850_UI_DECK_MASK        0x0C
 
 /* Additional flags persisted in PIONEER/MODSET.DAT (and RAM when no stick is mounted).
  * Default 0 = mod enabled; bits 14..15 store the Auto Standby timeout index (0..3). */
@@ -110,11 +115,13 @@ typedef void c850_ui_tick_fn(void);
  * Bits 16..17 (file and RAM only): 0 = 1 beat (default), 1 = 1/2, 2 = 1/4. */
 #define C850_UI_FLAG_QVALUE_SHIFT     16u
 #define C850_UI_FLAG_QVALUE_MASK      0x30000u
-#define C850_UI_FLAG_WAVE_GRID_RED    0x40000u   /* waveform: beat grid on the red strip, not in the waveform (file and RAM only) */
+/* 0x40000: was BEAT GRID on RED BAR in test builds; keep clear of new flags like 0x0080 */
 
 int c850_ui_flag(u32 flag);                     /* 1 = set */
 int c850_ui_set_flag(u32 flag, int on);         /* 1 = changed and saved, 0 = no room / no stick */
 int c850_ui_set_flags(u32 mask, u32 value);     /* atomic multi-flag update + single save */
+int c850_ui_deck_flag(u32 flag);                /* C850_UI_DECK_*, 1 = set */
+int c850_ui_set_deck_flags(u32 mask, u32 value); /* 1 = saved in the deck's flash */
 int c850_ui_quantize(void);                     /* 1 = UTILITY QUANTIZE ON and armed */
 int c850_ui_quantize_armed(void);               /* RAM-only BEAT SELECT + LOOP IN state */
 void c850_ui_set_quantize_armed(int on);

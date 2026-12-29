@@ -7,7 +7,7 @@
  *   - waveform_tx_waveform (pool 0x0C064DD8 -> panel_tx_waveform 0x0C0662AE)
  *     packs the 100-byte buffer at 0x0C9D1199 into SCIF1 frames 0x70..0x77
  *     and bumps sequence 0x0C9D1184 whenever 0x0C9D1188 == 1. When zoomed,
- *     the strip bytes (wf_bar: bars of 0..7 or 9 VFD dots) are transmitted verbatim
+ *     the strip bytes (wf_bar: bars of 0..7 VFD dots, 8 and 9 for the grid) are transmitted verbatim
  *     so true silence renders as 0 dots without terminating the strip; overview
  *     falls back to stock 0x0C0662AE.
  *   - waveform_hook runs at 50 Hz in DisplayTask on the shared display_stage_bpm
@@ -21,8 +21,7 @@
  *       CW zooms back in: 3 -> 2 -> 1 -> 0, and once at 0 advances cursor normally
  *       to row 2 / INFO Page 2+.
  *   - waveform_center_marker replaces the 0x60 red strip on zoomed views with
- *     active loop bars, beat markers (at close & mid zoom when a beat grid is
- *     in RAM), and the playhead tick (playhead and beat markers are inverted/dark
+ *     active loop bars and the playhead tick (inverted/dark
  *     inside active loop spans). Loop-in and cue points stay on the bottom
  *     white/blue bar (0x0C9D0AEF, via waveform_cue_column).
  *   - A USB track rekordbox has analysed is drawn from its detailed waveform on the
@@ -215,23 +214,31 @@ static const c850_ui_utility_item wf_utility_item = {
 };
 C850_UI_UTILITY_ITEM(wf_utility_item);
 
-/* UTILITY: BEAT GRID, visible while WAVEFORM is ON: beats and playhead as the
- * tallest bars in the waveform (default), or as ticks on the red strip. */
-static int wf_grid_in_waveform(void)
+/* UTILITY: BEAT GRID, visible while WAVEFORM is ON: beats and playhead as the tallest
+ * bars in the waveform. The bars depend on the panel, so the setting belongs to the
+ * deck and starts OFF: DECK A draws solid ones, DECK B those with the fewest gaps. */
+static u32 wf_grid(void)
 {
-    return !c850_ui_flag(C850_UI_FLAG_WAVE_GRID_RED);
+    return c850_ui_deck_flag(C850_UI_DECK_GRID_A) ? C850_UI_DECK_GRID_A
+         : c850_ui_deck_flag(C850_UI_DECK_GRID_B) ? C850_UI_DECK_GRID_B : 0u;
 }
 
 static const char *wf_grid_utility_value(void)
 {
+    u32 grid = wf_grid();
+
     if (!waveform_on || c850_ui_flag(C850_UI_FLAG_WAVEFORM_OFF))
         return 0;
-    return wf_grid_in_waveform() ? "WAVEFORM" : "RED BAR";
+    return grid == C850_UI_DECK_GRID_A ? "DECK A" : grid != 0u ? "DECK B" : "OFF";
 }
 
 static void wf_grid_utility_select(void)
 {
-    c850_ui_set_flag(C850_UI_FLAG_WAVE_GRID_RED, wf_grid_in_waveform());
+    u32 grid = wf_grid();
+
+    c850_ui_set_deck_flags(C850_UI_DECK_GRID_A | C850_UI_DECK_GRID_B,
+                           grid == 0u ? C850_UI_DECK_GRID_A
+                         : grid == C850_UI_DECK_GRID_A ? C850_UI_DECK_GRID_B : 0u);
     wf_force_redraw = 1;
 }
 
@@ -253,11 +260,6 @@ static void wf_clear_red_col(volatile u8 *frame, u32 col)
 static int wf_red_col_is_set(const volatile u8 *frame, u32 col)
 {
     return (frame[2u + col / 8u] & (u8)(0x80u >> (col % 8u))) != 0u;
-}
-
-static void wf_toggle_red_col(volatile u8 *frame, u32 col)
-{
-    frame[2u + col / 8u] ^= (u8)(0x80u >> (col % 8u));
 }
 
 static void wf_mark_span(volatile u8 *frame, s32 base, s32 step, u32 in_f, u32 out_f)
@@ -342,18 +344,6 @@ static void wf_find_beats(s32 base, s32 step)
     }
 }
 
-/* Toggle a 1-column red marker at every beat. On an empty strip this lights beat
- * ticks; inside a pre-drawn loop span it cuts a dark/negative tick. */
-static void wf_mark_beats(volatile u8 *frame, s32 base, s32 step)
-{
-    u32 col;
-
-    wf_find_beats(base, step);
-    for (col = 0; col < WF_COLS; col++)
-        if (wf_beats[col] != 0u)
-            wf_toggle_red_col(frame, col);
-}
-
 /* Pool 0x0C063128 (display_stage_active_cue_column, 0x0C0642CC): on zoomed
  * views, clear the whole-track white cue column (S[0x17] = 0x0C9D0AEF)
  * and place the active cue point at its zoomed waveform column instead. */
@@ -380,8 +370,7 @@ void waveform_cue_column(void)
 }
 
 /* On zoomed views, replace the stock 0x60 red memory-cue bitmap with only
- * active loop bars, beat markers (up to mid zoom), and the playhead
- * tick. Both beat markers and the playhead are inverted/dark inside an active
+ * active loop bars and the playhead tick, which is inverted/dark inside an active
  * loop span; outside a loop span the playhead is always lit. Cue / loop-in
  * points remain on the bottom white bar via waveform_cue_column. Overview
  * leaves 0x60 untouched. */
@@ -407,19 +396,14 @@ int waveform_center_marker(void)
             for (i = 2u; i <= 14u; i++)
                 frame[i] = 0u;
 
-            /* 1. Active loop span first so beats and playhead invert inside it. */
+            /* 1. Active loop span first so the playhead inverts inside it. */
             if (C850_LOOP_ACTIVE == 1u) {
                 u32 in_f = C850_LOOP_IN_FRAME;
                 wf_mark_span(frame, base, step, in_f, wf_effective_loop_out(in_f));
             }
             in_loop = wf_red_col_is_set(frame, (u32)playhead_col);
 
-            /* 2. Beat markers up to mid zoom, unless the
-             * waveform itself carries the grid (wf_draw_grid). */
-            if (zoom <= WF_ZOOM_MID && !wf_grid_in_waveform())
-                wf_mark_beats(frame, base, step);
-
-            /* 3. Playhead: dark/inverted inside an active loop span, lit otherwise. */
+            /* 2. Playhead: dark/inverted inside an active loop span, lit otherwise. */
             if (in_loop)
                 wf_clear_red_col(frame, (u32)playhead_col);
             else
@@ -472,9 +456,7 @@ u32 waveform_tx_waveform(void)
             pkt[0] = (u8)frame_id;
             if (frame_id == 0x70u) {
                 pkt[1] = C850_WAVEFORM_SEQUENCE;
-                /* column + 1 of the one dot the panel can light under the strip; stock
-                 * sends 0. It makes the playhead's bar one dot longer than a beat's. */
-                pkt[2] = wf_grid_in_waveform() ? (u8)(wf_playhead_column(wf_playhead_pos()) + 1) : 0u;
+                pkt[2] = 0u;
                 b = 3u;
             } else {
                 b = 1u;
@@ -518,34 +500,26 @@ static const u16 wf_log32_thresh[30] = {
 };
 
 /* Strip bytes for bars of 0..7 dots, standing one dot above the bottom of the 9-dot row:
- * the levels stock sends (1..15), read from a real deck. Higher levels draw other
- * patterns, which differ between decks: 126 and 216 are solid bars of 9 and 8 dots on one CDJ-850
- * and broken ones on another (mods/panel_probe/README.md). */
+ * the levels stock sends (1..15), the same on every panel. Higher levels draw random-looking
+ * patterns, which differ between decks with the same panel firmware (1.00): 126 and 216 are
+ * solid bars of 9 and 8 dots on one CDJ-850 and broken ones on another
+ * (mods/panel_probe/README.md), so only UTILITY > BEAT GRID uses them. */
 static const u8 wf_bar[8] = { 0, 1, 2, 8, 11, 13, 14, 15 };
-#define WF_BAR_MARK       15u            /* a beat or the playhead: 7 dots */
+
+/* Beat and playhead bars of BEAT GRID, top to bottom:
+ *   DECK A   216 .########   126 #########
+ *   DECK B    86 .######.#   212 #######.#   (no level draws 8 dots in a row there) */
+#define WF_BEAT_A         216u
+#define WF_PLAYHEAD_A     126u
+#define WF_BEAT_B         86u
+#define WF_PLAYHEAD_B     212u
 
 /* Map relative-to-track-peak level (0..31, 1.5 dB a step) to an index into wf_bar.
  * Close to the amplitude at the top, so the peaks of a loud track stand out, and flat
- * at the bottom: 2 dots down to 30 dB below the peak. */
+ * at the bottom: 2 dots down to 30 dB below the peak. 0 is true silence. */
 static const u8 wf_rel_to_bar[32] = {
-    0,                                  /* 0: true silence */
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,       /* 1..10 */
-    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,    /* 11..21 */
-    3, 3, 3, 3,                         /* 22..25 */
-    4, 4,                               /* 26, 27 */
-    5, 5,                               /* 28, 29 */
-    6, 7,                               /* 30, 31: the track's peak */
-};
-
-/* The same beside the 7-dot beat bars: the peak has 6 dots. */
-static const u8 wf_rel_to_bar_grid[32] = {
-    0,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,       /* 1..10 */
-    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,    /* 11..21 */
-    3, 3, 3, 3,                         /* 22..25 */
-    4, 4, 4,                            /* 26..28 */
-    5, 5,                               /* 29, 30 */
-    6,                                  /* 31 */
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    3, 3, 3, 3, 4, 4, 5, 5, 6, 7
 };
 
 /* Map blended 16-bit PCM amplitude to log level 0..31. */
@@ -721,7 +695,7 @@ static void wf_adapt_update(s32 play_frame, u32 track_len, int has_pwav)
     }
 }
 
-static u8 wf_apply_adapt(u32 level, int from_pcm, const u8 *to_bar)
+static u8 wf_apply_adapt(u32 level, int from_pcm)
 {
     u32 rel = level;
 
@@ -731,7 +705,7 @@ static u8 wf_apply_adapt(u32 level, int from_pcm, const u8 *to_bar)
         rel += (u32)(31u - wf_adapt_ref);
     if (rel > 31u)
         rel = 31u;
-    return wf_bar[to_bar[rel]];
+    return wf_bar[wf_rel_to_bar[rel]];
 }
 
 /* What the last full render read, so that a tick with the same inputs (paused,
@@ -758,7 +732,6 @@ static u8 wf_memo_valid;
 static u8 wf_memo_used_pcm;
 static u8 wf_memo_used_anlz;
 static u8 wf_memo_ref;          /* wf_adapt_ref wf_buf was adapted with */
-static u8 wf_memo_grid;         /* wf_grid_in_waveform() at that time */
 static u32 wf_memo_active;      /* what one render adds to wf_pcm_active, ... */
 static u32 wf_memo_pcm_hits;    /* ... to waveform_pcm_hits ... */
 static u32 wf_memo_pwav_hits;   /* ... and to waveform_pwav_hits */
@@ -790,16 +763,13 @@ static int wf_key_equal(const wf_render_key *a, const wf_render_key *b)
 
 static void wf_adapt_columns(void)
 {
-    int grid = wf_grid_in_waveform();
-    const u8 *to_bar = grid ? wf_rel_to_bar_grid : wf_rel_to_bar;
     int col;
 
     for (col = 0; col < WF_COLS; col++) {
         u8 raw = wf_col_lvl[col];
-        wf_buf[col] = wf_apply_adapt((u32)(raw & 0x1Fu), (raw & 0x80u) != 0u, to_bar);
+        wf_buf[col] = wf_apply_adapt((u32)(raw & 0x1Fu), (raw & 0x80u) != 0u);
     }
     wf_memo_ref = wf_adapt_ref;
-    wf_memo_grid = (u8)grid;
 }
 
 /* Render 100 columns of levels into wf_col_lvl from the inputs in k. */
@@ -942,7 +912,7 @@ static int wf_pcm_peak_level(s32 f0, s32 step)
 /* Render 100 columns into wf_buf from rekordbox's detailed waveform. Its lowest
  * step starts 15 dB below the track's peak, so a quiet intro has height 0 like a
  * silent gap: there the buffered audio tells the two apart (1 or 2 dots). */
-static void wf_render_ext(u32 zoom, s32 play_frame, s32 playhead_col)
+static __attribute__((noinline)) void wf_render_ext(u32 zoom, s32 play_frame, s32 playhead_col)
 {
     s32 step = wf_zoom_step(zoom);
     int col, i;
@@ -965,7 +935,7 @@ static void wf_render_ext(u32 zoom, s32 play_frame, s32 playhead_col)
         else if (zoom == WF_ZOOM_MEDIUM)
             h = (top + sum * 2u / (u32)step + 1u) / 3u;
         if (h != 0u) {
-            wf_buf[col] = wf_bar[wf_grid_in_waveform() ? waveform_ext_bar_grid[h] : waveform_ext_bar[h]];
+            wf_buf[col] = wf_bar[waveform_ext_bar[h]];
         } else if (top != 0u) {
             wf_buf[col] = wf_bar[2];
         } else if (audible == 0u) {
@@ -1022,7 +992,7 @@ static int wf_render_zoomed(u32 zoom, s32 play_frame, s32 playhead_col)
             waveform_pwav_hits += wf_memo_pwav_hits;
             if (wf_memo_used_pcm)
                 wf_adapt_update(play_frame, k.track_len, has_pwav);
-            if (wf_adapt_ref != wf_memo_ref || wf_grid_in_waveform() != (int)wf_memo_grid)
+            if (wf_adapt_ref != wf_memo_ref)
                 wf_adapt_columns();
             return wf_memo_used_pcm;
         }
@@ -1052,13 +1022,13 @@ static int wf_render_zoomed(u32 zoom, s32 play_frame, s32 playhead_col)
 
 static u8 wf_grid_buf[WF_COLS];
 
-/* The columns in src with the beat grid and the playhead drawn in: the music stops at 6
- * dots, beats and the playhead have 7 (waveform_tx_waveform adds a dot under the
- * playhead). At medium zoom beats are about 3 columns apart: only downbeats there. */
-static const u8 *wf_draw_grid(const u8 *src, u32 zoom, s32 play_frame)
+/* The columns in src with the beat grid and the playhead drawn in: the music has up to
+ * 7 dots, beats reach 8 and the playhead 9. At medium zoom beats are about 3 columns apart: only downbeats there. */
+static __attribute__((noinline)) const u8 *wf_draw_grid(const u8 *src, u32 zoom, s32 play_frame)
 {
     u32 playhead_col = (u32)wf_playhead_column(wf_playhead_pos());
     s32 step = wf_zoom_step(zoom);
+    int a = wf_grid() == C850_UI_DECK_GRID_A;
     u32 col;
 
     wf_find_beats(play_frame - (s32)playhead_col * step, step);
@@ -1067,7 +1037,8 @@ static const u8 *wf_draw_grid(const u8 *src, u32 zoom, s32 play_frame)
 
         if (col == playhead_col || wf_beats[col] == WF_DOWNBEAT ||
             (wf_beats[col] == WF_BEAT && zoom != WF_ZOOM_MEDIUM))
-            v = WF_BAR_MARK;
+            v = col == playhead_col ? (a ? WF_PLAYHEAD_A : WF_PLAYHEAD_B)
+                                    : (a ? WF_BEAT_A : WF_BEAT_B);
         wf_grid_buf[col] = v;
     }
     return wf_grid_buf;
@@ -1157,7 +1128,7 @@ void waveform_hook(u32 *regs, u32 *sp)
         has_pcm = wf_render_zoomed(zoom, play_frame, wf_playhead_column(wf_playhead_pos()));
     }
     now = C850_TICK_MS;
-    rendered = wf_buf;                           /* the audio's heights stop at 6 dots too */
+    rendered = wf_buf;                           /* the audio's heights leave room for it too */
     if (has_pcm) {
         wf_last_had_pcm = 1;
         wf_last_source = source;
@@ -1175,7 +1146,7 @@ void waveform_hook(u32 *regs, u32 *sp)
         wf_last_had_pcm = 0;
     }
 
-    if (rendered == wf_buf && wf_grid_in_waveform())     /* a held image has its grid already */
+    if (rendered == wf_buf && wf_grid() != 0u)     /* a held image has its grid already */
         rendered = wf_draw_grid(wf_buf, zoom, play_frame);
 
     dst = (volatile u8 *)C850_WAVEFORM_SAMPLES;

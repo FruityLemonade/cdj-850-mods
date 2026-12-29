@@ -167,6 +167,22 @@ static u32 ui_flags2(void)
     return b & C850_UI_FLAGS2_MASK;
 }
 
+static u32 ui_deck_ram;              /* deck flags while the name leaves no room */
+
+static u32 ui_deck_flags(void)
+{
+    u32 b = C850_UI_FLAGS2_BYTE;
+
+    if (!ui_name_short(0x1E))
+        return ui_deck_ram;
+    return (b & 0xF0) == 0x50 ? b & C850_UI_DECK_MASK : 0u;
+}
+
+int c850_ui_deck_flag(u32 flag)
+{
+    return (ui_deck_flags() & flag) != 0;
+}
+
 /* ---- settings file on the stick ---- */
 
 #define UI_ANLZ_MOUNT       C850_FN(0x0C0C45B4, int, (void *, u32))  /* stock word of pool 0x0C0C11E8 */
@@ -188,8 +204,7 @@ volatile u32 c850_ui_usb_saves;      /* files written */
 volatile u32 c850_ui_usb_errors;     /* opens or writes that failed, bad files */
 
 static const char ui_usb_magic[8] = C850_UI_USB_MAGIC;
-#define UI_FLAGS_ALL        (C850_UI_FLAGS_MASK | (C850_UI_FLAGS2_MASK << 4) | 0xFFC0u | C850_UI_FLAG_QVALUE_MASK | \
-                             C850_UI_FLAG_WAVE_GRID_RED)
+#define UI_FLAGS_ALL        (C850_UI_FLAGS_MASK | (C850_UI_FLAGS2_MASK << 4) | 0xFFC0u | C850_UI_FLAG_QVALUE_MASK)
 
 static void ui_usb_load(void)
 {
@@ -317,9 +332,22 @@ int c850_ui_set_flags(u32 mask, u32 value)
         C850_UI_FLAGS_BYTE = v1 ? (u8)(C850_UI_FLAGS_MAGIC | v1) : 0;
     }
     if (m2) {
-        v2 = (ui_flags2() & ~m2) | ((value >> 4) & m2);
+        v2 = (ui_flags2() & ~m2) | ((value >> 4) & m2) | ui_deck_flags();
         C850_UI_FLAGS2_BYTE = v2 ? (u8)(C850_UI_FLAGS2_MAGIC | v2) : 0;
     }
+    UI_SETTINGS_SAVE(2, C850_SETTINGS);
+    return 1;
+}
+
+int c850_ui_set_deck_flags(u32 mask, u32 value)
+{
+    u32 v = (ui_deck_flags() & ~mask) | (value & mask & C850_UI_DECK_MASK);
+
+    ui_deck_ram = v;
+    if (!ui_name_short(0x1E))
+        return 0;
+    v |= ui_flags2();
+    C850_UI_FLAGS2_BYTE = v ? (u8)(C850_UI_FLAGS2_MAGIC | v) : 0;
     UI_SETTINGS_SAVE(2, C850_SETTINGS);
     return 1;
 }

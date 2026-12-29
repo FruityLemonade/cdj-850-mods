@@ -220,7 +220,7 @@ def test_all_experimental_utility_items_and_gating():
         ("SLIP MODE", "ON"),
         ("WAVEFORM", "ON"),
         ("WAVE PLAYHEAD", "LEFT 1/3"),
-        ("BEAT GRID", "WAVEFORM"),
+        ("BEAT GRID", "OFF"),
     ]
     for i, item in enumerate(want):
         mem.write(CURSOR, bytes([7 + i]))
@@ -228,12 +228,20 @@ def test_all_experimental_utility_items_and_gating():
     _call(p, mem, "c850_ui_utility_scroll", 1, 5)         # nothing after BEAT GRID
     assert mem.read(CURSOR, 1) == bytes([6 + len(want)])
 
-    # BEAT GRID (item 17, flag 0x40000) switches both ways
-    for value, flag in (("RED BAR", 1), ("WAVEFORM", 0)):
+    # BEAT GRID (item 17) belongs to the deck: settings record +0x21 bits 2 and 3, not in the stick's
+    # flags, and WAVE PLAYHEAD in the same byte keeps it
+    ram = mem.u32(_sym(p, "ui_ram_flags"))
+    for value, byte in (("DECK A", b"\x54"), ("DECK B", b"\x58"), ("OFF", b"\x00"), ("DECK A", b"\x54")):
         _call(p, mem, "c850_ui_utility_select", 3, 17)
         mem.write(CURSOR, bytes([17]))
         assert _rows(p, mem) == ("BEAT GRID", value)
-        assert bool(_call(p, mem, "c850_ui_flag", 0x40000)) == bool(flag)
+        assert mem.read(SETTINGS + 0x21, 1) == byte and mem.u32(_sym(p, "ui_ram_flags")) == ram
+    _call(p, mem, "c850_ui_utility_select", 3, 16)
+    assert mem.read(SETTINGS + 0x21, 1) == b"\x55"      # CENTER
+    _call(p, mem, "c850_ui_utility_select", 3, 17)
+    assert mem.read(SETTINGS + 0x21, 1) == b"\x59"
+    _call(p, mem, "c850_ui_utility_select", 3, 17)
+    assert mem.read(SETTINGS + 0x21, 1) == b"\x51"
 
     # Toggle BPM DECIMALS (item 10) -> OFF
     _call(p, mem, "c850_ui_utility_select", 3, 10)
