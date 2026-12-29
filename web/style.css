@@ -186,6 +186,7 @@ td.has.no { color: #6a6f78; font-weight: 400; }
 .help summary { padding-block: 17px; font-size: 1.08rem; }
 .help details p { padding-bottom: 20px; max-width: 42rem; color: var(--soft); }
 
+.feedback .wrap { align-items: start; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 14px; }
 
 footer { background: var(--glass); color: #c5cad1; font-size: .94rem; }
