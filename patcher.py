@@ -85,7 +85,7 @@ FEATURES = (
         "name": "Slip mode",
         "mods": ("loop_roll",),
         "what": "The track keeps running underneath a loop roll, reverse, scratch or pause, then picks up where it would have been.",
-        "use": "BEAT SELECT + LOOP OUT arms it. Hold REV for 1.5 s for a slip reverse at any time.",
+        "use": "BEAT SELECT + LOOP OUT arms it. Hold REV for 0.75 s for a slip reverse at any time.",
         "switch": "SLIP MODE",
     },
     {
