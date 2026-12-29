@@ -15,7 +15,7 @@ CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). L
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod in the normal build, including the USB link, has been tested on a CDJ-850. The mods the development build adds still have kinks to iron out. Don't use exFAT sticks with development build 1.51 or older, which can freeze the deck. Keep the original update for recovery.
+> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod in the normal build, including the USB link, has been tested on a CDJ-850. The mods the development build adds still have kinks to iron out. Keep the original update for recovery.
 
 ## How to use it
 

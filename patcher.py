@@ -140,7 +140,6 @@ FEATURES = (
         "mods": ("exfat",),
         "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
         "use": "Insert the stick.",
-        "note": "Most sticks above 32 GB have only been tried in the emulator",
     },
     {
         "group": "Better every day",
