@@ -42,6 +42,6 @@ Emulator (GRID128 4-beat loop, pause, load GRID96, driven with `scripts/debug/cd
 | stock | 1 | 1 | 4 | 0 | lit | old 4-beat loop |
 | `loop_load_reset` | 0 | 0 | 0 | 0 | off | nothing |
 
-With the mod, a new 4-beat loop on the new track, EXIT and RELOOP on the same track behave as stock. The same holds with every Experimental-build mod flashed together.
+With the mod, a new 4-beat loop on the new track, EXIT and RELOOP on the same track behave as stock. The same holds with every development-build mod flashed together.
 
-Hardware (CDJ-850, Experimental build + `loop_load_reset`, label `1.16`): the #55 sequence (BEAT 4 loop, pause, load another track, PLAY) no longer leaves BEAT 4 blinking or RELOOP lit.
+Hardware (CDJ-850, development build + `loop_load_reset`, label `1.16`): the #55 sequence (BEAT 4 loop, pause, load another track, PLAY) no longer leaves BEAT 4 blinking or RELOOP lit.

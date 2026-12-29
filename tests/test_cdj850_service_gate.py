@@ -68,11 +68,11 @@ def test_every_registry_patch_is_gateable():
 
 
 def _shipped():
-    """The cdj850 patch names of the patcher's Experimental build (a superset of Standard)."""
+    """The cdj850 patch names of the patcher's development build (a superset of normal)."""
     sys.path.insert(0, str(ROOT))
     import patcher
     folders = modelfw.routine_folders("cdj850")
-    keep = set(patcher.BUILDS["experimental"]["mods"]) | {patch_main.LOADER}
+    keep = set(patcher.BUILDS["development"]["mods"]) | {patch_main.LOADER}
     every = set(PS.mods) | set(PS.tables) | set(PS.redirects) | set(PS.entries)
     return {n for n in every if folders.get(n, n) in keep}
 
@@ -85,8 +85,8 @@ ENTRIES = {n: e for n, e in PS.entries.items() if n in SHIPPED}
 
 @pytest.fixture(scope="module")
 def all_mods():
-    """MAIN with every cdj850 patch of the patcher's Experimental build (a superset of the
-    Standard build), and the payload. Every mod folder at once no longer fits below the
+    """MAIN with every cdj850 patch of the patcher's development build (a superset of the
+    normal build), and the payload. Every mod folder at once no longer fits below the
     hot-cue cache (the developer and unshipped mods push it over), so the gate checks cover
     what ships."""
     stock = MAIN.read_bytes()

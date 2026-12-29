@@ -759,10 +759,10 @@ def drive(stick, flash, syms):
 
 
 def _experimental_names():
-    """Every patch of the browser patcher's Experimental build (jog_fx is in it)."""
+    """Every patch of the browser patcher's development build (jog_fx is in it)."""
     sys.path.insert(0, str(ROOT))
     import patcher
-    names = list(dict.fromkeys(n for key in patcher.BUILDS["experimental"]["mods"] for n in patcher.MODS[key]))
+    names = list(dict.fromkeys(n for key in patcher.BUILDS["development"]["mods"] for n in patcher.MODS[key]))
     assert set(MODS) <= set(names)
     return names
 
@@ -782,7 +782,7 @@ def test_experimental_build_applies_with_jog_fx():
 @pytest.mark.skipif(not FLASH.is_file(), reason="extract/cdj850/flash_cdj850.bin is not present (needs CDJ_EMULATOR)")
 @pytest.mark.parametrize("build", ["jog_fx", "experimental"])
 def test_live_bubble_wah_trans_and_roll_from_the_jog(tmp_path, build):
-    """The same drive on jog_fx alone and on the patcher's Experimental build (hot cues, slip
+    """The same drive on jog_fx alone and on the patcher's development build (hot cues, slip
     mode, quantize, beat_jump and the rest beside it)."""
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")

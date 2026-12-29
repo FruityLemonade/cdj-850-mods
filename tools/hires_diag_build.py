@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Turn an Experimental CDJ-850 build into the hires gate-only diagnostic build.
+"""Turn a development CDJ-850 build into the hires gate-only diagnostic build.
 
 For cdj-850-emulator issue #54 (24-bit 88.2/96 kHz underruns). The diagnostic build is the
-Experimental build with the hires halfband filter switched off: 96/88.2 kHz
+development build with the hires halfband filter switched off: 96/88.2 kHz
 WAV/AIFF still load (rate gate and tag patches stay), but they go through the
 stock resampler instead of the filter. Expect aliasing; this build is only
 for counting dropouts, to tell USB throughput apart from CPU load.
@@ -19,13 +19,13 @@ Everything else (the other mods, the payload, the rate gate) stays as it is.
 Usage, from the root of a checkout of this repository
 (Python 3.8+, standard library only):
 
-    python3 tools/hires_diag_build.py Experimental/C850MAIN.UPD diag/C850MAIN.UPD
+    python3 tools/hires_diag_build.py development/C850MAIN.UPD diag/C850MAIN.UPD
 
-The input is the C850MAIN.UPD the web patcher made for the Experimental
+The input is the C850MAIN.UPD the web patcher made for the development
 build. The output gets version 1.16 by default; the updater skips a file
 whose version matches the one the deck runs, so pick one that differs
-(--version D.DD). To go back, flash the Experimental file again under a
-new version number, or the original v1.13 update.
+(--version D.DD). To go back, flash the development file again (its 0.13 label is
+always written), or the original v1.13 update.
 """
 import argparse
 import hashlib
@@ -71,14 +71,14 @@ def main():
     ap.add_argument("--mods", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     help="cdj-850-mods checkout (default: the one this script is in)")
     ap.add_argument("--version", default="1.16", help="output version, D.DD (default 1.16)")
-    ap.add_argument("experimental", help="Experimental C850MAIN.UPD from the web patcher")
+    ap.add_argument("development", help="development C850MAIN.UPD from the web patcher")
     ap.add_argument("output", help="where to write the diagnostic C850MAIN.UPD")
     args = ap.parse_args()
 
     repack = find_repack(args.mods)
-    with open(args.experimental, "rb") as f:
+    with open(args.development, "rb") as f:
         upd = f.read()
-    print("input   %s  version %s  sha256 %s" % (args.experimental, repack.get_version(upd),
+    print("input   %s  version %s  sha256 %s" % (args.development, repack.get_version(upd),
                                                  hashlib.sha256(upd).hexdigest()))
     problems = repack.check_upd(upd)
     if problems:
@@ -89,7 +89,7 @@ def main():
     # Make sure this is a MAIN 1.13 build with the hires mod in it.
     pool, reader, opcode = GATE
     if word16(image, reader) != opcode or not in_payload(word32(image, pool)):
-        sys.exit("error: no hires rate gate in this file; use the Experimental build "
+        sys.exit("error: no hires rate gate in this file; use the development build "
                  "of the 1.13 web patcher")
     for pool, (reader, opcode, stock, name) in RESTORE.items():
         if word16(image, reader) != opcode:
