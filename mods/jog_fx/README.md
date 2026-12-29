@@ -35,8 +35,9 @@ the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, w
     the effect, and from then on the jog sets the depth instead of bending the pitch. Before the
     touch, and once the depth is falling after a release, the jog is stock's again: turning it
     bends the pitch (and the depth goes on falling). ROLL takes the jog only while the top is
-    held. Each panel frame adds the jog turn to a depth clamped to ±255, at half a unit
-    per jog count (the scale is still to be calibrated). Turning backwards gives the negative
+    held. Each panel frame adds the jog turn to a depth clamped to ±255, at an eighth of a unit
+    per jog count (about one turn from 0 to full depth, two from one extreme to the other; the scale
+    is still to be calibrated). Turning backwards gives the negative
     depth, which sounds different: the CDJ-400's sign bit. When the touch is off, the jog has
     stopped and HOLD is off, JET and WAH fall back to 0 at the CDJ-400's 1.1134 units a
     millisecond (a full depth in about a quarter second). With HOLD on, the depth stays.

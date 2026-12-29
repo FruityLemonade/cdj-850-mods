@@ -220,12 +220,14 @@ def _stick(tmp_path_factory, cluster_kb):
     return out.read_bytes()
 
 
-def _development():
+def _site_build(build_id):
     import patcher
-    return sorted(set(patcher.BUILDS["development"]["mods"]) & set(payloadbuild.payload_mods("cdj850")))
+    return sorted(set(patcher.BUILDS[build_id]["mods"]) & set(payloadbuild.payload_mods("cdj850")))
 
 
-BUILDS = {"cdj850": lambda: ("cdj850", ["exfat"]), "cdj850-development": lambda: ("cdj850", _development()),
+BUILDS = {"cdj850": lambda: ("cdj850", ["exfat"]),
+          "cdj850-normal": lambda: ("cdj850", _site_build("normal")),
+          "cdj850-development": lambda: ("cdj850", _site_build("development")),
           "cdj350": lambda: ("cdj350", ["exfat"])}
 
 

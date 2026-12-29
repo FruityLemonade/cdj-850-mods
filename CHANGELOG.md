@@ -14,12 +14,16 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 - WAV and FLAC files take less processor time, and USB playback copies less memory.
 - With Beat Sync and Quantize on, pressing PLAY up to a quarter beat late starts on the beat at once, not a beat later.
 - Beat Sync follows the other deck more closely. Install the same build on both decks to get the most out of it.
+- New sync buttons, like SYNC on Pioneer's own players: BEAT SELECT + TEMPO turns Beat Sync on and off. BEAT SELECT + INFO no longer does anything.
+- Nudging the jog while Beat Sync is on keeps only the tempo matched. After you turn sync off, the tempo holds until the fader meets it.
+- Sync stays on for the next track, until you turn it off or switch the deck off.
+- BEAT SELECT + MASTER TEMPO makes a playing deck the master. This needs the latest USBdjLink bridge. With an older one the deck shows MASTER REFUSED.
 - The phase meter only shows in USB link mode, no longer when you play from a stick.
 
 ## 1.58 Development build, 2026-12-29
 
 - Everything that's new in normal build 1.59.
-- Jog effects: the jog now turns about four times as far from the lowest to the highest setting, for finer control.
+- Jog effects: it now takes about two turns of the jog from the lowest to the highest setting instead of half a turn, for finer control.
 - With quantize on, a hot cue pressed slightly late stays on the beat.
 - With quantize on, letting go of a slip move slightly late lands at once instead of on the next quantize point.
 
