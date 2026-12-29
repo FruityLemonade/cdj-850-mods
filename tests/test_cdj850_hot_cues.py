@@ -1185,7 +1185,8 @@ def _moved_from(fr, start, late=10):
     """The frames after the jump: the first sample at or after `start` (at most `late` frames on),
     and the deck plays on from there."""
     i = next(i for i, f in enumerate(fr) if start <= f <= start + late)
-    return fr[i:], fr[-1] > fr[i] + 5             # the emulator plays slower than wall time
+    # the highest frame, not the last sample: a loop can be back near `start` when sampling ends
+    return fr[i:], max(fr[i:]) > fr[i] + 5        # the emulator plays slower than wall time
 
 
 @needs_toolchain
