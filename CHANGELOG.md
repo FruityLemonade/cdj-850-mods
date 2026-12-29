@@ -10,7 +10,7 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 - The waveform is taller and drawn from rekordbox's analysis: peaks stand out in loud tracks, and quiet parts no longer look like silence.
 - One more zoom level, 2.7 seconds. Turn the rotary selector clockwise on INFO page 1.
 - New UTILITY item BEAT GRID: beats on the red strip (OFF), or as tall bars in the waveform (DECK A or DECK B, whichever your display draws without gaps).
-- 96 and 88.2 kHz FLAC files play. 24-bit files load more slowly and can still drop out, and 88.2 kHz has only been tried in the emulator.
+- 96 and 88.2 kHz FLAC files play. With the highest combinations, such as 96 kHz at 24 bit, the buffer can run short.
 - With quantize on, a hot cue pressed slightly late stays on the beat.
 - With quantize on, letting go of a slip move slightly late lands at once instead of on the next quantize point.
 

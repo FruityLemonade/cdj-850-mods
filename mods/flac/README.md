@@ -9,7 +9,7 @@ At 48 kHz the decoder delivers about 9% more frames per second of track, and MAI
 
 ## 88.2 and 96 kHz
 
-CDJ-850 only, and only with `hires` in the build (the patcher's development build). **A 96 kHz/24-bit FLAC has played on a real CDJ-850** (29 December 2026), with a noticeably shorter buffer that filled more slowly than at 44.1 kHz ([why](#why-the-buffer-is-shorter)). Dropouts were not counted. 88.2 kHz and 96 kHz/16-bit have run in the emulator only. Without `hires`, and on the CDJ-350, such a file is refused as before (Not Loaded) and the deck stays usable: `FLAC_HIGH_RATES` in each model's `flac_stock.h` is a weak reference to the `hires` rate gate, or 0.
+CDJ-850 only, and only with `hires` in the build (the patcher's development build). **A 96 kHz/24-bit FLAC has played on a real CDJ-850** (29 December 2026), with a noticeably shorter buffer that filled more slowly than at 44.1 kHz ([why](#why-the-buffer-is-shorter)). Dropouts were not counted. 88.2 kHz works on a real CDJ-850 at 16 and 24 bit (reported the same day). 96 kHz/16-bit FLAC has run in the emulator only. Without `hires`, and on the CDJ-350, such a file is refused as before (Not Loaded) and the deck stays usable: `FLAC_HIGH_RATES` in each model's `flac_stock.h` is a weak reference to the `hires` rate gate, or 0.
 
 - The virtual WAV carries the high rate and 16 bits, so it goes through the `hires` gate and halfband filter like a 96/88.2 kHz 16-bit WAV.
 - Blocks up to 16384 frames, the FLAC streamable subset's limit above 48 kHz. `ffmpeg` writes 8192 at these rates, `flac` 4096. The largest needs 135 KB of the 256 KB arena and leaves room for about 3,600 seek points.
