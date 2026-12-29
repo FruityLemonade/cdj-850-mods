@@ -139,7 +139,7 @@ FEATURES = (
         "mods": ("exfat",),
         "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
         "use": "Insert the stick.",
-        "emulatorOnly": True,
+        "danger": "Can freeze the deck. Don't use exFAT sticks until this is fixed",
     },
     {
         "group": "Better every day",
@@ -244,7 +244,7 @@ BUILDS = {
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
-            "Some have only run in the emulator."
+            "Some have only run in the emulator, and exFAT sticks can freeze the deck."
         ),
         "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
     },
