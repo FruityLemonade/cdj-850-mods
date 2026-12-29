@@ -109,7 +109,7 @@ Install Pioneer's original v1.13 `C850MAIN.UPD` with the USB update procedure ab
 
 ## Feedback
 
-Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-850-mods/issues/new). Reports from real decks are the most useful, above all for the mods that have only run in the emulator: say what VERSION No. shows, the file type and the USB stick.
+Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-850-mods/issues/new). Reports from real decks are the most useful, above all for the parts marked as only run in the emulator: say what VERSION No. shows, the file type and the USB stick.
 
 ## How the patcher works
 
