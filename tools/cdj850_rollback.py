@@ -265,15 +265,15 @@ def boot_and_play(work, flash, stick, tag, mod_ranges, want, modded, payload_ent
         problems = L.check_ram(region)
         guard = struct.unpack_from(">I", region, 0)[0]
         if modded:
-            # the running payload changes its own .bss, so the header sum no longer
-            # matches; everything below .bss must still be the built image
-            blob, bss = want["payload"], want["bss"]
+            # the running payload changes its own variables (.data and .bss), so the header sum
+            # no longer matches; all code and constants must still be the built image
+            blob, variables = want["payload"], want["variables"]
             got = region[L.HEADER:L.HEADER + len(blob)]
             diff = [i for i in range(len(blob)) if got[i] != blob[i]]
-            outside = [hex(L.REGION + L.HEADER + i) for i in diff if not bss[0] <= i < bss[1]]
+            outside = [hex(L.REGION + L.HEADER + i) for i in diff if not variables[0] <= i < variables[1]]
             rest = [x for x in problems if not x.startswith("payload sum")]
-            check(tag + ": loader payload in 0x0DE00000: guards and header verify, text/rodata/data "
-                  "byte-identical to the build (%d bytes differ, all in .bss)" % len(diff),
+            check(tag + ": loader payload in 0x0DE00000: guards and header verify, code and constants "
+                  "byte-identical to the build (%d bytes differ, %d outside the variables)" % (len(diff), len(outside)),
                   not rest and not outside, rest + outside[:6])
         else:
             check(tag + ": no loader payload in 0x0DE00000", problems and guard != L.GUARD_LO
@@ -316,16 +316,19 @@ def boot_and_play(work, flash, stick, tag, mod_ranges, want, modded, payload_ent
             time.sleep(1.5)
         out["history_name"] = d.dump(MODE_BYTE - 0x1F, 32).hex()
         before = d.rb(MODE_BYTE)
-        d.hold("beat_select")                 # hot_cues: BEAT SELECT + RELOOP toggles the mode
+        toggles = d.rw(want["hot_cues_toggles"]) if modded else 0
+        d.hold("beat_select")                 # hot_cues: BEAT SELECT + RELOOP toggles the mode, in RAM only
         time.sleep(0.6)
         d.key("reloop")
         time.sleep(0.8)
         d.release("beat_select")
-        time.sleep(3.0)                       # the settings log write
+        time.sleep(3.0)                       # time for a settings log write, which must not come
         out["mode_byte"] = (before, d.rb(MODE_BYTE))
         if modded:
-            check(tag + ": hot-cue mode toggled on (settings +0x22 = 0x5A)", out["mode_byte"][1] == 0x5A,
-                  "0x%02x -> 0x%02x" % out["mode_byte"])
+            toggled = d.rw(want["hot_cues_toggles"]) - toggles
+            check(tag + ": BEAT SELECT + RELOOP toggles hot-cue mode once and leaves the settings alone",
+                  toggled == 1 and out["mode_byte"][0] == out["mode_byte"][1],
+                  "%d toggles, settings +0x22 0x%02x -> 0x%02x" % ((toggled,) + out["mode_byte"]))
         if g is not None:                     # positive control: a mod routine runs on a key press
             g.stop()
             g.cmd("Z0,%x,2" % payload_entry)
@@ -372,8 +375,9 @@ def main(argv=None):
     check("validate.py on the modded update", v.returncode == 0 and "all checks passed" in v.stdout + v.stderr)
     stock, mod = STOCK_UPD.read_bytes(), mod_upd.read_bytes()
     label = c850_repack.get_version(mod)
-    check("patch_update labels the file %s (default mod label): installs over 1.13 and over itself, stock "
-          "installs over it" % label, label == c850_repack.mod_label("1.13")
+    check("the file is labelled %s%s: installs over 1.13 and over itself, stock installs over it"
+          % (label, "" if a.upd else " (default mod label)"),
+          (a.upd or label == c850_repack.mod_label("1.13"))
           and c850_repack.installs_over(label, "1.13") and c850_repack.installs_over(label, label)
           and c850_repack.installs_over("1.13", label), label)
     same_label = work / "ALL-1.13.UPD"            # the negative control: what --keep-version gives
@@ -387,7 +391,11 @@ def main(argv=None):
     keep = work / "payload.build"
     built = payloadbuild.build([m for m in a.mods if payloadbuild.sources(m, "cdj850")], "cdj850", keep=str(keep))
     assert built.blob == pay_blob, "the payload in the update is not what payloadbuild makes for --mods"
-    pay_bss = (built.symbols["__bss_start"] - L.REGION - L.HEADER, built.symbols["__bss_end"] - L.REGION - L.HEADER)
+    # the payload's variables: the output section .data, which ends with .bss
+    sections = subprocess.run([payloadbuild.tool_prefix() + "objdump", "-h", str(keep / "payload.elf")],
+                              capture_output=True, text=True, check=True).stdout.split("\n")
+    data_start = next(int(x[3], 16) for x in map(str.split, sections) if len(x) > 3 and x[1] == ".data")
+    pay_vars = (data_start - L.REGION - L.HEADER, built.symbols["__bss_end"] - L.REGION - L.HEADER)
     # every function of the payload (mod code), and the service gates in front of the redirects
     nm = subprocess.run([payloadbuild.tool_prefix() + "nm", "-n", str(keep / "payload.elf")],
                         capture_output=True, text=True, check=True).stdout.split("\n")
@@ -443,7 +451,8 @@ def main(argv=None):
 
     # 4. boot the modded deck
     summary["modded"] = boot_and_play(work, flash, grid_stick, "4-modded", ranges,
-                                      {"image": mod_img, "payload": pay_blob, "bss": pay_bss,
+                                      {"image": mod_img, "payload": pay_blob, "variables": pay_vars,
+                                       "hot_cues_toggles": payloadbuild.lookup(built.symbols, "hot_cues_toggles"),
                                        "blob_len": blob_len}, True,
                                       payload_entry=None if a.no_gdb else key_filter)
     check("modded: running version is the mod label %s" % label, summary["modded"]["version"].startswith(label),
@@ -480,16 +489,16 @@ def main(argv=None):
     check("rollback: boot region 0x000000-0x05FFFF unchanged", f[:0x60000] == boot0)
     settings_after = f[SETTINGS_SECTOR:0x400000]
     check("rollback: settings/log sectors 0x3F8000-0x3FFFFF untouched by the update", settings_after == settings_mod)
-    summary["settings_has_0x5A_record"] = b"\x5a" in settings_after
 
     # 6. boot the rolled-back deck
     summary["stock"] = boot_and_play(work, flash, grid_stick, "6-stock", ranges,
                                      {"image": stock_img, "payload": mod_img[PAYLOAD_SRC:PAYLOAD_SRC + 256],
                                       "blob_len": blob_len}, False)
     hist = bytes.fromhex(summary["stock"]["history_name"])
-    check("stock: settings +0x22 left at 0x5A by hot_cues survives the rollback and is harmless "
-          "(HISTORY name reads %r, deck boots and plays)" % hist.split(b"\0")[0].decode("latin1"),
-          summary["stock"]["mode_byte"][0] == 0x5A and hist[:7] == b"HISTORY", "0x%02x" % summary["stock"]["mode_byte"][0])
+    check("stock: the settings hot_cues ran with read back unchanged (HISTORY name reads %r)"
+          % hist.split(b"\0")[0].decode("latin1"),
+          summary["stock"]["mode_byte"][0] == summary["modded"]["mode_byte"][0] and hist[:7] == b"HISTORY",
+          "0x%02x" % summary["stock"]["mode_byte"][0])
     check("stock: running version is the stock label 1.13", summary["stock"]["version"].startswith("1.13"),
           summary["stock"]["version"])
     summary["minutes"] = round((time.monotonic() - t0) / 60, 1)
