@@ -362,6 +362,21 @@ def test_live_exfat_remove_and_rename_through_the_stock_wrappers(media, tmp_path
         g = t.Gdb(port)
         g._send("c")                                                # the stub halts the guest on connect
         time.sleep(1)
+        halt = g.stop
+
+        def stop_when_idle():
+            """g.call runs the function wherever this halts. In an interrupt handler or in the middle
+            of another task every USB transfer can fail, so go on until the deck is in idleTASK
+            (0x0C0B8EA2) or its idle_task_state_scan (0x0C0B8ED8), where it spends most of its time."""
+            for _ in range(200):
+                reply = halt()
+                if 0x0C0B8EA2 <= g.regs()["pc"] < 0x0C0B8F24:
+                    return reply
+                g._send("c")
+                time.sleep(0.02)
+            raise AssertionError("the deck was never idle")
+
+        g.stop = stop_when_idle
         path = lambda name: (letter + ":\\PIONEER\\CDJ\\" + name + "\0").encode("utf-16-be")
         remove = lambda n: g.call(0x0C10E52A, path(n), trap=TRAP, timeout=90)
         rename = lambda a, b: g.call(0x0C10E5D6, path(a), path(b), trap=TRAP, timeout=90)
