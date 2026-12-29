@@ -257,16 +257,16 @@ void c350_ui_utility_draw(void)
     UI_TEXT_COPY(3, 2);
 }
 
-/* ---- 1.5 s message in row 2 (c350_ui_flash) ----
+/* ---- 1.5 s message in row 1 (c350_ui_flash) ----
  *
  * The panel gets dots, not text. DisplayTask (loop 0x0C065380, 20 ms) fills the
  * text slot, clears both rows of 13 cells and draws them from the slot, the
  * phase meter or a mod, and packs the cells into the panel pages last. Text
  * written to the slot from another task is cleared before it is drawn, so the
- * message goes into the row 2 cells just before they are packed: over
- * everything else, for that pass only. */
+ * message goes into the row 1 cells just before they are packed: over the
+ * title, for that pass only. Row 2 (artist, album, waveform) stays. */
 #define UI_PANEL_PACK       C350_FN(0x0C069058, void, (void))
-#define UI_CELLS_ROW2       ((volatile u8 *)0x0C9B8A48)
+#define UI_CELLS_ROW1       ((volatile u8 *)0x0C9B89F4)
 #define UI_CELL_BYTES       6u
 #define UI_FONT             ((const volatile u8 *)0x0C13EB3A)     /* 6 bytes per character code */
 #define UI_UTIL_EDITING     C350_U8(0x0C1CAF1D)
@@ -296,8 +296,8 @@ static void ui_flash_tick(void)
         ui_flash_msg = 0;
 }
 
-/* The lists that use row 2 for their cursor item keep it: UTILITY (its items
- * show their value themselves) and usbb_link's drive list. */
+/* No message over UTILITY (its items show their value themselves) and
+ * usbb_link's drive list. */
 static int ui_flash_hidden(void)
 {
     return UI_PANEL_TEST != 0 || UI_UTIL_EDITING == 1 || UI_UTIL_LEVEL == 2 || UI_UTIL_LEVEL == 3 ||
@@ -317,7 +317,7 @@ void c350_ui_panel_pack(void)
             u32 ch = *msg != '\0' ? (u8)*msg++ : ' ';
 
             for (k = 0; k < UI_CELL_BYTES; k++)
-                UI_CELLS_ROW2[i * UI_CELL_BYTES + k] = UI_FONT[ch * UI_CELL_BYTES + k];
+                UI_CELLS_ROW1[i * UI_CELL_BYTES + k] = UI_FONT[ch * UI_CELL_BYTES + k];
         }
         c350_ui_flash_passes++;
     }

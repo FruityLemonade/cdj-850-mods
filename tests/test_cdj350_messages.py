@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The 1.5 s messages in row 2 (c350_ui_flash) on the CDJ-350 MAIN 1.14.
+"""The 1.5 s messages over the title, row 1 (c350_ui_flash) on the CDJ-350 MAIN 1.14.
 
 The panel gets dots, so these tests look at the cells and the panel pages, never at the text slot.
 
 * static: the display pass's word for the panel packer has one reader, is boot-critical and gated;
   every mod that calls c350_ui_flash redirects it; all CDJ-350 mods together pass the validator;
-* the payload on the SH-2A interpreter: the message is in the row 2 cells when the packer runs, for
-  1.5 s, padded or cut to 13 characters, also over the waveform, and not in the UTILITY and drive
-  lists or a service screen;
+* the payload on the SH-2A interpreter: the message is in the row 1 cells when the packer runs, for
+  1.5 s, padded or cut to 13 characters, leaves row 2 and the waveform alone, and is not in the
+  UTILITY and drive lists or a service screen;
 * live (QEMU + baken stick): the panel pages MAIN sends, recorded over beat jumps on INFO pages 0,
-  1 and 2 and over the waveform and a loop resize; row 1 keeps the title, and row 2 is the page's
-  own again afterwards. The UTILITY rows of c350_ui reach the panel too.
+  1 and 2 and with the waveform, and a loop resize; row 2 stays the page's own throughout, and row 1
+  is the page's own again afterwards. The UTILITY rows of c350_ui reach the panel too.
 """
 import os
 import re
@@ -110,7 +110,7 @@ def p():
 
 
 def _mem(p):
-    """The waveform tests' memory, and a packer that copies the row 2 cells it was given to LOG + 0x100."""
+    """The waveform tests' memory, and a packer that copies the row 1 cells it was given to LOG + 0x100."""
     m = wf._mem(p)
     m.add(TICK, bytes(4))
     m.add(PANEL_TEST, bytes(1))
@@ -133,7 +133,7 @@ def _mem(p):
 1:      .long   %#x
 2:      .long   %#x
 4:      .long   %#x
-""" % (ROW2, LOG + 0x100, LOG + 0x1F0))
+""" % (ROW1, LOG + 0x100, LOG + 0x1F0))
     m.put32(TICK, 5000)
     return m
 
@@ -146,7 +146,7 @@ def _flash(p, m, text, slot=0):
 def _pack(p, m, under=b"\x55" * 80):
     """One end of a display pass; the cells the packer saw. `under`: what the pass had drawn."""
     if under is not None:
-        m.write(ROW2, under)
+        m.write(ROW1, under)
     n = m.u32(LOG + 0x1F0)
     _call(p, m, "c350_ui_panel_pack")
     assert m.u32(LOG + 0x1F0) == n + 1                    # always packed, once
@@ -167,7 +167,7 @@ def test_message_is_in_the_cells_when_they_are_packed(p):
     for ms in (0, 20, 1499):
         m.put32(TICK, 5000 + ms)
         assert _pack(p, m) == _cells("BJUMP +4     "), ms
-    assert bytes(m.read(ROW2 + 78, 2)) == b"\x55\x55"     # nothing past the 13 cells
+    assert bytes(m.read(ROW1 + 78, 2)) == b"\x55\x55"     # nothing past the 13 cells
     m.put32(TICK, 6500)
     assert _pack(p, m) == UNDER
     assert m.u32(_sym(p, "c350_ui_flash_passes")) == 3
@@ -211,7 +211,7 @@ def test_key_task_forgets_an_old_message(p):
 @pytest.mark.parametrize("addr,value", [(LEVEL, b"\2"), (LEVEL, b"\3"), (EDITING, b"\1"), (PANEL_TEST, b"\1"),
                                         (TEXT_ROW1, b"USBLINK\0")],
                          ids=["utility list", "utility value", "utility edit", "service screen", "drive list"])
-def test_lists_keep_their_row(p, addr, value):
+def test_lists_are_not_covered(p, addr, value):
     m = _mem(p)
     if addr not in range(0x0C9B8500, 0x0C9B8B00):
         m.write(TEXT_ROW1, bytes(8))
@@ -222,7 +222,7 @@ def test_lists_keep_their_row(p, addr, value):
     assert _pack(p, m) == _cells("JUMP SIZE 8  ")
 
 
-def test_waveform_gives_way_and_comes_back(p):
+def test_message_covers_the_title_not_the_waveform(p):
     m = _mem(p)
     _fill(m, 0, 600, lambda f: LOUD)
     _at(m, 300, 0, 600)
@@ -232,12 +232,14 @@ def test_waveform_gives_way_and_comes_back(p):
         return _pack(p, m, None)
 
     for _ in range(10):
-        wave = display_pass()
+        assert display_pass() == _cells("TITLE        ")
+    wave = bytes(m.read(ROW2, 78))
+    assert any(wave)
     _flash(p, m, "BJUMP +4")
     assert display_pass() == _cells("BJUMP +4     ")
-    assert bytes(m.read(ROW1, 78)) == _cells("TITLE        ")
+    assert bytes(m.read(ROW2, 78)) == wave
     m.put32(TICK, 6500)
-    assert display_pass() == wave != _cells("BJUMP +4     ")
+    assert display_pass() == _cells("TITLE        ")
 
 
 # ---- live ----
@@ -271,6 +273,13 @@ class Recorder:
         while self.sample()["ms"] < ms:
             assert time.monotonic() < end, self.log[-1]
             assert self.deck.proc.poll() is None
+
+
+def _own_title(page, view, text):
+    """Is this row 1 what the INFO page itself draws? The waveform's title has no icon."""
+    if page < 2:
+        return text == "#GRID128"
+    return text == " GRID128" if view else text in ("L_L_L_L_", None)
 
 
 def _own_row(page, view, text):
@@ -320,11 +329,12 @@ def test_live_messages_on_the_panel(tmp_path, everything):
         before = [s for s in log[:i] if t0 - 1200 <= s["ms"]]
         after = [s for s in log[i:] if t0 + 1600 <= s["ms"] < t0 + 2400]
         assert len(during) >= 5 and before and after, (n, len(during), len(before), len(after))
-        text = during[0]["text"]
-        assert text and {s["text"] for s in during} == {text}, (n, {s["text"] for s in during})
+        text = during[0]["title"]
+        assert text and {s["title"] for s in during} == {text}, (n, {s["title"] for s in during})
         for s in before + after:
-            assert _own_row(s["page"], s["view"], s["text"]), (n, s)
-        assert all(s["title"] for s in during), n          # row 1 keeps its text
+            assert _own_title(s["page"], s["view"], s["title"]), (n, s)
+        for s in before + during + after:
+            assert _own_row(s["page"], s["view"], s["text"]), (n, s)       # row 2 is never covered
         seen.append((log[i]["page"], log[i]["view"], text))
     assert seen[:4] == [(0, 0, "BJUMP +4"), (1, 0, "BJUMP +4"), (2, 0, "BJUMP +4"), (2, 1, "BJUMP +4")], seen
     assert seen[4:] == [(2, 1, "LOOP 8")], seen

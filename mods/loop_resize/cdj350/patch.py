@@ -6,7 +6,7 @@ dedicated BEAT LOOP / LOOP DIVIDE - / + rocker (K0.9 / K0.8) performs grid-aware
 halving and doubling (1/16 beat up to 32 beats, or frame halving/doubling off
 grid), routed through the shared c350_ui_keys hook on pool 0x0C0C84A8.
 loop_resize_flash (pool 0x0C0654F4, the display pass's panel packer) shows the
-new length in row 2.
+new length over the title.
 """
 from sigpatch import Anchor, PoolRedirect
 
@@ -23,7 +23,7 @@ MODS = {
         routine='payload:c350_ui_keys',
     ),
     'loop_resize_flash': PoolRedirect(
-        what='loop resize: messages in row 2, drawn before the panel pages are packed (shared c350_ui)',
+        what='loop resize: messages over the title, drawn before the panel pages are packed (shared c350_ui)',
         target='main',
         fw_versions=('1.14',),
         # 0x0C0653BA: jsr/n @r3; bsr; nop; mov.l @(0x0C0654F4),r3; jsr/n @r3; mov #0,r2; mov #20,r4

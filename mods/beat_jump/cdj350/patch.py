@@ -11,7 +11,7 @@ acts as the shift key:
 
 Routed through the shared c350_ui_keys hook on pool 0x0C0C84A8 and the shared
 UTILITY hooks on 0x0C0C902C / 0x0C0C9670 / 0x0C0666A4. beat_jump_flash (pool
-0x0C0654F4, the display pass's panel packer) shows the messages in row 2.
+0x0C0654F4, the display pass's panel packer) shows the messages over the title.
 """
 from sigpatch import Anchor, PoolRedirect
 
@@ -55,7 +55,7 @@ MODS = {
         routine='payload:c350_ui_utility_draw',
     ),
     'beat_jump_flash': PoolRedirect(
-        what='beat jump: messages in row 2, drawn before the panel pages are packed (shared c350_ui)',
+        what='beat jump: messages over the title, drawn before the panel pages are packed (shared c350_ui)',
         target='main',
         fw_versions=('1.14',),
         # 0x0C0653BA: jsr/n @r3; bsr; nop; mov.l @(0x0C0654F4),r3; jsr/n @r3; mov #0,r2; mov #20,r4
