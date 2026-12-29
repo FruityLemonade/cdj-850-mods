@@ -293,14 +293,15 @@ class Grid:
         return self.out_frame((in_blk, a0, num, den))
 
     def roll_target(self, pos_block, late, div=1):
-        """quant_loops_roll_target: the first point at or after pos_block - late, in blocks."""
-        lim = max(pos_block - late, 0)
+        """quant_loops_roll_target: the first point at or after pos_block - late (or 1/4 step), in blocks."""
         i = self.at_or_before(pos_block // 7)
         if i == "away":
             return None
         i = 0 if i is None else i
         if not self.ok(i):
             return None
+        quarter = blk(self.grid_ms(i, 16 // div) - self.grid_ms(i, 0)) // 4
+        lim = max(pos_block - max(late, quarter), 0)
         for s in range(0, 33, 16 // div):
             b = (self.grid_ms(i, s) * 21 + 20) // 40
             if b >= lim:
@@ -604,8 +605,10 @@ def test_roll_target_reference():
     # beat 6 = 3162 ms = block 1660 (ms * 525 / 1000); released 40 blocks before: wait for it
     assert g.roll_target(1620, 10) == 1660
     assert g.roll_target(1665, 10) == 1660                      # 5 blocks past: counts as reached
-    assert g.roll_target(1672, 10) == (3631 * 21 + 20) // 40     # 12 past: the next beat (3631 ms)
-    assert g.roll_target(1672, 10, 4) == (3279 * 21 + 20) // 40  # 1/4 beat: 3162 + 469/4 ms
+    assert g.roll_target(1721, 10) == 1660                      # 61 past, a quarter beat (117 ms)
+    assert g.roll_target(1722, 10) == (3631 * 21 + 20) // 40     # later: the next beat (3631 ms)
+    assert g.roll_target(1675, 10, 4) == 1660                   # 1/4 beat steps: 15 past (29 ms)
+    assert g.roll_target(1676, 10, 4) == (3279 * 21 + 20) // 40  # 3162 + 469/4 ms
 
 
 # MAIN stand-ins for the entry points: ring sectors map to frames through SECTOR_TABLE
