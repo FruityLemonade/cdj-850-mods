@@ -41,8 +41,8 @@ loops" below.
 handles `LOOP OUT` or a shorter length, not when the play reaches the snapped out, so the play was off
 by that much from then on (up to 54 ms measured). `quant_loops_feed` runs in the feeder before each
 block and puts the play back: on towards the out when it is still ahead, else as far past the in as it
-was past the out. A resized loop also keeps the part of a block its pass began with. Emulator only so
-far. Based on irvingjrrr-debug's [in-time](https://github.com/irvingjrrr-debug/cdjs-350-mod) for the
+was past the out. A resized loop also keeps the part of a block its pass began with. Measured in
+the emulator, and works on a real deck. Based on irvingjrrr-debug's [in-time](https://github.com/irvingjrrr-debug/cdjs-350-mod) for the
 CDJ-350.
 
 Every auto loop has the playhead before its out (playhead < out); a case that would not (past
