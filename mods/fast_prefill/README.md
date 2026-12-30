@@ -2,7 +2,7 @@
 
 After a USB MEMORY CALL, playback resumes once 180 sectors (2.4 s of audio) are buffered instead of 400 (5.3 s). On a slow stick, the deck should be back in play in about half the time.
 
-> **Experimental.** Tested only in the emulator (QEMU). Nothing of this mod has run on a deck yet. Keep the original update for recovery.
+> Works on a real CDJ-850. How much time it saves there has not been measured. Keep the original update for recovery.
 
 ## What changes
 

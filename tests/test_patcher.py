@@ -33,7 +33,46 @@ def test_every_feature_is_in_the_right_builds():
         mods = set(feature["mods"])
         assert mods <= normal or not mods & normal, feature["name"]      # never half in a build
         assert shown["builds"] == (["normal", "development"] if mods <= normal else ["development"])
-        assert not (feature.get("emulatorOnly") and mods <= normal), feature["name"]
+        # "Every mod here has been tested on a real CDJ-850 and has no known issues."
+        assert not (mods <= normal and feature.keys() & {"emulatorOnly", "danger"}), feature["name"]
+
+
+# What docs/site-guide.md asks of an entry, as far as a test can tell.
+LIMITS = {"name": 40, "card": 60, "what": 130, "use": 90, "note": 80, "danger": 80}
+
+
+@pytest.mark.parametrize("feature", patcher.FEATURES, ids=lambda feature: feature["name"])
+def test_a_feature_follows_the_site_guide(feature):
+    required = {"group", "name", "mods", "what", "use"}
+    assert required <= feature.keys() <= required | {"card", "switch", "emulatorOnly", "note", "danger"}
+    assert not {"emulatorOnly", "danger"} <= feature.keys(), "danger already says more"
+    for key, limit in LIMITS.items():
+        text = feature.get(key, "x." if key in ("what", "use") else "x")
+        assert text == text.strip() and len(text) <= limit, f"{key}: at most {limit} characters"
+        assert text.endswith(".") == (key in ("what", "use")), f"{key}: full stop only after what and use"
+        assert not re.search("[\u2014!;]" if key in ("what", "use") else "[\u2014!]", text), f"{key}: plain sentences"
+    assert feature.get("switch", "X").isupper(), "switch: as the UTILITY menu shows it"
+
+
+def test_the_build_cards_stay_short_and_miss_nothing_big():
+    lines = {}
+    for feature, shown in zip(patcher.FEATURES, patcher.site_features()):
+        assert "card" in feature or feature["group"] == "Small fixes and extras", feature["name"]
+        if "card" in feature:       # a shared line must not promise a mod the build doesn't have
+            assert lines.setdefault(feature["card"], shown["builds"]) == shown["builds"], feature["name"]
+    assert len(lines) <= 14
+
+
+def test_features_stay_together_in_the_three_groups():
+    groups = [feature["group"] for feature in patcher.FEATURES]
+    assert [group for index, group in enumerate(groups) if group not in groups[:index]] == [
+        "The big upgrades", "Better every day", "Small fixes and extras"]
+    assert groups == sorted(groups, key=groups.index)
+
+
+def test_the_site_does_not_link_to_the_manufacturer():
+    page = "".join((ROOT / "web" / name).read_text(encoding="utf-8") for name in ("index.html", "app.mjs"))
+    assert not re.search(r"https?://[^\s\"'<>]*(pioneer|alphatheta)", page + repr(patcher.FEATURES), re.I)
 
 
 def test_each_build_has_its_own_version_that_installs_over_the_others():

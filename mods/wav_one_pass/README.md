@@ -2,7 +2,7 @@
 
 The USB WAV decoder reads each block of file PCM once and writes it to the decode buffer once, as the big-endian 16-bit stereo the rest of the chain reads, with one 32-bit store per frame. Stock firmware copies the block into the uncached buffer and then byte-swaps that buffer in place. The decoded audio does not change.
 
-> **Experimental.** Tested only in the emulator (QEMU). Nothing of this mod has run on a deck yet. Keep the original update for recovery.
+> Playback works with it on a real CDJ-850. The saving there has not been measured. Keep the original update for recovery.
 
 ## The stock decoder
 
@@ -83,4 +83,4 @@ Emulator (10 December 2026, QEMU `cdj850` machine, one track per run, the first 
 
 Every block returned 0 and a count of `frames * 2`. The payload's counters show it converted the blocks and handed none to stock.
 
-Not run: any hardware; other sample rates than 44.1, 48, 88.2 and 96 kHz; blocks at a track's end in QEMU (the interpreter covers them).
+Not run: any timing on hardware; other sample rates than 44.1, 48, 88.2 and 96 kHz; blocks at a track's end in QEMU (the interpreter covers them).

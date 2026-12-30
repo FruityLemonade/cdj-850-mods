@@ -58,7 +58,8 @@ With `quant_loops` built in, `QUANTIZE` / `QUANTIZE SIZE` sit in the shared `c85
 
 - Interpreter (`tests/test_cdj850_waveform.py`): heights, zoom levels, both places of the beat grid, a missing, broken or truncated `.EXT`, long tracks, track changes and a stick pulled while the file is open. The longest state-tick pass (fitting a 25-minute track) takes 0.8 M instructions, once per load.
 - Emulator, with every mod of the development build: a brickwalled test track with a quiet intro and a gap, exported and analysed with [baken](https://github.com/M-Igashi/baken) (its `PWV3` follows rekordbox's), draws from the `.EXT` within a second of loading; the same stick without the `.EXT` draws from the audio.
-- **Not verified on a real deck**: these bar heights, reading the `.EXT` from a real stick, and an export by rekordbox itself.
+- Real decks: the taller waveform with BEAT GRID was checked on two CDJ-850s (29 December 2026), one of each display type. DECK B's missing dot shows and was accepted.
+- **Not verified on a real deck**: the beat ticks on the red strip with BEAT GRID off, which came after that check.
 
 ## Building
 

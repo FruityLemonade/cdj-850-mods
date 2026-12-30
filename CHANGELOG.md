@@ -1,43 +1,41 @@
 # Changelog
 
-All notable releases of the CDJ-850 firmware patcher are documented in this file.
+What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
-## Normal 1.61 / Development 1.60 — 2026-12-30
+## 1.61 Normal build, 2026-12-29
 
-Tested on real CDJ-850s together with [USBdjLink 0.2.0](https://github.com/FruityLemonade/USBdjLink/releases/tag/v0.2.0).
+- New here, from the development build: the waveform, exFAT sticks, and 96 and 88.2 kHz WAV, AIFF and FLAC files. With the highest combinations, such as 96 kHz at 24 bit, the buffer can run short.
+- Compared with the earlier development builds, the waveform is taller and drawn from rekordbox's analysis: peaks stand out in loud tracks, and quiet parts no longer look like silence.
+- The waveform has one more zoom level, 2.7 seconds. Turn the rotary selector clockwise on INFO page 1.
+- New UTILITY item BEAT GRID: beats on the red strip (OFF), or as tall bars in the waveform (DECK A or DECK B, whichever your display draws without gaps).
+- exFAT sticks no longer freeze the deck, as they did in development build 1.51.
+- Most exFAT sticks above 32 GB, which showed NO USB, now load. This has only been tried in the emulator.
+- Memory cues start sooner, after loading 2.4 seconds of audio instead of 5.3.
+- WAV and FLAC files take less processor time, and USB playback copies less memory.
+- With Beat Sync and Quantize on, pressing PLAY up to a quarter beat late starts on the beat at once, not a beat later.
+- Beat Sync follows the other deck more closely. Install the same build on both decks to get the most out of it.
+- New sync buttons, like SYNC on Pioneer's own players: BEAT SELECT + TEMPO turns Beat Sync on and off. BEAT SELECT + INFO no longer does anything.
+- Nudging the jog while Beat Sync is on keeps only the tempo matched. After you turn sync off, the tempo holds until the fader meets it.
+- Sync stays on for the next track, until you turn it off or switch the deck off.
+- BEAT SELECT + MASTER TEMPO makes a playing deck the master. This needs [USBdjLink 0.2.0](https://github.com/FruityLemonade/USBdjLink/releases/tag/v0.2.0) or later. With an older bridge the deck shows MASTER REFUSED.
+- In USB link mode, the sync master lights PC as well as USB. The other deck lights only USB.
+- The phase meter only shows in USB link mode, no longer when you play from a stick.
+- Tested on real CDJ-850s together with USBdjLink 0.2.0.
 
-This combined release supersedes PRs #47, #48, #50, #52, #54, #55, #59, and #61.
+## 1.60 Development build, 2026-12-29
 
-### Promoted to Normal build (1.61)
-These mods moved from development into the normal build alongside the existing core and switchable mods:
-- **Zoomed waveform (`waveform`):** drawn from rekordbox's analysis where available (up to 7 dots tall), with closer zoom, per-deck **BEAT GRID** (`OFF`, `DECK A`, `DECK B`), and beat ticks on the red strip when **BEAT GRID** is `OFF`.
-- **exFAT USB sticks (`exfat`):** fixes the freeze on stick insertion from development 1.51 and supports clusters over 64 KB (common on sticks above 32 GB). Firmware updates still require FAT32.
-- **88.2 and 96 kHz playback (`hires`, `flac`):** adds 88.2 and 96 kHz FLAC support with read-ahead buffering, alongside WAV and AIFF.
-- **Performance & loading optimizations:** faster USB WAV/FLAC decode (`wav_swap_half`, `wav_one_pass`), cached decode buffer and zero-copy 44.1 kHz PCM path (`cached_decode_buf`, `pcm_zero_copy`), and shorter `MEMORY CALL` prefill (`fast_prefill`).
+- Everything that's new in normal build 1.61.
+- Jog effects: it now takes about two turns of the jog from the lowest to the highest setting instead of half a turn, for finer control.
+- With quantize on, a hot cue pressed slightly late stays on the beat.
+- With quantize on, letting go of a slip move slightly late lands at once instead of on the next quantize point.
+- Tested on real CDJ-850s together with USBdjLink 0.2.0.
 
-### USB link & sync (`usbb_link`, both builds)
-- **Sync controls:** **BEAT SELECT + TEMPO** toggles Beat Sync on and off (replacing `BEAT SELECT + INFO`). Sync stays enabled across track loads (`SYNC WAIT`).
-- **Master role shortcut:** **BEAT SELECT + MASTER TEMPO** on a playing deck claims or passes the sync master role (`SYNC MASTER`). Requires [USBdjLink 0.2.0](https://github.com/FruityLemonade/USBdjLink); older bridges return `MASTER REFUSED`.
-- **Sync master indicator:** in USB link mode, the sync master lights **PC** alongside **USB**; the follower lights only **USB**.
-- **Finer USB beat clock:** tracks audio position in 1.9 ms steps for Beat Sync over the USB link (both linked decks need 1.60/1.61).
-- **Late quantized presses:** pressing **PLAY** with Beat Sync (or releasing slip / triggering a hot cue) up to a quarter beat late counts for the beat just passed.
-- **Phase meter scope:** the INFO Page 2 phase meter now shows in USB link mode only, not on USB sticks or CDs.
+## 1.51 Development build, 2026-12-29
 
-### Development build (1.60) only
-Everything in Normal 1.61, plus:
-- **Hot cues (`hot_cues`)** and **Slip mode (`loop_roll`)** with late quantized press support.
-- **Beat Jump (`beat_jump`)**, **loop cleared on track load (`loop_load_reset`)**, and **CDJ-400 jog effects (`jog_fx`)**.
-- **Jog effects tuning:** full range now takes about two turns of the jog wheel instead of half a turn.
+- First development build with its own version number, shown under VERSION No. on the deck.
+- The mods are the same as in the last Experimental build (0.13).
 
-### Patcher site
-- Shows the combined patch count from both the CDJ-850 and CDJ-350 patchers.
+## 1.50 Normal build, 2026-12-29
 
-### Known issues
-- Pieces of the waveform can briefly flash up in the phase meter ([#56](https://github.com/FruityLemonade/cdj-850-mods/issues/56)).
-- Left out of this release: Master Tempo splice search (#51) showed no audible gain on hardware.
-
-## Normal 1.50 / Development 1.51 — 2026-12-28
-
-- Four-step browser patcher with fixed build names (**normal** and **development**).
-- USBdjLink stick eject via **USB STOP** (Linux), Beat Jump moved to **BEAT SELECT + TRACK SEARCH**, and CDJ-400 jog effects added to the development build.
-- Known issue in 1.51: inserting an exFAT stick could freeze the deck (fixed in 1.60 / 1.61).
+- First normal build with its own version number, shown under VERSION No. on the deck.
+- The mods are the same as in the last Standard build (0.13).
