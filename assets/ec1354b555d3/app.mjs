@@ -9,7 +9,6 @@ const pick = get("pick");
 const build = get("build");
 const download = get("download");
 const cheatSheet = get("cheatsheet");
-const cheatSheetMeta = get("cheatsheet-meta");
 const cheatSheetContent = get("cheatsheet-content");
 const cheatSheetPrint = get("cheatsheet-print");
 const cheatSheetDownload = get("cheatsheet-download");
@@ -56,15 +55,13 @@ function featureRow(feature) {
   if (feature.emulatorOnly) name.append(el("span", "emu", "Only run in the emulator so far"));
   if (feature.danger) name.append(el("span", "emu danger", feature.danger));
   if (feature.note) name.append(el("span", "emu", feature.note));
-  const use = el("td", "use", feature.use);
-  if (feature.switch) use.append(el("span", "utility", `UTILITY: ${feature.switch}`));
   const cells = stock.builds.map((option) => {
     const has = inBuild(feature, option);
     const cell = el("td", has ? "has" : "has no", has ? "✓ Yes" : "No");
     cell.dataset.label = shortTitle(option);
     return cell;
   });
-  return el("tr", "", name, use, ...cells);
+  return el("tr", "", name, ...cells);
 }
 
 function shortTitle(option) {
@@ -72,8 +69,8 @@ function shortTitle(option) {
 }
 
 function featureGroup([title, features]) {
-  const columns = el("colgroup", "", el("col"), el("col"), ...stock.builds.map(() => el("col", "has")));
-  const heads = ["Feature", "How to use it", ...stock.builds.map(shortTitle)].map((text) => {
+  const columns = el("colgroup", "", el("col"), ...stock.builds.map(() => el("col", "has")));
+  const heads = ["Feature", ...stock.builds.map(shortTitle)].map((text) => {
     const head = el("th", "", text);
     head.scope = "col";
     return head;
@@ -123,7 +120,6 @@ function resetDownload() {
   cheatSheetDownload.removeAttribute("href");
   cheatSheetDownload.removeAttribute("download");
   cheatSheetContent.replaceChildren();
-  cheatSheetMeta.textContent = "";
   cheatSheet.hidden = true;
 }
 
@@ -133,7 +129,8 @@ function preparePatch() {
   const dangers = stock.features.filter((feature) => feature.danger && inBuild(feature, chosen));
   get("risk").textContent = dangers.map((feature) => `${feature.name}: ${feature.danger}. `).join("") + (untested.length
     ? `Only run in the emulator so far, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
-    : "") + "Custom firmware can cause playback problems or leave a deck unable to start. Install it at your own risk.";
+    : "") + "The main risk is a crash during playback. If anything goes wrong, you can install Pioneer's original update again. Overall, the risk is similar to any firmware update.";
+  get("risk").classList.toggle("calm", !dangers.length && !untested.length);
   get("progress").hidden = true;
   setStatus("");
 }
@@ -280,164 +277,206 @@ build.addEventListener("click", () => {
   }
 });
 
-// ---- Step 4: build-specific button cheat-sheet
+// ---- Step 4: button cheat sheet, drawn like the deck: its keys on grey metal,
+// its display as the header, UTILITY on black glass
 
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, (ch) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
-  })[ch]);
+// The keys the sheet uses. "shape" is the drawing in style.css, "face" is printed
+// on the key and "label" next to it, as on the deck.
+const KEYS = {
+  beatSelect: { shape: "square", face: "BEAT SELECT" },
+  browse: { shape: "glass", face: "BROWSE" },
+  info: { shape: "glass", face: "INFO" },
+  menu: { shape: "glass", face: "MENU" },
+  usb: { shape: "glass", face: "USB" },
+  pc: { shape: "glass pc", face: "PC" },
+  rev: { shape: "framed rev", face: "REV" },
+  vinyl: { shape: "framed vinyl", face: "VINYL" },
+  loopIn: { shape: "round amber", label: "IN/CUE" },
+  loopOut: { shape: "round amber", label: "OUT" },
+  reloop: { shape: "round dot", label: "RELOOP/EXIT" },
+  tempo: { shape: "round", label: "TEMPO" },
+  masterTempo: { shape: "round dot red", label: "MASTER TEMPO" },
+  usbStop: { shape: "round", label: "USB STOP" },
+  callBack: { shape: "round call", face: "◀", label: "CALL", say: "CUE/LOOP CALL back" },
+  callNext: { shape: "round call", face: "▶", label: "CALL", say: "CUE/LOOP CALL forward" },
+  searchBack: { shape: "round chrome", icon: "M1 1h2v10H1zM9 1v10L3.5 6zM15 1v10L9.5 6z", say: "TRACK SEARCH back" },
+  searchNext: { shape: "round chrome", icon: "M15 1h-2v10h2zM7 1v10l5.5-5zM1 1v10l5.5-5z", say: "TRACK SEARCH forward" },
+  knob: { shape: "round knob", label: "ROTARY", say: "rotary selector" },
+  beat1: { shape: "round pad", face: "1", say: "BEAT 1" },
+  beat2: { shape: "round pad", face: "2", say: "BEAT 2" },
+  beat4: { shape: "round pad", face: "4", say: "BEAT 4" },
+  beat8: { shape: "round pad", face: "8", say: "BEAT 8" },
+};
+
+// Rows are [keys, what it does, details]. In the keys, "+" is hold the first and
+// press the next, ">" is one after the other, "/" is either one. Other words are
+// printed as they are.
+function cheatSheetGroups(option) {
+  const groups = [
+    ["Playback and browse", [
+      ["tempo", "Wider tempo range", "Steps through ±6%, ±10%, ±16% and WIDE (±100%) on USB."],
+      ["callBack / callNext", "Halve or double the loop", "While a loop plays on USB."],
+      ["beatSelect + loopIn", "Quantize on or off", "Isn't saved. QUANTIZE has to be ON in UTILITY."],
+      ["info > knob", "Zoom the waveform", "On page 1: 2.7, 4, 8 or 16 seconds, or the whole track."],
+      ["browse > menu", "Sort by BPM or key", "Tap MENU for less than a second in a USB track list."],
+    ]],
+    ["USBdjLink", [
+      ["usb + pc", "Show the computer's drives", "Press USB or DISC to leave."],
+      ["beatSelect + tempo", "Beat Sync on or off", "Stays on for the next track. Nudge the jog to match only the tempo."],
+      ["beatSelect + masterTempo", "Make this deck the master", "While it plays. On the master, it passes the role on. The master's PC key is lit."],
+      ["info", "See the phase meter", "On page 2, while linked."],
+      ["Hold usbStop 1.5\u00a0s", "Eject a drive", "If the bridge supports it (Linux)."],
+    ]],
+  ];
+  if (option.id === "development") {
+    groups.push(
+      ["Hot cues", [
+        ["beatSelect + reloop", "Hot cues on or off", "Switches the jog effects off."],
+        ["beat1 / beat2 / beat4", "Set a hot cue, or jump to it", "An empty key sets one."],
+        ["beat8 + beat1 / beat2 / beat4", "Delete a hot cue", ""],
+      ]],
+      ["Slip mode", [
+        ["beatSelect + loopOut", "Slip mode on or off", ""],
+        ["Hold beat1 / beat2 / beat4 / beat8", "Loop roll", "Let go to land where the track would be."],
+        ["Hold rev 0.75\u00a0s", "Slip reverse", "Any time while playing forward on USB."],
+      ]],
+      ["Beat Jump", [
+        ["beatSelect + searchBack / searchNext", "Jump back or ahead", "In a loop, the whole loop moves."],
+        ["beatSelect + beat1 / beat2 / beat4 / beat8", "Set the jump size in beats", "Press 8 again for 16 and 32."],
+      ]],
+      ["Jog effects", [
+        ["beatSelect + vinyl", "Jog effects on or off", "Switches the hot cues off."],
+        ["beat1", "JET", "BUBBLE in VINYL mode."],
+        ["beat2", "WAH", ""],
+        ["beat4", "ROLL on USB", "TRANS in VINYL mode."],
+        ["beat8", "HOLD on or off", ""],
+      ]],
+    );
+  }
+  return groups;
 }
 
-function cheatSheetData(option) {
+function cheatSheetUtility(option) {
   const isDev = option.id === "development";
-  const groups = [
-    {
-      title: "Playback & browse",
-      items: [
-        ["TEMPO", "Step through ±6%, ±10%, ±16% and WIDE (±100%) on USB."],
-        ["CUE/LOOP CALL ◀ / ▶", "In a loop on USB, halve or double the playing loop."],
-        ["BEAT SELECT + LOOP IN", "Turn Quantize on or off without saving (off if UTILITY QUANTIZE is OFF)."],
-        ["INFO + rotary selector", "On page 1, zoom the waveform: 2.7 s, 4 s, 8 s, 16 s and whole track."],
-        ["BROWSE, tap MENU", "Tap under 1 s in a USB track list to cycle BPM, Key and Default sort."],
-      ],
-    },
-    {
-      title: "USBdjLink",
-      items: [
-        ["USB + PC", "Open the USBdjLink drive list. Press USB or DISC to exit."],
-        ["Hold USB STOP (1.5 s)", "Eject a drive when the bridge supports it (Linux)."],
-        ["BEAT SELECT + TEMPO", "Turn Beat Sync on or off. Stays on for the next track. A jog nudge drops to Tempo Sync."],
-        ["BEAT SELECT + MASTER TEMPO", "While playing, claim or pass Sync Master. PC lights next to USB."],
-        ["INFO, page 2", "Show the Beat phase meter while linked."],
-      ],
-    },
-  ];
-  if (isDev) {
-    groups.push({
-      title: "Performance (development build)",
-      wide: true,
-      items: [
-        ["BEAT SELECT + RELOOP", "Arm or disarm Hot Cues (needs UTILITY HOT CUES ON, disarms Jog FX)."],
-        ["BEAT 1 / 2 / 4 (Hot Cues on)", "Set an empty slot or jump to it. Hold BEAT 8 + pad to delete."],
-        ["BEAT SELECT + LOOP OUT", "Arm or disarm Slip mode (needs UTILITY SLIP MODE ON)."],
-        ["Hold BEAT 1 / 2 / 4 / 8 (Slip on)", "Loop roll while playing. Release to land where the track would be."],
-        ["Hold REV (0.75 s)", "Momentary slip reverse anytime while playing forward on USB (needs UTILITY SLIP MODE ON)."],
-        ["BEAT SELECT + TRACK SEARCH ◀◀ / ▶▶", "Beat Jump by the jump size, or move the whole loop while looping."],
-        ["BEAT SELECT + BEAT 1 / 2 / 4 / 8", "Set Beat Jump size: 1, 2, 4 or 8 beats. Press BEAT 8 again for 16 and 32."],
-        ["BEAT SELECT + VINYL", "Arm or disarm Jog FX (disarms Hot Cues)."],
-        ["BEAT 1 / 2 / 4 / 8 (Jog FX on)", "BEAT 1: JET (CDJ) / BUBBLE (VINYL). BEAT 2: WAH. BEAT 4: ROLL (CDJ, USB) / TRANS (VINYL). BEAT 8: HOLD on or off."],
-      ],
-    });
-  }
-  const utility = [
-    ["AUTO STANDBY", "ON / OFF (stock setting, must be ON for STANDBY TIME)"],
-    ["STANDBY TIME", "20 MIN, 40 MIN, 60 MIN, 120 MIN (default 20 MIN)"],
-    ["QUANTIZE", "ON / OFF"],
-    ["QUANTIZE SIZE", "1 BEAT, 1/2 BEAT, 1/4 BEAT (when QUANTIZE is ON)"],
-    ["BPM DECIMALS", "ON / OFF"],
-    ["PHASE METER", "ON / OFF"],
-    ["INFO ORDER", "ON / OFF"],
-    ["BROWSE MODS", "ON / OFF"],
-    ...(isDev ? [
-      ["HOT CUES", "ON / OFF"],
-      ["SLIP MODE", "ON / OFF"],
-    ] : []),
-    ["WAVEFORM", "ON / OFF"],
-    ["WAVE PLAYHEAD", "LEFT 1/3, CENTER, LEFT (when WAVEFORM is ON)"],
-    ["BEAT GRID", "OFF, DECK A, DECK B (saved on the deck, when WAVEFORM is ON)"],
-  ];
   return {
-    title: "CDJ-850 button cheat-sheet",
-    meta: `${option.title} (${option.version}), deck VERSION No. ${option.version} (${stock.stockVersion})`,
-    groups,
-    utilityNote: "Hold MENU/UTILITY and turn past VERSION No. Press the rotary selector to change. Most settings save on your USB stick (BEAT GRID saves on the deck).",
-    utility,
+    switches: ["AUTO STANDBY", "QUANTIZE", "BPM DECIMALS", "PHASE METER", "INFO ORDER", "BROWSE MODS",
+      ...(isDev ? ["HOT CUES", "SLIP MODE"] : []), "WAVEFORM"],
+    choices: [
+      ["STANDBY TIME", "20, 40, 60 or 120 MIN", "Needs AUTO STANDBY."],
+      ["QUANTIZE SIZE", "1, 1/2 or 1/4 BEAT", "Needs QUANTIZE."],
+      ["WAVE PLAYHEAD", "LEFT 1/3, CENTER or LEFT", "Needs WAVEFORM."],
+      ["BEAT GRID", "OFF, DECK A or DECK B", "Needs WAVEFORM. Saved on the deck."],
+    ],
+    note: `Most settings are saved on your USB stick.${isDev ? " Hot cues and slip mode only work while they're ON here." : ""}`,
   };
 }
 
-function cheatSheetSection(group) {
-  const list = el("dl", "cheatsheet-list",
-    ...group.items.map(([key, text]) => el("div", "cheatsheet-row", el("dt", "", key), el("dd", "", text))));
-  return el("div", group.wide ? "cheatsheet-group wide" : "cheatsheet-group", el("h5", "", group.title), list);
+function svg(tag, attributes, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
 }
 
-function cheatSheetHtml(sheet) {
-  const renderRows = (items) => items.map(([key, text]) =>
-    `<div class="row"><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(text)}</dd></div>`).join("\n");
-  const groupsHtml = sheet.groups.map((group) => `
-    <section class="group${group.wide ? " wide" : ""}">
-      <h2>${escapeHtml(group.title)}</h2>
-      <dl>${renderRows(group.items)}</dl>
-    </section>`).join("\n");
+function drawKey({ shape, face = "", label = "", icon, say }) {
+  const cap = el("span", `cs-cap ${shape}`, face);
+  if (icon) cap.append(svg("svg", { viewBox: "0 0 16 12", "aria-hidden": "true" }, svg("path", { d: icon })));
+  const key = el("span", "cs-key", ...(label ? [el("span", "cs-label", label)] : []), cap);
+  if (!say) return [key];
+  key.setAttribute("aria-hidden", "true");
+  return [key, el("span", "sr", say)];
+}
+
+function drawKeys(combination) {
+  const joints = { "+": ["+", "and"], ">": ["›", "then"], "/": ["", "or"] };
+  return combination.split(" ").flatMap((word) => {
+    if (KEYS[word]) return drawKey(KEYS[word]);
+    if (!joints[word]) return [el("span", "cs-word", word)];
+    const [sign, say] = joints[word];
+    const joint = el("span", "cs-joint", sign);
+    joint.setAttribute("aria-hidden", "true");
+    return [...(sign ? [joint] : []), el("span", "sr", ` ${say} `)];
+  });
+}
+
+// The deck's 5 × 7 dot letters, one byte per column, top dot first.
+const DOTS = Object.fromEntries(`A7E1111117E B7F49494936 C3E41414122 D7F4141221C E7F49494941 F7F09090901 G3E4149497A
+H7F0808087F I00417F4100 J2040413F01 K7F08142241 L7F40404040 M7F020C027F N7F0408107F O3E4141413E P7F09090906 Q3E4151215E
+R7F09192946 S4649494931 T01017F0101 U3F4040403F V1F2040201F W3F4038403F X6314081463 Y0708700807 Z6151494543 03E5149453E
+100427F4000 24261514946 32141454B31 41814127F10 52745454539 63C4A494930 70171090503 83649494936 9064949291E .0060600000`
+  .split(/\s+/).map((glyph) => [glyph[0], glyph.slice(1).match(/../g).map((byte) => parseInt(byte, 16))]));
+
+// 100 dots wide: a lit title bar, the build, a waveform and the red and green strips.
+function drawDisplay(title, build) {
+  const WIDTH = 100;
+  const lit = new Set(), at = (x, y) => y * WIDTH + x;
+  const write = (text, x, y, on) => [...text.toUpperCase()].forEach((letter, index) =>
+    (DOTS[letter] ?? []).forEach((column, dx) => {
+      for (let dy = 0; dy < 7; dy++) if (column >> dy & 1) lit[on ? "add" : "delete"](at(x + index * 6 + dx, y + dy));
+    }));
+  for (let y = 0; y < 9; y++) for (let x = 0; x < WIDTH; x++) lit.add(at(x, y));
+  write(title, 3, 1, false);
+  write(build, 3, 11, true);
+  for (let x = 0; x < WIDTH; x++) {
+    const height = 1 + Math.round(6 * Math.exp(-(x % 12) / 5) * (.65 + .35 * Math.sin(x * 1.7) ** 2));
+    for (let y = 0; y < height; y++) lit.add(at(x, 27 - y));
+  }
+  const dots = (cells) => cells.map(([x, y]) => `M${x + .08} ${y + .08}h.84v.84h-.84z`).join("");
+  const strip = (y, test) => dots(Array.from({ length: WIDTH }, (_, x) => [x, y]).filter(([x]) => test(x)));
+  return svg("svg", { class: "cs-dots", viewBox: `0 0 ${WIDTH} 34`, "aria-hidden": "true" },
+    svg("path", { class: "cs-lit", d: dots([...lit].map((cell) => [cell % WIDTH, Math.floor(cell / WIDTH)])) }),
+    svg("path", { class: "cs-red", d: strip(30, (x) => x % 12 === 0) }),
+    svg("path", { class: "cs-green", d: strip(32, (x) => x > 8) + strip(33, (x) => x > 8) }));
+}
+
+function drawCheatSheet(option) {
+  const utility = cheatSheetUtility(option);
+  const row = ([keys, name, details]) => el("div", KEYS[keys] ? "cs-row single" : "cs-row", el("dt", "", ...drawKeys(keys)),
+    el("dd", "", el("strong", "", name), ...(details ? [` ${details}`] : [])));
+  return [
+    el("div", "cs-glass cs-display", drawDisplay("Cheat sheet", `${option.id} ${option.version}`),
+      el("p", "sr", `${option.title} ${option.version}`)),
+    el("div", "cs-groups", ...cheatSheetGroups(option).map(([title, rows]) =>
+      el("div", "cs-group", el("h5", "", title), el("dl", "", ...rows.map(row))))),
+    el("div", "cs-glass cs-utility",
+      el("div", "cs-open", el("h5", "", "UTILITY menu"),
+        el("p", "", el("span", "cs-word", "Hold"), ...drawKeys("menu > knob"),
+          el("span", "cs-how", "Turn past VERSION No. and press to change."))),
+      el("dl", "",
+        el("div", "cs-switches", el("dt", "", "ON or OFF"),
+          el("dd", "", ...utility.switches.flatMap((name) => [el("span", "cs-item", name), " "]))),
+        ...utility.choices.map(([name, values, needs]) =>
+          el("div", "", el("dt", "cs-item", name), el("dd", "", el("strong", "", values), ` ${needs}`)))),
+      el("p", "cs-note", utility.note)),
+  ];
+}
+
+// The sheet as one file: the same drawing, with the rules of style.css it needs.
+function cheatSheetFile(option) {
+  const wanted = /\.cs-|\.sr\b|:root|^\*/;
+  const rules = (list) => [...list].map((rule) => {
+    if (rule.selectorText) return wanted.test(rule.selectorText) ? rule.cssText : "";
+    if (!rule.media) return "";
+    const inner = rules(rule.cssRules);
+    return inner && `@media ${rule.media.mediaText} {\n${inner}\n}`;
+  }).filter(Boolean).join("\n");
+  const css = [...document.styleSheets].map((sheet) => rules(sheet.cssRules)).join("\n");
+  const title = `CDJ-850 button cheat sheet, ${option.title.toLowerCase()} ${option.version}`;
   return `<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(sheet.title)} - ${escapeHtml(sheet.meta)}</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 24px 18px; background: #fff; color: #15171a; font: 14px/1.42 "Helvetica Neue", Arial, sans-serif; }
-    main { max-width: 820px; margin: 0 auto; display: grid; gap: 18px; }
-    header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; padding-bottom: 10px; border-bottom: 2px solid #15171a; }
-    h1 { margin: 0; font-size: 1.5rem; line-height: 1.15; }
-    .meta { margin: 4px 0 0; color: #4b5058; font-size: .92rem; }
-    .print-btn { padding: 8px 16px; border: 2px solid #15171a; border-radius: 7px; background: #fff; color: #15171a; font: inherit; font-weight: 700; cursor: pointer; }
-    .print-btn:hover { background: #eceef1; }
-    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; }
-    .group { display: grid; gap: 6px; align-content: start; break-inside: avoid; }
-    .group.wide { grid-column: 1 / -1; }
-    h2 { margin: 0; font-size: .86rem; letter-spacing: .04em; text-transform: uppercase; color: #4b5058; border-bottom: 1.5px solid #15171a; padding-bottom: 3px; }
-    .note { margin: 0; font-size: .85rem; color: #4b5058; }
-    dl { margin: 0; }
-    .row { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 3px 10px; padding: 5px 0; border-top: 1px solid #d3d6db; }
-    .row:first-child { border-top: 0; }
-    dt { font-weight: 700; overflow-wrap: anywhere; }
-    dd { margin: 0; color: #363b42; overflow-wrap: anywhere; }
-    .utility dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
-    .utility .row { grid-template-columns: auto minmax(0, 1fr); }
-    .utility .row:nth-child(2) { border-top: 0; }
-    .utility dt { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: .9em; }
-    @media (max-width: 640px) {
-      .grid, .utility dl, .row, .utility .row { grid-template-columns: minmax(0, 1fr); }
-      .utility .row:nth-child(2) { border-top: 1px solid #d3d6db; }
-      .print-btn { width: 100%; }
-    }
-    @media print {
-      @page { margin: 11mm; size: auto; }
-      body { padding: 0; font-size: 9pt; line-height: 1.28; }
-      main { max-width: none; gap: 10pt; }
-      .print-btn { display: none; }
-      h1 { font-size: 15pt; }
-      h2 { font-size: 8pt; color: #000; }
-      .meta, .note { font-size: 7.5pt; color: #333; }
-      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10pt 16pt; }
-      .row { font-size: 8pt; padding: 3pt 0; border-top-color: #bbb; }
-      .utility dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16pt; }
-      .utility .row { font-size: 7.5pt; padding: 2.5pt 0; }
-      .utility .row:nth-child(2) { border-top: 0; }
-      dd { color: #222; }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+${css}
+body { max-width: 860px; margin: 0 auto; padding: 16px; background: #fff; }
+@media print { @page { margin: 9mm; } body { max-width: none; padding: 0; } }
+</style>
 </head>
 <body>
-  <main>
-    <header>
-      <div>
-        <h1>${escapeHtml(sheet.title)}</h1>
-        <p class="meta">${escapeHtml(sheet.meta)}</p>
-      </div>
-      <button type="button" class="print-btn" onclick="window.print()">Print / Save PDF</button>
-    </header>
-    <div class="grid">
-      ${groupsHtml}
-    </div>
-    <section class="group utility">
-      <h2>UTILITY menu</h2>
-      <p class="note">${escapeHtml(sheet.utilityNote)}</p>
-      <dl>${renderRows(sheet.utility)}</dl>
-    </section>
-  </main>
+<h1 class="sr">${title}</h1>
+<div class="cs-sheet">${cheatSheetContent.innerHTML}</div>
 </body>
 </html>
 `;
@@ -445,17 +484,8 @@ function cheatSheetHtml(sheet) {
 
 function renderCheatSheet(option) {
   if (cheatSheetUrl) URL.revokeObjectURL(cheatSheetUrl);
-  const sheet = cheatSheetData(option);
-  cheatSheetMeta.textContent = sheet.meta;
-  const grid = el("div", "cheatsheet-grid", ...sheet.groups.map(cheatSheetSection));
-  const utilityList = el("dl", "cheatsheet-utility",
-    ...sheet.utility.map(([item, value]) => el("div", "cheatsheet-row", el("dt", "", item), el("dd", "", value))));
-  const utilitySection = el("div", "cheatsheet-group wide",
-    el("h5", "", "UTILITY menu"),
-    el("p", "cheatsheet-note", sheet.utilityNote),
-    utilityList);
-  cheatSheetContent.replaceChildren(grid, utilitySection);
-  cheatSheetUrl = URL.createObjectURL(new Blob([cheatSheetHtml(sheet)], { type: "text/html;charset=utf-8" }));
+  cheatSheetContent.replaceChildren(...drawCheatSheet(option));
+  cheatSheetUrl = URL.createObjectURL(new Blob([cheatSheetFile(option)], { type: "text/html;charset=utf-8" }));
   cheatSheetDownload.href = cheatSheetUrl;
   cheatSheetDownload.download = `cdj-850-${option.id}-${option.version}-cheatsheet.html`;
   cheatSheet.hidden = false;
