@@ -4,7 +4,7 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 
 ## 1.75 Development build, 2026-12-30
 
-- Shorter pause at the start and end of scrolling track titles (0.6 s instead of 1.5 s).
+- Shorter pause at the start and end of scrolling track titles (1 s instead of 1.5 s).
 - This has only been tried in the emulator so far.
 
 ## 1.74 Development build, 2026-12-30
