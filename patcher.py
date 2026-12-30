@@ -132,7 +132,7 @@ FEATURES = (
         "group": "Better every day",
         "name": "exFAT sticks",
         "mods": ("exfat",),
-        "what": "Browses, plays from and saves to exFAT sticks. Sticks with clusters over 64 KB (usual above 32 GB) have only run in the emulator. Firmware updates still need FAT32.",
+        "what": "Browses, plays from and saves to exFAT sticks, including clusters over 64 KB (common above 32 GB). Firmware updates still need FAT32.",
         "use": "Insert the stick.",
     },
     {
@@ -235,8 +235,7 @@ BUILDS = {
         "version": "1.60",
         "badge": "Work in progress",
         "description": (
-            "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
-            "Some have only run in the emulator."
+            "For trying what's next. Everything in the normal build plus newer mods that still have rough edges."
         ),
         "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
     },
