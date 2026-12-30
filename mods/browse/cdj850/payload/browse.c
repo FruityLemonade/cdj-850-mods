@@ -261,6 +261,79 @@ static int usb_request(u32 selection)
            (selection & 0xFFFFu) == C850_DB_USB_SELECTION;
 }
 
+/* ---- the list a track was loaded from ----
+ *
+ * The player remembers that list twice, and neither memory knows of the order
+ * in word 7: after a sort change the picked row was looked up in the old order,
+ * so the display showed the picked title and the deck played the track that
+ * stood on that row before.
+ *
+ *   the known tracks  the browser client's tracks around the loaded one, by row
+ *                     number. A pick (0x0C038AF8) takes the track from there
+ *                     when the list is the same (16 bytes: type, IDs). They are
+ *                     dropped when a track of another list comes in (0x0C037B62).
+ *   the player's copy the database's results (selection byte 2 = 3 or 4, one
+ *                     per player number), with a compare of its own (0x0C0BC456)
+ *                     that stops at argument word 5.
+ *
+ * player_order is the order of the list at the last pick. A pick in another
+ * order counts as another list, asks the database with the new order, and the
+ * copy and the known tracks of the old order go. Until then TRACK SEARCH stays
+ * in the order the track was loaded from.
+ *
+ * Found by irvingjrrr-debug on the CDJ-350 (cdjs-350-mod,
+ * src/library/right-song); the CDJ-850 also takes the pick from the known
+ * tracks, which browse_pick covers. */
+#define PLAYER_LIST(selection) (((selection) >> 16 & 0xFFu) == 3u || ((selection) >> 16 & 0xFFu) == 4u)
+#define PLAYER_COPIES 5u
+#define STOCK_MEMCMP  C850_FN(C850_MEMCMP, int, (const void *, const void *, u32))
+
+static volatile u8 player_order;
+static volatile u32 copies_renewed;  /* +1 per copy made in a new order */
+
+static void renew_copy(u32 cache, u32 selection, u8 order)
+{
+    static u8 copy_order[PLAYER_COPIES];
+    u32 player = selection >> 24;
+    u32 copy;
+
+    if (player >= PLAYER_COPIES || copy_order[player] == order)
+        return;
+    copy_order[player] = order;
+    copies_renewed++;
+    copy = C850_DB_PLAYER_COPY(cache, player);
+    if (copy && !(copy & 3u))
+        C850_DB_COPY_REQUEST(copy) = 0;  /* empty: stock makes it anew */
+}
+
+/* Pool 0x0C038CF0 (read at 0x0C038B16, a track picked in the browser, and at
+ * 0x0C038B7A before it for one list type). Is the list the known one? */
+int browse_pick(const void *known, const void *list, u32 size)
+{
+    u32 pr = (u32)__builtin_return_address(0);
+    int changed;
+
+    if (pr != C850_BROWSE_PICK_RETURN)
+        return STOCK_MEMCMP(known, list, size);
+    changed = player_order != selected_sort;
+    player_order = selected_sort;
+    return changed ? 1 : STOCK_MEMCMP(known, list, size);
+}
+
+/* Pool 0x0C037C50 (read at 0x0C037B7C, a track of the player's list comes in):
+ * a difference once after a copy was made in a new order. */
+int browse_known_tracks(const void *known, const void *list, u32 size)
+{
+    static u32 seen;
+    u32 now = copies_renewed;
+
+    if (now != seen) {
+        seen = now;
+        return 1;
+    }
+    return STOCK_MEMCMP(known, list, size);
+}
+
 /* Every database request passes the menu cache, which compares the request,
  * the selection's media byte and argument words 1..7. Word 7 is zero in
  * every USB browse request, so it carries the order: a list cached in one
@@ -270,7 +343,14 @@ int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *argu
 {
     request_sort = SORT_DEFAULT;
     if (usb_request(selection)) {
-        request_sort = selected_sort;
+        if (PLAYER_LIST(selection)) {
+            if (!C850_BROWSE_KNOWN_TRACKS)
+                player_order = selected_sort;   /* the first pick has nothing to compare */
+            request_sort = player_order;
+            renew_copy(cache, selection, request_sort);
+        } else {
+            request_sort = selected_sort;
+        }
         arguments[C850_DB_REQUEST_SPARE_ARG] = request_sort;
     }
     return C850_FN(C850_DB_MENU_CACHE, int, (u32, u32, u32, volatile u32 *))

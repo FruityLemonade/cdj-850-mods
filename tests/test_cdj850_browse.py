@@ -273,3 +273,41 @@ def test_short_menu_press_refreshes_the_open_usb_playlist():
     assert call("browse_sort_refresh", 12, 0) == 0
     assert calls == [("queue", 12, 0), ("stock", 0, 1),
                      ("refresh", 0x709, b"\0\1\0\3\0\4" + bytes(34))]
+
+
+def test_a_pick_after_a_new_order_asks_for_the_list_anew():
+    """The rows the player kept from the old order are dropped once; TRACK SEARCH keeps its order until then."""
+    copy, cache, args, known = 0x0DDE2000, 0x0DDE3000, 0x0DDE5000, 0x0DDE5100
+    asked = []
+    mem, sym, _, _ = sort_rig([1, 2, 3])
+    mem.add(0x0C9B0A80, bytes(0x40))
+    mem.put32(cache + 4180 + 4, copy)          # player 1's copy
+
+    def call(name, *values, pr=Sh2a.RET):
+        cpu = StubCpu(mem, {
+            0x0C11008C: lambda cpu: 0,         # memcmp: the same list
+            0x0C0BBABE: lambda cpu: asked.append(mem.u32(args + 7 * 4)) or 0,
+        })
+        cpu.r[15] = 0x0DDF0F00
+        cpu.pr = pr
+        cpu.r[4:4 + len(values)] = values
+        cpu.run(sym(name), pr)
+        return cpu.r[0]
+
+    pick = lambda pr=0x0C038B1C: call("browse_pick", known, known, 16, pr=pr)
+
+    def next_tracks():                         # -> was the copy emptied, were the known rows dropped
+        mem.write(copy + 0xA, b"\x10\x04")
+        call("browse_track_cache", cache, 0x01030301, 0x1004, args)
+        return mem.read(copy + 0xA, 2) == b"\0\0", bool(call("browse_known_tracks", known, known, 16))
+
+    assert next_tracks() == (False, False) and asked == [0]
+    mem.put32(0x0C9B0AA0, known)               # a track is loaded
+    assert pick() == 0
+    mem.write(sym("selected_sort"), b"\x01")
+    assert next_tracks() == (False, False) and asked == [0, 0]
+    assert pick(pr=0x0C038B80) == 0            # the other reader of the pool
+    assert pick() == 1
+    assert pick() == 0
+    assert next_tracks() == (True, True) and asked[-1] == 1
+    assert next_tracks() == (False, False) and asked[-1] == 1

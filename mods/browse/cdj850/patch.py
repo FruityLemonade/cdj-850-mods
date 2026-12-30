@@ -51,6 +51,20 @@ MODS = {
                       index=2, literal=True),
         old=0x0C0BBABE, routine='payload:browse_track_cache',
     ),
+    'browse_pick': PoolRedirect(
+        what='Look a picked track up in the order on the display',
+        target='main', fw_versions=('1.13',),
+        anchor=Anchor(sig=[0x890F, 0xE610, 0xD475, 0xD276, 0x420B, 0x65F3, 0x2008, 0x8B08],
+                      index=3, literal=True),
+        old=0x0C11008C, routine='payload:browse_pick',
+    ),
+    'browse_known_tracks': PoolRedirect(
+        what="Forget the known tracks of the player's list when its order changed",
+        target='main', fw_versions=('1.13',),
+        anchor=Anchor(sig=[0xE610, 0xD42A, 0xD234, 0x420B, 0x65C3, 0x2008, 0x8B0F],
+                      index=2, literal=True),
+        old=0x0C11008C, routine='payload:browse_known_tracks',
+    ),
     'browse_sort_results': PoolRedirect(
         what='Order USB track lists by BPM or key after the stock finalizer',
         target='main', fw_versions=('1.13',),

@@ -117,6 +117,11 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_FINISH_RESULTS  0x0C0BABACu
 #define C850_DB_USB_SELECTION   0x0301u              /* low half of a local USB request's selection */
 #define C850_DB_REQUEST_SPARE_ARG 7u                 /* argument word the menu cache compares, unused by browse requests [emu] */
+#define C850_DB_PLAYER_COPY(cache, player) C850_U32((cache) + 4180u + 4u * (player))  /* the player's copy of a list */
+#define C850_DB_COPY_REQUEST(copy)     C850_U16((copy) + 0xA)
+#define C850_MEMCMP             0x0C11008Cu
+#define C850_BROWSE_KNOWN_TRACKS C850_U32(0x0C9B0AA0)  /* the browser's tracks of the player's list, by row; 0 none */
+#define C850_BROWSE_PICK_RETURN 0x0C038B1Cu            /* after the list compare of a picked track */
 #define C850_DB_RESULTS_COUNT(results) C850_U16((results) + 2)
 #define C850_DB_RESULTS_SORT(results)  C850_U8((results) + 4)
 #define C850_DB_RESULTS_NUMBERED(results) C850_U8((results) + 7)  /* finalizer numbers rows (+0x0A) */
