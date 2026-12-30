@@ -55,15 +55,13 @@ function featureRow(feature) {
   if (feature.emulatorOnly) name.append(el("span", "emu", "Only run in the emulator so far"));
   if (feature.danger) name.append(el("span", "emu danger", feature.danger));
   if (feature.note) name.append(el("span", "emu", feature.note));
-  const use = el("td", "use", feature.use);
-  if (feature.switch) use.append(el("span", "utility", `UTILITY: ${feature.switch}`));
   const cells = stock.builds.map((option) => {
     const has = inBuild(feature, option);
     const cell = el("td", has ? "has" : "has no", has ? "✓ Yes" : "No");
     cell.dataset.label = shortTitle(option);
     return cell;
   });
-  return el("tr", "", name, use, ...cells);
+  return el("tr", "", name, ...cells);
 }
 
 function shortTitle(option) {
@@ -71,8 +69,8 @@ function shortTitle(option) {
 }
 
 function featureGroup([title, features]) {
-  const columns = el("colgroup", "", el("col"), el("col"), ...stock.builds.map(() => el("col", "has")));
-  const heads = ["Feature", "How to use it", ...stock.builds.map(shortTitle)].map((text) => {
+  const columns = el("colgroup", "", el("col"), ...stock.builds.map(() => el("col", "has")));
+  const heads = ["Feature", ...stock.builds.map(shortTitle)].map((text) => {
     const head = el("th", "", text);
     head.scope = "col";
     return head;

@@ -210,27 +210,29 @@ summary { padding: 13px 0; font-weight: 650; cursor: pointer; }
 .follow .button { border-color: #fff; background: #fff; color: var(--ink); }
 .follow .button:hover { background: #dfe3e8; }
 
+/* Clips of the display */
+.display.band { padding-block: clamp(32px, 4vw, 52px); background: var(--paper); }
+.display h2 { margin-bottom: 20px; font-size: 1.5rem; }
+.clips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 20px; margin-bottom: 16px; }
+.clips img { width: 100%; border-radius: 10px; }
+
 /* Feature table */
 .features { background: var(--paper); }
 .group { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 8px 32px; padding-top: 26px; margin-top: 26px; border-top: 2px solid var(--ink); }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-th, td { padding: 13px 16px 13px 0; text-align: left; vertical-align: top; border-bottom: 1px solid #d3d6db; }
+th, td { padding: 10px 16px 10px 0; text-align: left; vertical-align: top; border-bottom: 1px solid #d3d6db; }
 tr:last-child > * { border-bottom: 0; }
 thead th { padding-top: 2px; font-size: .9rem; font-weight: 600; color: var(--soft); }
 tbody th { font-weight: 400; }
 tbody th strong { display: block; }
 tbody th span, tbody td { font-size: .97rem; }
-.utility, .emu { display: block; margin-top: 4px; font-size: .9rem; color: var(--soft); }
-.emu { color: var(--cue); }
+.emu { display: block; margin-top: 4px; font-size: .9rem; color: var(--cue); }
 .danger { color: var(--bad); font-weight: 600; }
 col.has { width: 118px; }
 td.has { font-weight: 600; }
 td.has.no { color: #6a6f78; font-weight: 400; }
-/* keeps the clips below the fold, so they load late, until app.mjs fills the tables */
-@media (scripting: enabled) { #feature-groups:empty { min-height: 2600px; } }
-.clips-title { margin: 44px 0 18px; }
-.clips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; margin-bottom: 20px; }
-.clips img { width: 100%; border-radius: 12px; }
+/* keeps the phase meter picture below the fold, so it loads late, until app.mjs fills the tables */
+@media (scripting: enabled) { #feature-groups:empty { min-height: 1900px; } }
 
 .stock { background: var(--glass); color: #f2f4f6; }
 .stock .lead { color: #c5cad1; }
@@ -255,7 +257,8 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
 
 @media (max-width: 860px) {
   .split { grid-template-columns: minmax(0, 1fr); }
-  .group, .clips { grid-template-columns: minmax(0, 1fr); }
+  .group { grid-template-columns: minmax(0, 1fr); }
+  .clips { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
 }
 @media (max-width: 680px) {
   .hero-grid { grid-template-columns: minmax(0, 1fr); height: auto; padding-top: 26px; }
