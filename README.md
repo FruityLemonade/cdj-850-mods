@@ -76,7 +76,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Quantized loops** | **QUANTIZE**, **QUANTIZE SIZE** | Makes auto beat loops, LOOP IN and LOOP OUT snap to the nearest quantize point of the rekordbox grid, behind or ahead. Loops wrap on the deck's 1.9 ms audio blocks taken straight from the grid, so every pass is within a block of the grid length and loops never drift, however many times they repeat. RELOOP, memory and hot-cue loops get the same. Needs USB tracks analysed in rekordbox. | Enable or disable **QUANTIZE** (`ON`/`OFF`, saved) and choose **1 BEAT**, **1/2 BEAT** or **1/4 BEAT** in **UTILITY > QUANTIZE SIZE**. Temporarily arm or disarm quantize in RAM with **BEAT SELECT + LOOP IN** (`QUANTIZE ON`/`OFF`). |
 | **BPM decimals** | **BPM DECIMALS** | Shows the actual BPM to two decimal places, for example `132.25`, in place of the rekordbox BPM. | Open the **INFO** view on a track with a beat grid. |
 | **INFO screen order** | **INFO ORDER** | Shows the playing BPM, Camelot key and rekordbox rating under the USB track title, for example `128.23 12A *****` (one asterisk per star). With **MASTER TEMPO** off, the key follows the pitch to the nearest semitone. | Press **INFO** on a USB track. The first page shows the title, the combined row and the waveform. Turn the jog for Artist, Rating and Key, then Album and Comment. |
-| **Browse history &amp; sort** | **BROWSE MODS** | Marks rekordbox USB tracks played for more than 20 seconds with `*` in **BROWSE** (up to 1,024 tracks per stick, cleared when the stick is stopped or removed, or the deck is switched off), and sorts the **TRACK** list by BPM or key. | Tap **MENU** in **BROWSE** to cycle **BPM**, **Key** and **Default**, then open the **TRACK** category. |
+| **Browse history &amp; sort** | **BROWSE MODS** | Marks rekordbox USB tracks played for more than a minute with `*` in **BROWSE** (up to 1,024 tracks per stick, cleared when the stick is stopped or removed, or the deck is switched off), and sorts the **TRACK** list by BPM or key. | Tap **MENU** in **BROWSE** to cycle **BPM**, **Key** and **Default**, then open the **TRACK** category. |
 | **Waveform** | **WAVEFORM**, **WAVE PLAYHEAD**, **BEAT GRID** | Replaces the **INFO** page 1 waveform strip with a live zoomed waveform drawn from rekordbox's own analysis where the stick has it. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: 4 s, 8 s, 16 s, whole track. Turn clockwise to zoom back in, down to 2.7 s. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. **BEAT GRID** draws the beats as ticks on the red strip (**OFF**, the default), or the beats and the playhead as the tallest bars in the waveform. Displays differ between decks: try **DECK A** first, and **DECK B** if its bars show gaps. The deck remembers **BEAT GRID** itself, not the stick. **WAVEFORM** set to **OFF** brings back the stock waveform. |
 
 ### Development only: switchable, kinks left to iron out
@@ -120,9 +120,32 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
       <b>Slip mode.</b> A loop roll, then REV. Each time, the track lands where it would have been. Development build only.
     </td>
   </tr>
+  <tr>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-link-still.webp">
+        <img src="web/clip-link.webp" alt="Deck display listing three drives on the computer, then opening one, picking a track and playing it" width="280">
+      </picture><br>
+      <b>Your computer's library.</b> Pick a drive over USBdjLink, then browse and play.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-sort-still.webp">
+        <img src="web/clip-sort.webp" alt="Deck display with the track list, first sorted by BPM and then by key, and a star in front of the track that was played" width="280">
+      </picture><br>
+      <b>Sorted tracks.</b> By BPM or key. The star marks what you've played.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-jump-still.webp">
+        <img src="web/clip-jump.webp" alt="Deck display showing BEAT JUMP +8 and BEAT JUMP -8 while the waveform jumps ahead and back" width="280">
+      </picture><br>
+      <b>Beat Jump.</b> Skip ahead or back on the beat. Development build only.
+    </td>
+  </tr>
 </table>
 
-Recorded in the emulator with a demo track.
+Recorded in the emulator with demo tracks.
 
 ## Play from a computer: USBdjLink
 
