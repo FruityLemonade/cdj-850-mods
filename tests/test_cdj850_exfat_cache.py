@@ -95,15 +95,12 @@ class Hang(AssertionError):
     pass
 
 
-# The firmware the payload calls, per player: name -> address (exfat_fw.c, c850.h, c350.h), and
+# The firmware the payload calls, per player: name -> address (exfat_fw.c, c850.h), and
 # the file and directory slot tables (pointer; the s16 count is behind it).
 PLAYERS = {
     "cdj850": dict(vol_read=0x0C01D0D6, vol_write=0x0C01D0F0, set_errno=0x0C0951BE, set_errno_ret=0x0C09519A,
                    delay_ms=0x0C0CE5E8, part_scan=0x0C098830, irq_save=0x0C0C688A, irq_restore=0x0C0C6894,
                    files=0x0C9E841C, dirs=0x0C9E8424),
-    "cdj350": dict(vol_read=0x0C01D3EA, vol_write=0x0C01D402, set_errno=0x0C08AD50, set_errno_ret=0x0C08AD2E,
-                   delay_ms=0x0C0C2AF0, part_scan=0x0C08E254, irq_save=0x0C0BAF62, irq_restore=0x0C0BAF6C,
-                   files=0x0C9CC1AC, dirs=0x0C9CC1B4),
 }
 VOL, SECTOR0, PATHS, SLOTS, STACK, OTHER = 0x0C816000, 0x0C817000, 0x0C818000, 0x0CA00000, 0x0CB10000, 0x0CC00000
 
@@ -227,8 +224,7 @@ def _site_build(build_id):
 
 BUILDS = {"cdj850": lambda: ("cdj850", ["exfat"]),
           "cdj850-normal": lambda: ("cdj850", _site_build("normal")),
-          "cdj850-development": lambda: ("cdj850", _site_build("development")),
-          "cdj350": lambda: ("cdj350", ["exfat"])}
+          "cdj850-development": lambda: ("cdj850", _site_build("development"))}
 
 
 @pytest.mark.parametrize("build", BUILDS)

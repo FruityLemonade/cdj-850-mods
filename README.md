@@ -117,7 +117,7 @@ The browser checks the SHA-256 of your file to make sure it is the original v1.1
 
 ## Development
 
-This repository holds the mod sources for the CDJ-850 and CDJ-350 (`mods/`: one folder per mod, plus the patching framework `sigpatch.py`, `patch_main.py`, `patch_update.py`, `validate.py`, `payloadbuild.py`, the loader and the shared payload code), their tests (`tests/`), the design notes (`docs/`, start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md)) and the browser patcher (`patcher.py`, `build.py`, `web/`; the builds and the feature list the site shows are in `patcher.py`). The [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator) is where the mods are tried out; this repository needs it only for the live tests.
+This repository holds the mod sources for the CDJ-850 (`mods/`: one folder per mod, plus the patching framework `sigpatch.py`, `patch_main.py`, `patch_update.py`, `validate.py`, `payloadbuild.py`, the loader and the shared payload code), their tests (`tests/`), the design notes (`docs/`, start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md)) and the browser patcher (`patcher.py`, `build.py`, `web/`; the builds and the feature list the site shows are in `patcher.py`). CDJ-350 mods are no longer maintained here and now live in [FruityLemonade/cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods). The [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator) is where the mods are tried out; this repository needs it only for the live tests.
 
 `vendor/` holds copies of emulator code the mods import: `launcher/`, `models/` and `scripts/firmware/`. Do not edit it by hand: `sync_vendor.py` replaces it, and `vendor/UPSTREAM` names the emulator commit.
 
@@ -132,7 +132,7 @@ python3 -m pip install -r requirements-dev.txt
 python3 -m pytest tests
 ```
 
-This runs the static tests. Tests that need the stock firmware, the SH toolchain or the emulator skip with a reason. To run the live tests, which boot the emulator's QEMU (`-M cdj850`, `-M cdj350`), point `CDJ_EMULATOR` at an emulator checkout that has its QEMU build, `extract/` firmware images and `tools/baken`:
+This runs the static tests. Tests that need the stock firmware, the SH toolchain or the emulator skip with a reason. To run the live tests, which boot the emulator's QEMU (`-M cdj850`), point `CDJ_EMULATOR` at an emulator checkout that has its QEMU build, `extract/` firmware images and `tools/baken`:
 
 ```sh
 CDJ_EMULATOR=/path/to/cdj-850-emulator python3 -m pytest tests
@@ -175,4 +175,4 @@ For local development, run `npx wrangler dev --config counter/wrangler.toml --va
 | --- | --- |
 | [USBdjLink](https://github.com/FruityLemonade/USBdjLink) | The computer-side bridge for the USB link: play rekordbox exports from a computer on CDJ-850s over the rear USB-B port |
 | [cdj-850-emulator](https://github.com/FruityLemonade/cdj-850-emulator) | Emulator for the CDJ-850, CDJ-350 and CDJ-400, where the mods are developed and tested |
-| [cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods) | The CDJ-350 browser patcher, built from the mods in this repository |
+| [cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods) | The CDJ-350 mods and browser patcher (maintained separately; no longer kept in this repository) |

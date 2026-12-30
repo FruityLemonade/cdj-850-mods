@@ -182,7 +182,6 @@ def test_high_rate_flac_reads_as_a_bit_exact_16_bit_wav(with_hires, tmp_path, ra
 
 @pytest.mark.parametrize("model, mods", [
     ("cdj850", ["flac"]),                       # the Standard build
-    ("cdj350", ["flac"]), ("cdj350", ["flac", "hires"]),    # shares the decoder; never takes high rates
 ])
 @pytest.mark.parametrize("rate, bits", [(88200, 16), (96000, 24)])
 def test_elsewhere_high_rate_flac_is_refused_and_the_next_file_opens(model, mods, tmp_path, rate, bits):
