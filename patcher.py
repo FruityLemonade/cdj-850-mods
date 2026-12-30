@@ -179,7 +179,7 @@ FEATURES = (
         "name": "BPM and key in track lists",
         "card": "BPM and key in track lists, with key matches marked",
         "mods": ("track_list",),
-        "what": "Shows each track's BPM and key at the right edge. With decks linked, = marks keys that mix with the master. A star for played ones.",
+        "what": "BPM and key at the right edge. With decks linked, = marks keys that mix with the master. Played tracks get a star.",
         "emulatorOnly": True,
     },
     {
