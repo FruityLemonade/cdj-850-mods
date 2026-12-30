@@ -148,8 +148,9 @@ FEATURES = (
         "name": "exFAT sticks",
         "card": "FLAC, 96 and 88.2 kHz files, exFAT sticks",
         "mods": ("exfat",),
-        "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
+        "what": "Browses, plays from and saves to exFAT sticks.",
         "use": "Insert the stick.",
+        "note": "Firmware updates still need a FAT32 stick",
     },
     {
         "group": "Better every day",
