@@ -2,6 +2,18 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.65 Development build, 2026-12-30
+
+- Track lists on a USB stick show the BPM or key they're sorted by in front of each title, such as `128 Title` or `8A Title`.
+- A mark in front of a title tells you what fits the loaded track: `=` the key, `:` the BPM (within 6 % of what's playing), `+` both.
+- Tracks you've already played get a star instead of `*`.
+- Sorting by key now goes around the Camelot wheel.
+- This has only been tried in the emulator so far. It's based on [irvingjrrr-debug's CDJ-350 mods](https://github.com/irvingjrrr-debug/cdjs-350-mod).
+
+## 1.64 Normal build, 2026-12-30
+
+- Nothing you'd notice. It contains the code for the track list marks of development build 1.65, switched off.
+
 ## 1.63 Development build, 2026-12-30
 
 - Everything that's new in normal build 1.62.

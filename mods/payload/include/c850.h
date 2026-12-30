@@ -99,7 +99,10 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_RECORD_SIZE     0x864u
 #define C850_DB_RECORD_ID(rec)  C850_U32((rec) + 0x10)
 #define C850_DB_RECORD_TRACK_COUNT(rec) C850_U16((rec) + 0x16)  /* tracks in the list it loaded from [emu] */
+#define C850_DB_RECORD_BPM_OK(rec) C850_U32((rec) + 0x18)      /* 1 = has a tempo */
+#define C850_DB_RECORD_BPM100(rec) C850_U32((rec) + 0x1C)      /* BPM x 100 [emu] */
 #define C850_DB_RECORD_TITLE(rec) ((rec) + 0x38u)
+#define C850_DB_RECORD_KEY(rec) ((rec) + 0x730u)               /* key text, ASCII */
 #define C850_DB_USB_DRIVE       3u
 #define C850_DB_LOAD_SORT_MENU  0x0C0750D8u
 #define C850_DB_UNMOUNT         0x0C04F2B0u
@@ -139,6 +142,7 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_CURSOR_NEXT     0x0C11D572u                  /* row = next(cursor, &error) */
 #define C850_DB_ROW_COLUMN      0x0C11D5E6u                  /* value = column(row, n, &converted) */
 #define C850_DB_CURSOR_CLOSE    0x0C11D39Cu
+#define C850_DB_KEY_NAME        0x0C085BE0u                  /* 0 = ok: (key ID, &UTF-16 name); the CDJ-350's 0x0C07D14C, word for word */
 
 /* ---- Keys (section 4b.1) ---- */
 #define C850_K0                 C850_U16(0x0CE6CA08) /* held keys, internal words */

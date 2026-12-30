@@ -52,6 +52,7 @@ UNTESTED = (
     "beat_jump",
     "jog_fx",
     "loop_load_reset",
+    "track_list",
 )
 
 # What the site shows about each mod, biggest upgrade over stock first. How to
@@ -175,6 +176,14 @@ FEATURES = (
     },
     {
         "group": "Better every day",
+        "name": "BPM, key and match marks in lists",
+        "card": "BPM, key and match marks in track lists",
+        "mods": ("track_list",),
+        "what": "Shows the BPM or key a list is sorted by. Marks tracks that fit the loaded one: = key, : BPM, + both. Played tracks get a star.",
+        "emulatorOnly": True,
+    },
+    {
+        "group": "Better every day",
         "name": "BPM up to 999",
         "card": "±100% tempo on USB, BPM up to 999",
         "mods": ("bpm999",),
@@ -208,14 +217,14 @@ FEATURES = (
 BUILDS = {
     "normal": {
         "title": "Normal build",
-        "version": "1.62",
+        "version": "1.64",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-850. One small issue is open: the phase meter can flicker.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
         "title": "Development build",
-        "version": "1.63",
+        "version": "1.65",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "

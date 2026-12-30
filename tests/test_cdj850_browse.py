@@ -128,8 +128,9 @@ VALUE = 0x0DDE0F00
 CONTENT = {1: (17400, 5), 2: (10000, 9), 3: (12800, 1)}
 
 
-def sort_rig(row_ids, row_type=0x04, extra_stubs=None):
-    payload = payloadbuild.build(["browse"], "cdj850")
+def sort_rig(row_ids, row_type=0x04, extra_stubs=None, mods=("browse",), content=None):
+    content = content or CONTENT
+    payload = payloadbuild.build(list(mods), "cdj850")
     sym = lambda name: payloadbuild.lookup(payload.symbols, name)
     mem = Memory()
     mem.add(payloadbuild.BASE, payload.blob)
@@ -144,7 +145,7 @@ def sort_rig(row_ids, row_type=0x04, extra_stubs=None):
 
     def query(cpu):
         state["calls"].append(("query", cpu.r[4], cpu.r[5]))
-        state["rows"] = sorted(CONTENT)
+        state["rows"] = sorted(content)
         return 0x5000
 
     def next_row(cpu):
@@ -152,7 +153,7 @@ def sort_rig(row_ids, row_type=0x04, extra_stubs=None):
 
     def column(cpu):
         row, col = cpu.r[4], cpu.r[5]
-        value = {0: row, 8: CONTENT[row][0], 0x14: CONTENT[row][1]}[col]
+        value = {0: row, 8: content[row][0], 0x14: content[row][1]}[col]
         mem.put32(VALUE + col * 4, value)
         mem.write(cpu.r[6], b"\0")
         return VALUE + col * 4
@@ -311,3 +312,131 @@ def test_a_pick_after_a_new_order_asks_for_the_list_anew():
     assert pick() == 0
     assert next_tracks() == (True, True) and asked[-1] == 1
     assert next_tracks() == (False, False) and asked[-1] == 1
+
+
+# ---- track_list: BPM, key and match marks ----
+
+TRACK_LIST = ("browse", "info_order", "track_list")
+KEY_NAMES = {1: "9A", 2: "Am", 3: "2B", 4: "?"}       # Am = 8A
+# at 128.00 in 8A: 21 fits in both, 22 only in key, 23 only in BPM, 24 in neither, 25 has no values
+MIXED = {20: (12800, 2), 21: (13500, 1), 22: (10000, 1), 23: (12100, 3), 24: (10000, 3), 25: (0, 0), 26: (12800, 4)}
+KEY_TEXT = 0x0DDE0E00
+
+
+def list_rig(mods=TRACK_LIST):
+    state = {}
+
+    def key_name(cpu):
+        text = KEY_NAMES.get(cpu.r[4])
+        if text:
+            cpu.mem.write(KEY_TEXT, (text + "\0").encode("utf-16-be"))
+        cpu.mem.put32(cpu.r[5], KEY_TEXT if text else 0)
+        return 0 if text else 1
+
+    mem, sym, call, rig = sort_rig(list(MIXED), mods=mods, content=MIXED, extra_stubs={
+        0x0C0D1F14: lambda cpu: state.get("pitch", 0),  # command 9, the pitch the deck plays at
+        0x0C085BE0: key_name, 0x0C073F7C: lambda cpu: RECORD,
+        0x0C0C688A: lambda cpu: 0, 0x0C0C6894: lambda cpu: None})
+    mem.add(0x0CE6C900, bytes(0xA00))
+    state["calls"] = rig["calls"]
+    mem.add(0x0C0E4CF4, (0x0C0D1F14).to_bytes(4, "big"))
+    mem.add(0x0CE49F54, bytes(4))
+    mem.add(0x0C9D1D96, b"\0\1")
+    mem.add(RECORD, bytes(0x864))
+    mem.write(0x0CE6D252, b"\x02")                     # USB source
+    mem.write(0x0CE6D0FD, b"\x01")                     # BROWSE
+    mem.put32(RECORD + 0x10, 20)
+    mem.put32(RECORD + 0x18, 1)
+    mem.put32(RECORD + 0x1C, 12800)
+    mem.write(RECORD + 0x730, b"Am\0")
+    mem.put32(sym("history_generation"), mem.u32(sym("mount_generation")))
+
+    def title(track, text="T"):
+        mem.put32(ROW, track)
+        mem.write(ROW + 0x14, (text + "\0").encode("utf-16-be"))
+        mem.put32(REGS, 0x04)
+        mem.put32(REGS + 7 * 4, ROW + 0x14)
+        call("browse_mark_title", REGS, 0)
+        return mem.read(mem.u32(REGS + 7 * 4), 24).decode("utf-16-be").split("\0", 1)[0]
+
+    def titles():
+        return [title(track) for track in MIXED]
+
+    def show(order):
+        mem.write(sym("selected_sort"), bytes([order]))
+        call("browse_track_cache", 0x0CE4A3B4, 0x00010301, 0x1105, 0x0DDF0800)
+        for i in range(len(MIXED)):
+            mem.write(INDEX + i * 2, i.to_bytes(2, "big"))
+        call("browse_sort_results", RESULTS)
+        return [list(MIXED)[i] for i in index_of(mem, len(MIXED))]
+
+    return mem, sym, call, state, title, titles, show
+
+
+def test_titles_show_the_sort_value_and_what_fits_the_loaded_track():
+    mem, sym, call, state, title, titles, show = list_rig()
+    show(0)
+    assert titles() == ["T", "+T", "=T", ":T", "T", "T", ":T"]
+    show(1)
+    assert titles() == ["128 T", "+135 T", "=100 T", ":121 T", "100 T", "T", ":128 T"]
+    # around the wheel, then keys with other names, then tracks without a key
+    assert show(2) == [23, 24, 20, 21, 22, 26, 25]
+    assert titles() == ["8A T", "+9A T", "=9A T", ":2B T", "2B T", "T", ":T"]
+    state["pitch"] = -600                               # the mark follows the tempo slider
+    call("browse_playback_tick", REGS, 0)
+    assert title(21) == "=9A T"
+
+
+def test_the_stick_is_read_once_per_mount():
+    mem, sym, call, state, title, titles, show = list_rig()
+    show(0)
+    show(0)
+    assert len(state["calls"]) == 1
+    call("browse_mount_export", 3)
+    mem.put32(sym("history_generation"), mem.u32(sym("mount_generation")))
+    assert title(21) == "T"                             # nothing of the stick before
+    show(0)
+    assert len(state["calls"]) == 2 and title(21) == "+T"
+
+
+def test_a_played_track_gets_the_panel_star():
+    mem, sym, call, state, title, titles, show = list_rig()
+    show(1)
+    slot = sym("played") + (21 & 1023) * 8
+    mem.put32(slot, 21)
+    mem.put32(slot + 4, 60000)
+    assert title(21) == "\u0526+135 T"
+
+
+@pytest.mark.parametrize("row, expected", [
+    (b"SAME", b"\x04SAME"), (b"+128 SAME", b"\x04+128 SAME"), (b"\x04+128 SAME", b"\x04+128 SAME"),
+    (b"=12A SAME", b"\x04=12A SAME"), (b"OTHER", b"OTHER"), (b"+128 SAM", b"+128 SAM"), (b"SA", b"SA")])
+def test_the_open_row_gets_its_star_in_front_of_the_label(row, expected):
+    mem, sym, call, state, title, titles, show = list_rig()
+    mem.add(0x0C9D0AF8, b"\0\0\0\1")
+    mem.add(0x0C1E108C, b"\0")
+    mem.add(MATRIX, bytes(3 * 0x105))
+    mem.write(0x0CE6D25A, b"\x01")
+    mem.put32(0x0CE6C940, 0x80000)
+    mem.write(0x0CE6D25F, b"\x03")
+    mem.write(RECORD + 0x38, b"SAME\0")
+    mem.write(MATRIX, bytes([0x25, 0x5A, 0, 0, len(row)]) + row)
+    for ms in (0, 30000, 60000, 60010):
+        mem.put32(0x0CE49F54, ms)
+        call("browse_playback_tick", REGS, 0)
+    assert mem.read(MATRIX + 5, mem.read(MATRIX + 4, 1)[0]) == expected
+
+
+def test_nothing_of_this_without_the_track_list_mod():
+    mem, sym, call, state, title, titles, show = list_rig(("browse", "info_order"))
+    show(0)
+    assert not state["calls"] and set(titles()) == {"T"}
+    assert show(2) == [25, 21, 22, 20, 23, 24, 26]      # by key ID, as before
+
+
+@pytest.mark.parametrize("bpm, playing, fit", [
+    (12800, 12800, 1), (13568, 12800, 1), (13569, 12800, 0), (12032, 12800, 1), (12031, 12800, 0),
+    (0, 12800, 0), (12800, 0, 0)])
+def test_bpms_that_fit(bpm, playing, fit):
+    _, _, call, _ = sort_rig([1])
+    assert call("browse_bpm_fits", bpm, playing) == fit
