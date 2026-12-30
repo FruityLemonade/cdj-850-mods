@@ -2,6 +2,12 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.69 Development build, 2026-12-30
+
+- Track lists show titles and the letter of the key in the display's small capitals, so about 14 characters of a title fit instead of 9. Digits, punctuation and accented letters stay large, because the display has no small ones.
+- The mark for a key that mixes with the master deck's is now a `!` in front of the key instead of a second line.
+- This has only been tried in the emulator so far.
+
 ## 1.68 Development build, 2026-12-30
 
 - The mark for a key that mixes with the master deck's is now a second line in front of the key instead of `=`. It takes less room, so more of the title fits.

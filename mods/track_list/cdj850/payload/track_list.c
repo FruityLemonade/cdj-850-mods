@@ -8,10 +8,11 @@
  * in the display pass before the rows are sent, that becomes the row the panel
  * gets: the title cut to the dots that are left, blank codes up to the next
  * column, '|' (one column of dots, the full height of the text), the BPM, '|',
- * the key. On the USB link a second '|' in front of the key is the mark: it
- * takes 2 dots, less than any other character that shows. The panel draws the
- * characters itself, in a font where they differ in width, so the cut and the
- * blanks go by that font (advance()).
+ * the key. On the USB link a '!' in front of the key is the mark; it takes 2
+ * dots. The panel draws the characters itself, in a font where they differ in
+ * width, so the cut and the blanks go by that font (advance()). Its codes
+ * 0x81..0x9C are small capitals and brackets, mostly 3 dots wide and not 5: titles
+ * and the key's letter use those (small()). There are no small digits.
  *
  * The panel would scroll a row that is too long as a whole, columns included.
  * These rows always fit, so the title under the cursor is moved here instead.
@@ -25,6 +26,7 @@
 #define DIGIT 6u            /* digits, A, B and the star: 5 dots + 1 */
 #define BAR 2u
 #define CELL (3u * DIGIT)   /* "128", "12A" */
+#define KEY_CELL (2u * DIGIT + 4u)  /* its letter is a small one */
 #define BLANK1 0xADu        /* no dots, 1 wide */
 #define STAR 0x04u
 #define ROW_FLAGS C850_U8(0x0C9D0B14)   /* bits 5..7: that row's cursor has rested for a second */
@@ -79,6 +81,23 @@ static u32 advance(u8 c)
     return c >= 0x0Fu && c < 0x20u ? 0 : 6;
 }
 
+/* A character as the list shows it: small capitals where the panel has them.
+ * Accented letters only exist in the large font, so those become large capitals. */
+static u8 small(u8 c)
+{
+    if (c >= 'a' && c <= 'z')
+        return (u8)(c - 'a' + 0x81u);
+    if (c >= 'A' && c <= 'Z')
+        return (u8)(c - 'A' + 0x81u);
+    if (c == '[')
+        return 0x9Bu;
+    if (c == ']')
+        return 0x9Cu;
+    if (c >= 0xE0u && c < 0xFFu && c != 0xF7u)
+        return (u8)(c - 0x20u);
+    return c;
+}
+
 /* "[star]|[=]128|8A|Title", as title_label writes it, into its parts. */
 static int take_row(struct column_row *r, const volatile u8 *text, u32 length)
 {
@@ -105,10 +124,10 @@ static int take_row(struct column_row *r, const volatile u8 *text, u32 length)
     }
     for (k = 0; k < 3u; k++) {
         r->bpm[k] = cell[0][k];
-        r->key[k] = cell[1][k];
+        r->key[k] = small(cell[1][k]);
     }
     for (n = 0; i < length && n < TITLE_MAX; i++)
-        r->title[n++] = text[i];
+        r->title[n++] = small(text[i]);
     r->length = (u8)n;
     return 1;
 }
@@ -141,13 +160,18 @@ static u32 put_blank(u8 *out, u32 n, u32 dots)
     return n;
 }
 
-static u32 put_cell(u8 *out, u32 n, const u8 *cell)
+/* A cell's characters, right-aligned in `dots`. */
+static u32 put_cell(u8 *out, u32 n, const u8 *cell, u32 dots)
 {
     u32 i;
 
-    n = put(out, n, '|');
     for (i = 0; i < 3u; i++)
-        n = cell[i] ? put(out, n, cell[i]) : put_blank(out, n, DIGIT);
+        if (cell[i])
+            dots -= advance(cell[i]);
+    n = put_blank(out, n, dots);
+    for (i = 0; i < 3u; i++)
+        if (cell[i])
+            n = put(out, n, cell[i]);
     return n;
 }
 
@@ -155,7 +179,7 @@ static u32 put_cell(u8 *out, u32 n, const u8 *cell)
 static int draw_row(struct column_row *r, volatile u8 *row, u32 from, int link)
 {
     /* the last column's blank dots lie beyond the edge */
-    u32 room = ROW_DOTS + 1u - 2u * (BAR + CELL) - (link ? BAR : 0u);
+    u32 room = ROW_DOTS + 1u - (BAR + CELL) - (BAR + KEY_CELL) - (link ? BAR : 0u);
     u8 out[DRAWN_MAX];
     u32 n = 0, i, w;
 
@@ -171,12 +195,12 @@ static int draw_row(struct column_row *r, volatile u8 *row, u32 from, int link)
         room -= w;
     }
     n = put_blank(out, n, room);
-    n = put_cell(out, n, r->bpm);
+    n = put(out, n, '|');
+    n = put_cell(out, n, r->bpm, CELL);
     n = put(out, n, '|');
     if (link)
-        n = r->mark ? put(out, n, '|') : put_blank(out, n, BAR);     /* a mark doubles the line */
-    for (w = 0; w < 3u; w++)
-        n = r->key[w] ? put(out, n, r->key[w]) : put_blank(out, n, DIGIT);
+        n = r->mark ? put(out, n, '!') : put_blank(out, n, BAR);
+    n = put_cell(out, n, r->key, KEY_CELL);
     for (w = 0; w < n; w++)
         row[5u + w] = r->drawn[w] = out[w];
     row[4] = r->drawn_length = (u8)n;
@@ -192,7 +216,7 @@ void track_list_star(const volatile u8 *title)
     for (r = 0; r < ROWS; r++) {
         if (!rows[r].shown || rows[r].star)
             continue;
-        for (i = 0; i < rows[r].length && title[i] == rows[r].title[i]; i++)
+        for (i = 0; i < rows[r].length && small(title[i]) == rows[r].title[i]; i++)
             ;
         if (i && i == rows[r].length && !title[i])
             rows[r].star = 1;

@@ -508,9 +508,19 @@ def test_a_played_track_gets_the_panel_star():
     assert title(21) == "\u0526|=135|9A|T"
 
 
+SMALL = dict(zip(range(0x81, 0x9B), "ABCDEFGHIJKLMNOPQRSTUVWXYZ")) | {0x9B: "[", 0x9C: "]"}
+
+
 def advance(c):
     """The panel's character widths, measured from the panel_probe video."""
-    return {" ": 3, "|": 2, "\xad": 1, "i": 4, "l": 4, "I": 4, "c": 5, "k": 5, "j": 5, ".": 3, "'": 3}.get(c, 6)
+    if ord(c) in SMALL:
+        return {"E": 3, "F": 3, "I": 2, "J": 5, "N": 5, "Q": 5, "S": 3, "[": 3, "]": 3}.get(SMALL[ord(c)], 4)
+    return {" ": 3, "|": 2, "!": 2, "\xad": 1, "I": 4, ".": 3, "'": 3, "(": 4, ")": 4}.get(c, 6)
+
+
+def read(text):
+    """Small capitals as lower case, large ones as they are."""
+    return "".join(SMALL[ord(c)].lower() if ord(c) in SMALL else c for c in text)
 
 
 def row_rig():
@@ -551,41 +561,44 @@ def test_bpm_and_key_stand_in_columns_at_the_right_edge():
     fill(1, "\x04|=98|12B|Icicle", True)
     fill(2, "|||T")
     tick(0)
-    assert row(0).startswith("Billie Je") and row(1).startswith("\x04Icicle")
-    assert [bars(row(r)) for r in range(3)] == [[53, 73, 93]] * 3   # 92 dots and the last blank one
-    assert row(0).endswith("|128|  8A") and row(1).endswith("|  98|12B")
+    assert read(row(0)).startswith("billie jean (s") and read(row(1)).startswith("\x04icicle")
+    assert [bars(row(r)) for r in range(3)] == [[55, 75, 93]] * 3   # 92 dots and the last blank one
+    assert read(row(0)).endswith("|128|  8a") and read(row(1)).endswith("|  98|12b")
     tick(20)
-    assert bars(row()) == [53, 73, 93]
+    assert bars(row()) == [55, 75, 93]
     peer(mem, sym, 16, at=20)                           # a master deck: the keys get room for the mark
     tick(40)
-    assert [bars(row(r)) for r in range(3)] == [[51, 71, 93], [51, 71, 73, 93], [51, 71, 93]]
-    assert row(1).endswith("|  98||12B") and row(0).endswith("|128|\xad\xad  8A")    # a mark doubles the line
+    assert [bars(row(r)) for r in range(3)] == [[53, 73, 93]] * 3
+    assert read(row(1)).endswith("|  98|!12b") and read(row(0)).endswith("|128|\xad\xad  8a")
     fill(0, "FOLDER")
     tick(60)
     assert row() == "FOLDER"
+    fill(0, "|128|8A|Für Ænima [7] é")                  # no small digits and accents
+    tick(80)
+    assert read(row()).startswith("fÜr Ænima [7]") and "\x9b7\x9c" in row()
 
 
 def test_a_long_title_moves_under_the_resting_cursor():
     mem, sym, fill, tick, row = row_rig()
-    text = "|128|8A|Billie Jean Live"
+    text = "|128|8A|Billie Jean Live 1983"
     fill(0, text, True)
     tick(0)
     tick(5000)
-    assert row().startswith("Billie Je")
+    assert read(row()).startswith("billie jean")
     mem.write(0x0C9D0B14, b"\x20")                      # the panel may scroll row 1 now
     seen = []
     for ms in range(5000, 14000, 20):
         tick(ms)
-        assert bars(row()) == [53, 73, 93]
-        name = row().split("|")[0].rstrip(" \xad")
+        assert bars(row()) == [55, 75, 93]
+        name = read(row()).split("|")[0].rstrip(" \xad")
         if not seen or seen[-1] != name:
             seen.append(name)
-    assert seen[:3] == ["Billie Jea", "illie Jean", "llie Jean"]
-    assert "ean Live" in "|".join(seen) and seen.count("Billie Jea") > 1
+    assert seen[:3] == ["billie jean live", "illie jean live", "llie jean live"]
+    assert "live 1983" in "|".join(seen) and seen.count("billie jean live") > 1
     mem.write(0x0C9D0B14, b"\0")
     fill(0, text)
     tick(14000)
-    assert row().startswith("Billie Je")
+    assert read(row()).startswith("billie jean")
 
 
 @pytest.mark.parametrize("row_text, starred", [
@@ -599,7 +612,7 @@ def test_the_open_row_gets_its_star(row_text, starred):
     assert row()[0] != "\x04"
     tick(60000)
     tick(60010)
-    assert (row()[0] == "\x04") == starred and bars(row()) == [53, 73, 93]
+    assert (row()[0] == "\x04") == starred and bars(row()) == [55, 75, 93]
 
 
 def test_nothing_of_this_without_the_track_list_mod():
