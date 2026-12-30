@@ -143,5 +143,6 @@ Most changes need no new design. If yours does, build it from what is in [`web/s
 - **Font:** Archivo, from the file in `web/`. No fonts, scripts or trackers from other sites; the patching engine is the one exception.
 - **Pictures** of the display are WebP, 1280 × 480, from the emulator, and the caption says so. Give each an `alt` text that says what it shows.
 - **Animations** of the display (`web/clip-*.webp`, `web/phase.webp`) are WebP, 800 × 300, under about 300 KB each. Each shows one feature, loads only when scrolled to, and has a `-still.webp` for visitors who prefer reduced motion. Only add one if the change is easy to see on the display, and say in the caption if the feature is only in the development build.
+- **The cheat sheet** after the download draws every shortcut with the deck's own keys. A new shortcut or UTILITY item needs a row in `cheatSheetGroups` or `cheatSheetUtility` in [`web/app.mjs`](../web/app.mjs), and a key that isn't there yet goes in `KEYS`. The printed sheet has to fit on one page.
 - **Phones:** everything has to work at 390 pixels wide, with no sideways scrolling.
 - **Icons and boxes:** none added for looks. If a section needs a box to stand out, shorten the text first.
