@@ -67,7 +67,8 @@ def pos_ms(pos):
 
 
 def ref_target(e, pos, beats, base=None, w=0, total=None):
-    """Target block for `beats` from block `pos`, or a WHY_* code (int < 10)."""
+    """Target block for `beats` from block `pos`, or a WHY_* code (int < 10). In 1/40 blocks a
+    millisecond is 21; at one tempo a beat is exact, across a tempo change the grid's times count."""
     n = max(0, min(1000, (len(e) + 500 * w if total is None else total) - 500 * w))
     base = (e[0][1] + 5) // 10 if base is None else base
     ms = pos_ms(pos)
@@ -81,11 +82,17 @@ def ref_target(e, pos, beats, base=None, w=0, total=None):
         return WHY_GRID
     if t[i + 1] <= t[i]:
         return WHY_GRID
-    f = (((ms - t[i]) << 16) + ((t[i + 1] - t[i]) >> 1)) // (t[i + 1] - t[i])
+    d = (t[i + 1] - t[i]) * 21
+    f = (min(max(pos * 40 - t[i] * 21, 0), d) * 65535) // d
     j = i + beats
     if j < 0 or j + 1 >= n:
         return WHY_RANGE
-    return blk(t[j] + ((f * (t[j + 1] - t[j]) + 0x8000) >> 16))
+    want = t[j] * 21 + ((f * (t[j + 1] - t[j]) * 21 + 0x8000) >> 16)
+    if len({x[1] for x in e[min(i, j):max(i, j) + 1]}) == 1:
+        exact = pos * 40 + (1 if beats > 0 else -1) * ((abs(beats) * 126000000 + e[i][1] // 2) // e[i][1])
+        if abs(exact - want) <= 42:
+            want = exact
+    return (want + 20) // 40
 
 
 def blk_round(t):

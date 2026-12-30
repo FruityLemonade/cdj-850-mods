@@ -57,6 +57,8 @@ class Deck:
         mem.add(tq.NEXT_SECTOR, bytes(4))
         tq._stubs(mem, log)                                  # ring_sector_to_frame from the table
         tq._ring(mem, first_frame=0)                         # ring sector s holds frame s
+        _stub(mem, 0x0C0C688A, "rts\nmov #0,r0")             # irq_save_mask
+        _stub(mem, 0x0C0C6894, "rts\nnop")                   # irq_restore
         _stub(mem, 0x0C015B18, "rts\nnop")                   # audio_clear_loop_segments
         _stub(mem, 0x0C0DD492, "rts\nmov #0,r0")             # the key word's stock function
         # isr_loop_out_reached: wrap when the play sector's frame (the sector here) is past out
@@ -109,6 +111,13 @@ class Deck:
             self.mem.put32(READ_PTR, RING + s * 0x930)
             self.mem.write(PLAY_SEC, struct.pack(">H", s))
             self.stock_wraps += 1
+
+    def play_block(self):
+        """A whole interrupt with the hook at its entry; the block that was played."""
+        self.call("quant_loops_feed")
+        played = self.pos()
+        self.block()
+        return played
 
     def arm(self, i, s, q):
         """An auto loop's block loop at grid point (i, s), q/16 beats (quant_loops_set_block_loop)."""
@@ -538,3 +547,54 @@ def test_beat_resize_makes_the_block_loop(label, in_beat, beats, frac):
     assert (sym("blk_in"), sym("blk_num"), sym("blk_den")) == (b[0],) + g.block_len(in_beat, 0, q)
     if label.startswith("120"):
         assert want != stock                                  # the grid length, not CA90 / 8
+
+
+@needs_toolchain
+def test_resized_loop_keeps_the_part_of_a_block():
+    """A loop made longer or shorter while it plays: the pass under way began a part of a block
+    after its first block. Its end keeps that part, and the play is not moved by the resize."""
+    d = Deck(const_grid(128.0))
+    b = d.arm(20, 4, 32)
+    d.call("quant_loops_loop_tick")
+    d.put_pos(b[0])
+    d.run_passes(5)
+    unit = 40 * b[3]
+    begun = b[1] * b[3]
+    for _ in range(5):                                         # the remainder after five wraps
+        begun = (b[2] + begun) % unit
+    for q in (16, 32, 64):
+        c = d.g.point_loop(20, 4, q)
+        d.records(c[0] // 7, d.g.out_frame(c))
+        pos = d.pos()
+        d.call("quant_loops_loop_tick")
+        assert d.pos() == pos
+        assert d.sym("blk_next") == c[0] + (c[2] + begun) // unit
+    d.block()
+    assert d.pos() == pos + 1 and d.sym("blk_realigns") == 0
+
+
+@needs_toolchain
+@pytest.mark.parametrize("late", [-60, -7, 0, 9, 80])
+def test_first_pass_of_a_loop_set_by_hand(late):
+    """LOOP OUT `late` blocks after the point it is snapped to. The player jumps to the in at once;
+    the play goes on to the out, or starts as far past the in as it was past the out."""
+    d = Deck(const_grid(128.0))
+    b = d.arm(20, 0, 64)
+    d.mem.write(payloadbuild.lookup(d.p.symbols, "qb_by_hand"), b"\xfa")
+    d.mem.write(LOOP_ACTIVE, b"\0")
+    length, out = L(b), d.sym("blk_next")
+    at = out + late
+    d.put_pos(at - 1)
+    d.play_block()                                             # the last block before the key
+    d.mem.write(LOOP_ACTIVE, b"\x01")
+    d.put_pos(b[0] // 7 * 7)                                   # the player's jump to the in frame
+    first = d.play_block()
+    assert first == (at if late < 0 else b[0] + late)
+    n = 0
+    while d.sym("blk_wraps") < 1:
+        d.play_block()
+        n += 1
+    # from the key to the wrap: up to the out, or the rest of the first repeat
+    assert abs(n + 1 - ((-late) if late < 0 else length - late)) <= 1
+    d.put_pos(b[0] // 7 * 7)                                   # RELOOP later on: stock's entry, not ours
+    assert d.play_block() == b[0] // 7 * 7

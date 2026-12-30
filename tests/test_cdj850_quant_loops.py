@@ -635,6 +635,8 @@ def _stubs(mem, log):
     def put(addr, ops, lits=()):
         code = struct.pack(">%dH" % len(ops), *ops) + b"".join(struct.pack(">I", v) for v in lits)
         mem.add(addr, code)
+    put(0x0C0C688A, [0x000B, 0xE000])          # irq_save_mask
+    put(0x0C0C6894, [0x000B, 0x0009])          # irq_restore
     # FUN_0C073954 (track -> slot): return the track
     put(0x0C073954, [0x000B, 0x6043])
     # FUN_0C00586C (sector -> track): 1
