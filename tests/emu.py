@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Helpers for the tests that boot the emulator (QEMU, cdj850/cdj350 machines).
+"""Helpers for the tests that boot the emulator (QEMU, cdj850 machine).
 
 The emulator is not part of this repository. Point CDJ_EMULATOR at a
 cdj-850-emulator checkout (with its QEMU build, extract/ firmware images and
@@ -25,7 +25,7 @@ EMU = Path(os.environ["CDJ_EMULATOR"]).resolve() if os.environ.get("CDJ_EMULATOR
 
 
 def qemu_eb():
-    """The big-endian SH4 QEMU (cdj850 and cdj350 machines), or None."""
+    """The big-endian SH4 QEMU (cdj850 machine), or None."""
     candidates = [
         os.environ.get("GUI_QEMU", ""),
         os.path.join(os.environ["QEMU_EB_BUILD"], "qemu-system-sh4eb") if os.environ.get("QEMU_EB_BUILD") else "",

@@ -145,22 +145,6 @@ def test_region_ends_below_the_cd_sector_ring():
     assert L.MAX_PAYLOAD == L.CDJ850_STARTUP.max_payload
 
 
-def test_cdj350_keeps_its_own_region_end():
-    """The CDJ-350 shares the stub and REGION but keeps the old end: its stub writes the
-    guard at 0x0DF6FFFC, and the CDJ-850 header is refused there."""
-    from players.cdj350 import LOADER_STARTUP as S350
-    assert S350.region_end == 0x0DF70000 and S350.guard_hi_addr == 0x0DF6FFFC
-    code = L.stub(0x40, startup=S350)
-    assert struct.unpack_from(">I", code, L.POOL + 12)[0] == 0x2DF6FFFC
-    data = L.blob(b"payload!", startup=S350)
-    assert struct.unpack_from(">2I", data, 0x10) == (0x0DF70000, 0x0DF6FFFC)
-    assert L.check_blob(data, startup=S350) == []
-    assert "header fields" in L.check_blob(data)[0]
-    with pytest.raises(L.LoaderError, match="does not fit"):
-        L.blob(bytes(S350.max_payload + 1), startup=S350)
-    L.blob(bytes(S350.max_payload + 1))      # fits the CDJ-850's larger region
-
-
 def test_check_ram():
     region = bytearray(L.REGION_END - L.REGION)
     data = L.blob(b"payload!")

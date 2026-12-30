@@ -2,16 +2,18 @@
 
 Optional changes to the CDJ-850 firmware, each with a folder of its own under
 `mods/` (see [adding a mod](#adding-a-mod)). Every mod is off until you switch
-it on. All of them target CDJ-850 MAIN 1.13.
+it on. All of them target CDJ-850 MAIN 1.13 (CDJ-350 mods are no longer
+maintained here and now live in
+[FruityLemonade/cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods)).
 
 | mod | what it does |
 |---|---|
 | [`tempo_wide`](../mods/tempo_wide/cdj850/patch.py) | WIDE tempo on USB: TEMPO cycles ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 %, and enables overflow-safe WIDE pitch scaling on USB. |
-| [`bpm999`](../mods/bpm999/README.md) | BPM up to 999: the beat-grid clamp goes from 180.0 to 999.0, and the pitched BPM shows up to 999. Also on the CDJ-350 (with BPM LOCK's master BPM). |
+| [`bpm999`](../mods/bpm999/README.md) | BPM up to 999: the beat-grid clamp goes from 180.0 to 999.0, and the pitched BPM shows up to 999. |
 | [`bpm_decimals`](../mods/bpm_decimals/README.md) | The actual BPM with two decimals in place of the rekordbox BPM in the INFO view (tracks with a grid). |
-| [`quant_loops`](../mods/quant_loops/README.md) | Loops snap to the nearest quantize point of the rekordbox grid (behind or ahead; UTILITY > `QUANTIZE` ON/OFF and `QUANTIZE SIZE`: 1, 1/2 or 1/4 beat, saved to USB): auto beat loops, LOOP IN and LOOP OUT (USB tracks with a grid). On the CDJ-850 the loop wraps to the 84-sample feeder block (1.9 ms) from the grid, so every pass is within a block of the grid length and the loop never drifts; RELOOP, memory and hot-cue loops get the same. BEAT SELECT + LOOP IN arms/disarms quantize in RAM (not saved; requires UTILITY `QUANTIZE` ON). Also on the CDJ-350 (block loops too), where UTILITY has QUANTIZE ON/OFF and Q SIZE (1, 1/2, 1/4 beat) after `Ver`. |
-| [`info_order`](../mods/info_order/README.md) | INFO screens in the order Track, `128.23 12A *****` (actual BPM, Camelot key, track rating as asterisks), waveform / Artist, Rating, Key / Album, Comment (USB tracks). On the CDJ-350: `Title - Artist`, `128.23 8A`, `RATING ****` on the INFO rotary. |
-| [`browse`](../mods/browse/README.md) | Played markers and BPM or key order in the rekordbox USB browser. Also on the CDJ-350 (order in UTILITY > SORT). |
+| [`quant_loops`](../mods/quant_loops/README.md) | Loops snap to the nearest quantize point of the rekordbox grid (behind or ahead; UTILITY > `QUANTIZE` ON/OFF and `QUANTIZE SIZE`: 1, 1/2 or 1/4 beat, saved to USB): auto beat loops, LOOP IN and LOOP OUT (USB tracks with a grid). On the CDJ-850 the loop wraps to the 84-sample feeder block (1.9 ms) from the grid, so every pass is within a block of the grid length and the loop never drifts; RELOOP, memory and hot-cue loops get the same. BEAT SELECT + LOOP IN arms/disarms quantize in RAM (not saved; requires UTILITY `QUANTIZE` ON). |
+| [`info_order`](../mods/info_order/README.md) | INFO screens in the order Track, `128.23 12A *****` (actual BPM, Camelot key, track rating as asterisks), waveform / Artist, Rating, Key / Album, Comment (USB tracks). |
+| [`browse`](../mods/browse/README.md) | Played markers and BPM or key order in the rekordbox USB browser. |
 | [`loop_resize`](../mods/loop_resize/README.md) | While a loop plays, CUE/LOOP CALL < halves it and CALL > doubles it (grid aware); doubling or first-half halving mid-playback continues smoothly without resetting to Loop-In, while halving past the new out wraps immediately to Loop-In; outside a loop CALL works as stock. |
 | [`loop_load_reset`](../mods/loop_load_reset/README.md) | In the patcher's development build. Stock fix: loading a track clears the previous track's loop, so RELOOP/EXIT and the BEAT LEDs start clean instead of replaying the old loop on the new track ([#55](https://github.com/FruityLemonade/cdj-850-emulator/issues/55)). |
 | [`loop_roll`](../mods/loop_roll/README.md) | Prototype slip mode (UTILITY > `SLIP MODE` ON/OFF, saved): BEAT SELECT + LOOP OUT arms/disarms slip mode in RAM (`SLIP ON`/`SLIP OFF`, not saved; VINYL jog indicator flashes while active); held BEAT 1/2/4/8 loop rolls, REV, VINYL scratch/backspin, and pause land where the track would have been (with quantize on, the next quantize point; flashes `SLIP MISS` past the ring). Holding REV for 0.75 s also enters momentary slip-reverse until released even when slip mode isn't armed. |
@@ -61,9 +63,6 @@ command, for example:
 ```sh
 python mods/patch_update.py C850MAIN.UPD out/C850MAIN.UPD bpm999
 ```
-
-On the CDJ-350 (`--model cdj350`) a mod name takes the patches of its `MOD_ENV_CDJ350`
-list in `mod.conf`.
 
 The CDJ-850 is the default player of `patch_update.py`, `validate.py`,
 `mod_check.py` and `./setup.sh`, so none of them needs `--model`.
