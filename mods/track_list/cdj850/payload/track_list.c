@@ -25,11 +25,12 @@
 /* From the start of the text to the edge. In display mode 1 the panel starts
  * text at column 14 when TX 0x80 byte 4 (ICON_COL) is 1 (reserving 7 columns
  * for row icons) and at column 7 when it is 0, of 100. In numbered playlists
- * (display mode 4) text starts at column 25. One dot is kept free so a row
- * never ends in "..." and scrolls as a whole. */
+ * (display mode 4) text starts at column 25 with icons and 18 without. One dot
+ * is kept free so a row never ends in "..." and scrolls as a whole. */
 #define ROW_DOTS 92u
 #define ROW_DOTS_ICON 85u
-#define ROW_DOTS_NUMBERED 74u
+#define ROW_DOTS_NUMBERED 81u
+#define ROW_DOTS_NUMBERED_ICON 74u
 #define ICON_COL C850_U8(0x0C9D0AFD)    /* TX 0x80 byte 4: 1 reserves icon columns */
 #define DIGIT 6u            /* digits, A, B and the star: 5 dots + 1 */
 #define BAR 2u
@@ -271,14 +272,17 @@ int track_list_rows(int link)
         drawn[r] = 1;
         any_track = 1;
     }
-    if (C850_DISPLAY_MODE == 1u) {
+    if (C850_DISPLAY_MODE == 1u || C850_DISPLAY_MODE == 4u) {
         if (any_track && !any_icon)
             ICON_COL = 0;
         else if (any_icon)
             ICON_COL = 1;
     }
     if (any_track) {
-        dots = C850_DISPLAY_MODE == 4u ? ROW_DOTS_NUMBERED : (ICON_COL ? ROW_DOTS_ICON : ROW_DOTS);
+        if (C850_DISPLAY_MODE == 4u)
+            dots = ICON_COL ? ROW_DOTS_NUMBERED_ICON : ROW_DOTS_NUMBERED;
+        else
+            dots = ICON_COL ? ROW_DOTS_ICON : ROW_DOTS;
         for (r = 0; r < ROWS; r++) {
             volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(r);
             int cursor, moving;

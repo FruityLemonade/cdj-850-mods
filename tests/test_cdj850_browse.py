@@ -570,12 +570,12 @@ def test_bpm_and_key_stand_in_columns_at_the_right_edge():
     assert read(row(0)).endswith("|128|  8a") and read(row(1)).endswith("|  98|12b")
     tick(20)
     assert bars(row()) == [54, 74, 92]
-    mem.write(0x0C9D0AF8, b"\0\0\0\4")                  # numbered playlist (display mode 4)
+    mem.write(0x0C9D0AF8, b"\0\0\0\4\0\1")              # numbered playlist (display mode 4)
     tick(30)
-    assert [bars(row(r)) for r in range(3)] == [[36, 56, 74]] * 3
+    assert mem.read(0x0C9D0AFD, 1)[0] == 0 and [bars(row(r)) for r in range(3)] == [[43, 63, 81]] * 3
     peer(mem, sym, 16, at=30)                           # a master deck: the keys get room for the mark
     tick(40)
-    assert [bars(row(r)) for r in range(3)] == [[34, 54, 74]] * 3
+    assert [bars(row(r)) for r in range(3)] == [[41, 61, 81]] * 3
     mem.write(0x0C9D0AF8, b"\0\0\0\1")
     tick(50)
     assert [bars(row(r)) for r in range(3)] == [[52, 72, 92]] * 3
