@@ -72,9 +72,11 @@ nav a { color: #c5cad1; text-decoration: none; }
 nav a:hover { color: #fff; text-decoration: underline; }
 .hero-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(24px, 5vw, 80px); align-items: center; height: clamp(500px, 50vw, 640px); }
 .hero-copy > p { margin: 20px 0 28px; max-width: 34rem; color: #c5cad1; font-size: 1.12rem; }
+.hero picture { display: contents; }
+.hero source { display: none; }
 .hero-deck { align-self: start; width: 100%; margin-top: 12px; }
 .hero-copy .counter { display: flex; align-items: baseline; gap: 12px; margin: 34px 0 0; color: #c5cad1; font-size: 1rem; }
-.counter strong { color: var(--cyan); font-size: 2.5rem; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.counter strong { flex: none; color: var(--cyan); font-size: 2.5rem; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* The four steps */
 .steps { margin-top: 32px; list-style: none; display: grid; gap: 12px; }
@@ -167,8 +169,11 @@ tbody th span, tbody td { font-size: .97rem; }
 col.has { width: 118px; }
 td.has { font-weight: 600; }
 td.has.no { color: #6a6f78; font-weight: 400; }
-.features figure { margin-top: 44px; }
-.features figure img { width: 100%; border-radius: 12px; }
+/* keeps the clips below the fold, so they load late, until app.mjs fills the tables */
+@media (scripting: enabled) { #feature-groups:empty { min-height: 2600px; } }
+.clips-title { margin: 44px 0 18px; }
+.clips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; margin-bottom: 20px; }
+.clips img { width: 100%; border-radius: 12px; }
 
 .stock { background: var(--glass); color: #f2f4f6; }
 .stock .lead { color: #c5cad1; }
@@ -193,7 +198,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
 
 @media (max-width: 860px) {
   .split { grid-template-columns: minmax(0, 1fr); }
-  .group { grid-template-columns: minmax(0, 1fr); }
+  .group, .clips { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
   .hero-grid { grid-template-columns: minmax(0, 1fr); height: auto; padding-top: 26px; }
