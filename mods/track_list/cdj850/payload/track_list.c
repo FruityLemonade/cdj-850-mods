@@ -22,7 +22,12 @@
 #define ROWS 3u
 #define TITLE_MAX 128u
 #define DRAWN_MAX 96u
-#define ROW_DOTS 92u        /* from the end of the item's icon to the edge */
+/* From the start of the text to the edge. The panel starts it at column 14, and
+ * at 25 where it draws numbers (display mode 4), of 100. The 7 columns in front
+ * of the text are the item's icon and stay empty without one. A row that is one
+ * dot too long ends in "..." and scrolls as a whole, so one dot is kept free. */
+#define ROW_DOTS 85u
+#define ROW_DOTS_NUMBERED 74u
 #define DIGIT 6u            /* digits, A, B and the star: 5 dots + 1 */
 #define BAR 2u
 #define CELL (3u * DIGIT)   /* "128", "12A" */
@@ -36,6 +41,7 @@
 int track_list_on(void);
 void track_list_star(const volatile u8 *title);
 int track_list_rows(int link);
+int track_list_item(unsigned row);
 
 int track_list_on(void)
 {
@@ -45,6 +51,7 @@ int track_list_on(void)
 static struct column_row {
     u8 shown;               /* 0 until something was drawn */
     u8 star, mark;
+    u8 type;                /* the item type stock gave the row */
     u8 bpm[3], key[3];      /* right-aligned, blanks are 0 */
     u8 length, drawn_length;
     u8 title[TITLE_MAX];
@@ -178,8 +185,8 @@ static u32 put_cell(u8 *out, u32 n, const u8 *cell, u32 dots)
 /* Draw a row with its title from character `from` on; 1 when its end shows. */
 static int draw_row(struct column_row *r, volatile u8 *row, u32 from, int link)
 {
-    /* the last column's blank dots lie beyond the edge */
-    u32 room = ROW_DOTS + 1u - (BAR + CELL) - (BAR + KEY_CELL) - (link ? BAR : 0u);
+    u32 dots = C850_DISPLAY_MODE == 4u ? ROW_DOTS_NUMBERED : ROW_DOTS;
+    u32 room = dots - (BAR + CELL) - (BAR + KEY_CELL) - (link ? BAR : 0u);
     u8 out[DRAWN_MAX];
     u32 n = 0, i, w;
 
@@ -204,6 +211,7 @@ static int draw_row(struct column_row *r, volatile u8 *row, u32 from, int link)
     for (w = 0; w < n; w++)
         row[5u + w] = r->drawn[w] = out[w];
     row[4] = r->drawn_length = (u8)n;
+    row[1] = 0;             /* no note in front of the title */
     r->shown = 1;
     return i >= r->length;
 }
@@ -221,6 +229,12 @@ void track_list_star(const volatile u8 *title)
         if (i && i == rows[r].length && !title[i])
             rows[r].star = 1;
     }
+}
+
+/* The item type of a row that is drawn here, else 0: the panel gets none. */
+int track_list_item(unsigned r)
+{
+    return still_drawn(&rows[r], (const volatile u8 *)C850_MATRIX_ROW(r)) ? rows[r].type : 0;
 }
 
 /* Every display pass, before the rows are sent. `link`: a deck is the sync
@@ -246,6 +260,7 @@ int track_list_rows(int link)
                     plain = 1;
                 continue;
             }
+            rows[r].type = row[1];
         }
         if (moving) {
             rested = (u8)(r + 1u);

@@ -16,6 +16,8 @@ int track_list_on(void) __attribute__((weak, noinline));
 int track_list_on(void) { return 0; }
 int track_list_rows(int link) __attribute__((weak, noinline));
 int track_list_rows(int link) { (void)link; return 0; }
+int track_list_item(unsigned row) __attribute__((weak, noinline));
+int track_list_item(unsigned row) { (void)row; return 0; }
 void track_list_star(const volatile u8 *title) __attribute__((weak, noinline));
 void track_list_star(const volatile u8 *title) { (void)title; }
 
@@ -90,7 +92,7 @@ static void mark_loaded_row(u32 record)
     const volatile u8 *title = (const volatile u8 *)C850_DB_RECORD_TITLE(record);
     unsigned r;
 
-    if (C850_NAV_VIEW != C850_NAV_BROWSE || C850_DISPLAY_MODE != 1 ||
+    if (C850_NAV_VIEW != C850_NAV_BROWSE || (C850_DISPLAY_MODE != 1 && C850_DISPLAY_MODE != 4) ||
         C850_BROWSE_MENU_LEVEL >= 2)
         return;
     if (track_list_on()) {
@@ -238,7 +240,7 @@ static u8 highlighted_item(void)
         const volatile u8 *row = (const volatile u8 *)C850_MATRIX_ROW(r);
 
         if (row[0] & C850_MATRIX_ROW_CURSOR)
-            return row[1];
+            return row[1] ? row[1] : (u8)track_list_item(r);
     }
     return 0;
 }
@@ -686,28 +688,28 @@ static struct key_marks marks_now(void)
 {
     struct key_marks m = { 0, 0, 0 };
 
-    if (!track_list_on() || !usbb_master_key || !(m.key = usbb_master_key()))
+    if (!track_list_on())
         return m;
+    if (usbb_master_key)
+        m.key = usbb_master_key();
     if (C850_MASTER_TEMPO != 1) {
         m.semitones = info_order_semitones(shown_pitch);
-        m.sync_bpm = usbb_sync_bpm();
+        if (usbb_sync_bpm)
+            m.sync_bpm = usbb_sync_bpm();
     }
     return m;
 }
 
-/* A track with this key and BPM (x 100) mixes with the master's. With sync on
- * it would play at the master's tempo, if the tempo range reaches that, else
- * at this deck's. */
-static int track_mixes(u32 key, u32 bpm)
+/* The key you would hear a track with this key and BPM (x 100) in, on this deck.
+ * With sync on it would play at the master's tempo, if the tempo range reaches
+ * that, else at this deck's. */
+static u32 track_heard_key(u32 key, u32 bpm)
 {
-    u32 master = track_list_on() && usbb_master_key ? usbb_master_key() : 0;
     s32 pitch;
 
-    if (!master)
-        return 0;
-    if (!usbb_sync_pitch(bpm, &pitch))
+    if (!usbb_sync_pitch || !usbb_sync_pitch(bpm, &pitch))
         pitch = shown_pitch;
-    return browse_keys_fit(heard_key(key, pitch), master);
+    return heard_key(key, pitch);
 }
 
 /* The open list's marks no longer hold: another key, or a tempo that moves
@@ -745,23 +747,25 @@ u32 browse_track_key(int track)
 }
 
 /* With track_list a title goes to the display as "|128|8A|Title", which
- * track_list_rows draws as columns. On the USB link a '=' after the first bar
+ * track_list_rows draws as columns. The key is the one you would hear. On the USB link a '=' after the first bar
  * marks a key that mixes with the track on the master deck. */
 static int title_label(u16 *out, int n, u32 id)
 {
     struct tag t;
+    u32 key;
 
     if (!track_list_on() || !track_tag(id, &t))
         return n;
+    key = track_heard_key(t.key, t.bpm);
     out[n++] = '|';
-    if (track_mixes(t.key, t.bpm))
+    if (usbb_master_key && browse_keys_fit(key, usbb_master_key()))
         out[n++] = '=';
     if (t.bpm)
         n = put_number(out, n, (t.bpm + 50u) / 100u);
     out[n++] = '|';
-    if (t.key) {
-        n = put_number(out, n, t.key / 2u);
-        out[n++] = t.key & 1u ? 'B' : 'A';
+    if (key) {
+        n = put_number(out, n, key / 2u);
+        out[n++] = key & 1u ? 'B' : 'A';
     }
     out[n++] = '|';
     return n;
