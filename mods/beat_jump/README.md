@@ -3,6 +3,7 @@
 Prototype, default off. Works on a real CDJ-850, but runs out of buffer on bigger jumps. While a USB track with a rekordbox grid plays, **BEAT SELECT + TRACK SEARCH >>|**
 jumps forward and **BEAT SELECT + |<< TRACK SEARCH** back by N beats. The position inside the beat is kept:
 a jump from 0.3 of a beat lands 0.3 into the beat N beats away.
+What a jump is rounded by (a block is 1.9 ms) goes into the next one, so jumps in a row don't add it up.
 
 N is the jump size. Once a size was selected (see Jump size) that explicit size is used. Until then
 N is the auto beat-loop size last used: BEAT 1/2/4/8 sets it (the loop starts as stock; RELOOP/EXIT
@@ -42,10 +43,11 @@ and `loop_roll` is not rolling (`loop_roll_busy()`, a weak symbol like `hot_cues
 supplies it).
 1. The grid gives the new in: `beat_jump_target(in * 7, +-N)` (the same phase of the target beat,
    rounded to the nearest frame so a move forth and back returns to the same frame). The frame delta
-   d = in' - in moves the out too: out' = out + d. Refused when out' is past the track end.
+   d = in' - in moves the out too: out' = out + d. With `quant_loops` both come from the grid instead
+   (`quant_loops_loop_at`), so the moved loop still runs to the block and not in whole frames. Refused when out' is past the track end.
 2. In one IRQ-masked section (`c850_irq_save`): the in record is rebuilt by MAIN's builder
    `0x0C0F01DC(ring sector of in')` (frame, track, M/S/F, ring sector `0x0C7F64A8`); the read pointer
-   moves with `c850_ring_jump(pos + 7 d)` (same phase in the loop, clears the loop segments, which the
+   moves by the exact beats with `c850_ring_jump` (same phase in the loop, clears the loop segments, which the
    ISR rebuilds from the new records for loops under 0x466 frames); both out records (A `0x0C7F64B0`,
    B `0x0C7F64C4`; the feeder uses A while `0x0C7F64E1 == 0`, else B) and the request word
    `0x0C7F64DC` get out' with track and M/S/F (`0x0C005CC8`), the byte and the ring sector of out'.

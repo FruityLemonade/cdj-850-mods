@@ -2,6 +2,19 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.63 Development build, 2026-12-30
+
+- Everything that's new in normal build 1.62.
+- Several Beat Jumps in a row stay on the beat. Each one could be up to 1 ms off, and that added up.
+- Moving a loop with Beat Jump no longer pulls it off the beat. It was off by about 6 ms per move.
+
+## 1.62 Normal build, 2026-12-30
+
+- After you change the order of a track list, the deck plays the track you pick. It could play the one that was in that row before.
+- Loops you set by hand with LOOP IN and LOOP OUT stay on the beat from the first pass. They could be off by up to 54 ms.
+- Loops you halve or double with CALL stay on the beat. Halving could put the track off by up to 42 ms.
+- These fixes have only been tried in the emulator so far. The sorting bug was found by [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod) on the CDJ-350, as were most of the loop fixes.
+
 ## 1.61 Normal build, 2026-12-29
 
 - New here, from the development build: the waveform, exFAT sticks, and 96 and 88.2 kHz WAV, AIFF and FLAC files. With the highest combinations, such as 96 kHz at 24 bit, the buffer can run short.

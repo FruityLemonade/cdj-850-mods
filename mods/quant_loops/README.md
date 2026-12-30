@@ -37,6 +37,14 @@ exact grid length and a remainder carried from pass to pass keeps the average ex
 the loop plays (4 beats at 127.96 BPM = 984.68 blocks: passes of 984 and 985). See "Block-precise
 loops" below.
 
+**Set by hand or made shorter: on the beat from the first pass.** Stock jumps to the in the moment it
+handles `LOOP OUT` or a shorter length, not when the play reaches the snapped out, so the play was off
+by that much from then on (up to 54 ms measured). `quant_loops_feed` runs in the feeder before each
+block and puts the play back: on towards the out when it is still ahead, else as far past the in as it
+was past the out. A resized loop also keeps the part of a block its pass began with. Emulator only so
+far. Based on irvingjrrr-debug's [in-time](https://github.com/irvingjrrr-debug/cdjs-350-mod) for the
+CDJ-350.
+
 Every auto loop has the playhead before its out (playhead < out); a case that would not (past
 the end of a grid) stays stock. An in ahead of the playhead (the nearest beat is the next one)
 is reached by playing on, exactly like a LOOP OUT ahead of it: emulator, BEAT 4 at frame 301 on
@@ -92,7 +100,7 @@ deck with this build. See `docs/cdj850-modding.md` section 4b.6.
 ## Use
     .venv/bin/python mods/patch_update.py --model cdj850 C850MAIN.UPD C850MAIN_MOD.UPD quant_loops
 Switch: `CDJ_MAIN_QUANT_LOOPS=1` (and its fourteen sibling `CDJ_MAIN_QUANT_LOOPS_*` knobs in
-`mod.conf`, all one row: `quant_loops` on the command line brings all fifteen patches). The payload
+`mod.conf`, all one row: `quant_loops` on the command line brings all its patches). The payload
 word `quant_loops_on` (1 = the mod may snap) and the on-deck switch above are both checked first by
 every routine, the block loops included.
 
