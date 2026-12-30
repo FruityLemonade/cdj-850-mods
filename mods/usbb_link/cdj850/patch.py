@@ -89,7 +89,7 @@ MODS = {
         old=0x0C0664A8, routine='payload:c850_ui_tx_saved_cues',
     ),
     'usbb_tempo_keys': PoolRedirect(
-        what='USBdjLink: register BEAT SELECT + TEMPO with the shared key filter',
+        what='USBdjLink: register BEAT SELECT + TEMPO / MASTER TEMPO with the shared key filter',
         target='main', fw_versions=('1.13',),
         anchor=Anchor(sig=[0xD44E, 0x2AD1, 0xDE4E, 0x4E0B, 0x2401, 0xD94E],
                       index=2, literal=True),
@@ -109,6 +109,15 @@ MODS = {
         after=('bpm999',),
         routine='payload:usbb_tempo_display',
         **BPM_SITE,
+    ),
+    'usbb_master_led': PoolRedirect(
+        what='USBdjLink: light the PC button on the sync master',
+        target='main', fw_versions=('1.13',),
+        # display_stage_status 0x0C062FF2 calls display_pack_saved_cues through
+        # pool 0x0C063130 once the button LEDs are staged (a gated boot pool).
+        anchor=Anchor(sig=[0xB005, 0x0009, 0xD34F, 0x434B, 0xD34F, 0x432B],
+                      index=2, literal=True),
+        old=0x0C06664E, routine='payload:c850_ui_leds',
     ),
     'usbb_tempo_flash': Mod(
         what='USBdjLink: show Tempo Sync and fader pickup messages',

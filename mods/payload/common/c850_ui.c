@@ -22,6 +22,7 @@
  * The USBdjLink phase page can then replace both auxiliary displays. */
 int waveform_center_marker(void) __attribute__((weak));
 void usbb_phase_tx(void) __attribute__((weak));
+void panel_probe_tx(void) __attribute__((weak));     /* last: replaces the whole burst while armed */
 
 int c850_ui_tx_saved_cues(void)
 {
@@ -30,6 +31,25 @@ int c850_ui_tx_saved_cues(void)
 
     if (usbb_phase_tx)
         usbb_phase_tx();
+    if (panel_probe_tx)
+        panel_probe_tx();
+    return result;
+}
+
+/* Pool 0x0C063130: DisplayTask calls display_pack_saved_cues right after the
+ * stock stagers set the button LEDs and before panel_tx_build_status_pages
+ * copies them, so what the mods write here is what the panel shows. */
+void jog_fx_leds(void) __attribute__((weak));
+void usbb_master_led(void) __attribute__((weak));
+
+u32 c850_ui_leds(void)
+{
+    u32 result = C850_FN(C850_DISPLAY_PACK_SAVED_CUES, u32, (void))();
+
+    if (jog_fx_leds)
+        jog_fx_leds();
+    if (usbb_master_led)
+        usbb_master_led();
     return result;
 }
 
@@ -162,6 +182,22 @@ static u32 ui_flags2(void)
     if ((b & 0xF0) != 0x50 || !ui_name_short(0x1E))
         return 0;
     return b & C850_UI_FLAGS2_MASK;
+}
+
+static u32 ui_deck_ram;              /* deck flags while the name leaves no room */
+
+static u32 ui_deck_flags(void)
+{
+    u32 b = C850_UI_FLAGS2_BYTE;
+
+    if (!ui_name_short(0x1E))
+        return ui_deck_ram;
+    return (b & 0xF0) == 0x50 ? b & C850_UI_DECK_MASK : 0u;
+}
+
+int c850_ui_deck_flag(u32 flag)
+{
+    return (ui_deck_flags() & flag) != 0;
 }
 
 /* ---- settings file on the stick ---- */
@@ -313,9 +349,22 @@ int c850_ui_set_flags(u32 mask, u32 value)
         C850_UI_FLAGS_BYTE = v1 ? (u8)(C850_UI_FLAGS_MAGIC | v1) : 0;
     }
     if (m2) {
-        v2 = (ui_flags2() & ~m2) | ((value >> 4) & m2);
+        v2 = (ui_flags2() & ~m2) | ((value >> 4) & m2) | ui_deck_flags();
         C850_UI_FLAGS2_BYTE = v2 ? (u8)(C850_UI_FLAGS2_MAGIC | v2) : 0;
     }
+    UI_SETTINGS_SAVE(2, C850_SETTINGS);
+    return 1;
+}
+
+int c850_ui_set_deck_flags(u32 mask, u32 value)
+{
+    u32 v = (ui_deck_flags() & ~mask) | (value & mask & C850_UI_DECK_MASK);
+
+    ui_deck_ram = v;
+    if (!ui_name_short(0x1E))
+        return 0;
+    v |= ui_flags2();
+    C850_UI_FLAGS2_BYTE = v ? (u8)(C850_UI_FLAGS2_MAGIC | v) : 0;
     UI_SETTINGS_SAVE(2, C850_SETTINGS);
     return 1;
 }

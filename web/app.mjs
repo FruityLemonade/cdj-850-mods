@@ -266,23 +266,33 @@ build.addEventListener("click", () => {
   }
 });
 
-// ---- Total of patched firmwares
+// ---- Total of patched firmwares, both patchers combined
+
+// The CDJ-350 patcher's counter: only read here, never raised.
+const OTHER_COUNTER_URL = "https://cdj350-patch-counter.cdj850-patcher.workers.dev/patches";
+
+async function fetchCount(url, method) {
+  const response = await fetch(url, {
+    method,
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    keepalive: method === "POST",
+  });
+  const { count } = response.ok ? await response.json() : {};
+  if (!Number.isSafeInteger(count)) throw new Error("No count");
+  return count;
+}
 
 async function updatePatchCount(method) {
   if (!stock.counterUrl) return;
   try {
-    const response = await fetch(stock.counterUrl, {
-      method,
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      keepalive: method === "POST",
-    });
-    if (!response.ok) return;
-    const { count } = await response.json();
-    if (!Number.isSafeInteger(count) || count <= displayedPatchCount) return;
-    displayedPatchCount = count;
-    get("patch-total").textContent = count.toLocaleString("en");
-    get("patch-unit").textContent = count === 1 ? "firmware patched so far" : "firmwares patched so far";
+    // Without both numbers there is no combined total to show.
+    const counts = await Promise.all([fetchCount(stock.counterUrl, method), fetchCount(OTHER_COUNTER_URL, "GET")]);
+    const total = counts[0] + counts[1];
+    if (total <= displayedPatchCount) return;
+    displayedPatchCount = total;
+    get("patch-total").textContent = total.toLocaleString("en");
+    get("patch-unit").textContent = "combined CDJ-350 and CDJ-850 firmwares patched";
     get("patch-count").hidden = false;
   } catch {
     // The counter is independent of the firmware download.

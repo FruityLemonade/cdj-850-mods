@@ -103,5 +103,17 @@ python3 scripts/media/make_usb_image.py <folder> x.img 256 --fs exfat --exfat-la
   deck sets up itself (checked with `fsck_exfat` afterwards).
 - `tests/test_make_exfat_image.py`: the image writer.
 
-**Flashing a modified firmware update is at your own risk.** This mod has run
-in the emulator only, not on a real deck.
+- `tests/test_cdj850_exfat_cache.py`: the compiled payload of both players
+  behind a model of the SH7263's write-back operand cache: mount, folder
+  listing, read and write.
+
+**Flashing a modified firmware update is at your own risk.** On real decks the
+first version (development build 1.51) froze a CDJ-850 when an exFAT stick was
+inserted. Its lock byte was accessed around the cache but shared a cache line
+with the directory entry buffer, so after the first folder listing the byte came
+back "taken" and the next call waited for ever. The lock is now accessed only
+through the cache. The same version refused sticks with clusters over 64 KB
+(`NO USB`; usual above 32 GB), because the stock mount checks the cluster size
+the mod reports. The freeze fix has been
+tested on a real CDJ-850. Clusters over 64 KB have run in the emulator only, and
+the CDJ-350 copy of both fixes has not run on a real deck.

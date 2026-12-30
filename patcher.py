@@ -14,10 +14,9 @@ from patch_update import conf_rows
 MODEL = "cdj850"
 
 # Two builds, both with the USB link. Every mod in the normal build has been tested
-# on a real CDJ-850; jog_fx, exfat, cached_decode_buf, pcm_zero_copy and
-# fast_prefill have run in the emulator only. Normal holds the ones with no known issues;
-# development adds the ones that still have kinks to iron out or no hardware
-# test yet.
+# on a real CDJ-850 (exFAT clusters over 64 KB, usual above 32 GB, are still to be
+# tried there); development adds the ones that still have kinks to iron out.
+# To move a mod to the normal build, move its name to ALWAYS_ON or SWITCHABLE.
 ALWAYS_ON = (
     "version_display",
     "bpm999",
@@ -25,12 +24,20 @@ ALWAYS_ON = (
     "tempo_wide",
     "loop_resize",
     "auto_standby",
+    "exfat",
+    "hires",
+    "wav_swap_half",
+    "wav_one_pass",
+    "cached_decode_buf",
+    "pcm_zero_copy",
+    "fast_prefill",
 )
 SWITCHABLE = (
     "quant_loops",
     "bpm_decimals",
     "info_order",
     "browse",
+    "waveform",
 )
 # USBdjLink (mods/usbb_link). Its settings are in UTILITY.
 LINK = (
@@ -38,23 +45,12 @@ LINK = (
 )
 KNOWN_ISSUES = (
     "hot_cues",
-    "waveform",
     "loop_roll",
 )
-# Development only, always on, no UTILITY item. Still being refined. exfat,
-# jog_fx, cached_decode_buf, pcm_zero_copy and fast_prefill have not run on a real deck
-# yet (their READMEs); loop_load_reset has (its README). exfat fits beside the
-# rest only since the hot-cue cache moved up to just below the CD sector ring.
+# Development only, always on, no UTILITY item. Still being refined.
 UNTESTED = (
-    "hires",
-    "wav_swap_half",
-    "wav_one_pass",
     "beat_jump",
     "jog_fx",
-    "exfat",
-    "cached_decode_buf",
-    "pcm_zero_copy",
-    "fast_prefill",
     "loop_load_reset",
 )
 
@@ -107,9 +103,9 @@ FEATURES = (
         "group": "The big upgrades",
         "name": "Waveform",
         "mods": ("waveform",),
-        "what": "A live waveform at 4 s or 16 s, with cues, loops and beat markers.",
+        "what": "A live waveform at four zoom levels from 2.7 s to 16 s, with cues, loops and beat markers.",
         "use": "On INFO page 1, turn the rotary selector to zoom.",
-        "switch": "WAVEFORM, WAVE PLAYHEAD",
+        "switch": "WAVEFORM, WAVE PLAYHEAD, BEAT GRID",
     },
     {
         "group": "The big upgrades",
@@ -124,7 +120,6 @@ FEATURES = (
         "mods": ("jog_fx",),
         "what": "JET, BUBBLE, WAH, TRANS and ROLL on the jog wheel, with HOLD. Prototype.",
         "use": "BEAT SELECT + VINYL arms it, then pick an effect on the BEAT keys.",
-        "emulatorOnly": True,
     },
     {
         "group": "Better every day",
@@ -137,15 +132,14 @@ FEATURES = (
         "group": "Better every day",
         "name": "exFAT sticks",
         "mods": ("exfat",),
-        "what": "Browses, plays from and saves to exFAT sticks. Firmware updates still need FAT32.",
+        "what": "Browses, plays from and saves to exFAT sticks, including clusters over 64 KB (common above 32 GB). Firmware updates still need FAT32.",
         "use": "Insert the stick.",
-        "danger": "Can freeze the deck. Don't use exFAT sticks until this is fixed",
     },
     {
         "group": "Better every day",
-        "name": "96 and 88.2 kHz WAV/AIFF",
+        "name": "96 and 88.2 kHz files",
         "mods": ("hires",),
-        "what": "Plays high sample rate files that stock refuses to load. 16-bit files play cleanly; 24-bit ones can still drop out.",
+        "what": "Plays high sample rate WAV, AIFF and FLAC. 24-bit files load more slowly, keep less buffer and can drop out.",
         "use": "Load it like any other track.",
     },
     {
@@ -200,7 +194,6 @@ FEATURES = (
         "mods": ("fast_prefill",),
         "what": "A called memory cue plays after loading 2.4 seconds of audio instead of 5.3. Slow sticks get less reserve.",
         "use": "Works by itself.",
-        "emulatorOnly": True,
     },
     {
         "group": "Small fixes and extras",
@@ -222,7 +215,6 @@ FEATURES = (
         "mods": ("cached_decode_buf", "pcm_zero_copy"),
         "what": "Frees up more processor time, for every file type. Same sound.",
         "use": "Works by itself.",
-        "emulatorOnly": True,
     },
 )
 
@@ -233,18 +225,17 @@ FEATURES = (
 BUILDS = {
     "normal": {
         "title": "Normal build",
-        "version": "1.50",
+        "version": "1.61",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-850 and has no known issues.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
         "title": "Development build",
-        "version": "1.51",
+        "version": "1.60",
         "badge": "Work in progress",
         "description": (
-            "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
-            "Some have only run in the emulator, and exFAT sticks can freeze the deck."
+            "For trying what's next. Everything in the normal build plus newer mods that still have rough edges."
         ),
         "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,
     },

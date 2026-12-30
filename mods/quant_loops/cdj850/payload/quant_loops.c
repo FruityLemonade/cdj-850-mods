@@ -610,11 +610,12 @@ u32 quant_loops_out_point(u32 in, u32 pos)
 /* loop_roll's quantized release: the first quantize point whose block (1/7
  * frame, 84 samples) is at or after pos_block - late; 1 and *target when the
  * grid can say (quantize on, a grid that gave the tempo), else 0. A point up
- * to `late` blocks behind counts as reached (a release just after it lands
- * at once). Read-only; playertask. */
+ * to `late` blocks or a quarter of the quantize value behind counts as
+ * reached: a release just after it was meant for it and lands at once, not a
+ * whole step later. Read-only; playertask. */
 int quant_loops_roll_target(u32 pos_block, u32 late, u32 *target)
 {
-    u32 step = ql_step(), s, b, lim = pos_block > late ? pos_block - late : 0u;
+    u32 step = ql_step(), s, b, lim, quarter;
     int i = quant_loops_beat_at_or_before(pos_block / 7u);
 
     if (i == QL_AWAY)
@@ -623,6 +624,10 @@ int quant_loops_roll_target(u32 pos_block, u32 late, u32 *target)
         i = 0;
     if (!quant_loops_grid_ok(i))
         return 0;
+    quarter = QL_BLK(quant_loops_grid_ms(i, step) - quant_loops_grid_ms(i, 0)) / 4u;
+    if (late < quarter)
+        late = quarter;
+    lim = pos_block > late ? pos_block - late : 0u;
     for (s = 0; s <= 32u; s += step) {
         b = QL_BLK(quant_loops_grid_ms(i, s));   /* ms * 525 / 1000 */
         if (b >= lim) {
@@ -631,6 +636,31 @@ int quant_loops_roll_target(u32 pos_block, u32 late, u32 *target)
         }
     }
     return 0;
+}
+
+/* A hot cue called while playing (hot_cues): how many blocks the play position
+ * is past the last quantize point, when that is within a quarter of the
+ * quantize value: the press was meant for that point. 1 and *late, with *beat
+ * the length of this beat in blocks; else 0 (an early press, quantize off, no
+ * grid that gave the tempo). Read-only; playertask. */
+int quant_loops_late(u32 pos_block, u32 *late, u32 *beat)
+{
+    u32 step = ql_step(), s, b, last = 0xFFFFFFFFu;
+    int i = quant_loops_beat_at_or_before(pos_block / 7u);
+
+    if (i < 0 || !quant_loops_grid_ok(i))
+        return 0;                    /* before the grid, or it cannot say */
+    for (s = 0; s <= 16u; s += step) {
+        b = QL_BLK(quant_loops_grid_ms(i, s));
+        if (b > pos_block)
+            break;
+        last = pos_block - b;
+    }
+    if (last > QL_BLK(quant_loops_grid_ms(i, step) - quant_loops_grid_ms(i, 0)) / 4u)
+        return 0;
+    *late = last;
+    *beat = QL_BLK(quant_loops_grid_ms(i, 16u) - quant_loops_grid_ms(i, 0));
+    return 1;
 }
 
 /* The ring sector that holds `frame`, found from sector s (which holds

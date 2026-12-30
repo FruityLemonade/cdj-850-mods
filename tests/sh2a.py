@@ -230,6 +230,10 @@ class Sh2a:
                 r[m] = (r[m] + size) & MASK
             elif lo == 0xB:
                 r[n] = -r[m] & MASK                             # neg
+            elif lo == 0xA:                                     # negc Rm,Rn: 0 - Rm - T
+                d = -r[m] - self.t
+                self.t = int(d < 0)
+                r[n] = d & MASK
             elif lo == 0xC:
                 r[n] = r[m] & 0xFF
             elif lo == 0xD:
@@ -260,6 +264,10 @@ class Sh2a:
                 r[n] = (self.mach, self.macl, self.pr)[op >> 4 & 3]
             elif op & 0xF0FF == 0x0002:                         # stc sr,Rn
                 r[n] = (self.sr & ~1) | self.t
+            elif lo == 0xF:                                     # mac.l
+                self.shift(op, n, m)
+            elif op == 0x0028:                                  # clrmac
+                self.mach = self.macl = 0
             elif lo == 7:                                       # mul.l Rm,Rn
                 self.macl = r[n] * r[m] & MASK
             else:
@@ -305,6 +313,11 @@ class Sh2a:
         if op & 0xF00F == 0x400F:                               # mac.w @Rm+,@Rn+ (S = 0: 64-bit accumulate)
             a, b = signed(self.load(r[m], 2), 16), signed(self.load(v, 2), 16)
             r[m], r[n] = (r[m] + 2) & MASK, (v + 2) & MASK
+            acc = (self.mach << 32 | self.macl) + a * b & 0xFFFFFFFFFFFFFFFF
+            self.mach, self.macl = acc >> 32, acc & MASK
+        elif op & 0xF00F == 0x000F:                             # mac.l @Rm+,@Rn+ (S = 0: 64-bit accumulate)
+            a, b = signed(self.load(r[m], 4)), signed(self.load(r[n], 4))
+            r[m], r[n] = (r[m] + 4) & MASK, (r[n] + 4) & MASK
             acc = (self.mach << 32 | self.macl) + a * b & 0xFFFFFFFFFFFFFFFF
             self.mach, self.macl = acc >> 32, acc & MASK
         elif low in (0x0A, 0x1A):                               # lds Rm,mach/macl
@@ -407,6 +420,10 @@ class Sh2a:
             self.t = int(signed(v) >= 0)
         elif low == 0x15:                                       # cmp/pl Rn
             self.t = int(signed(v) > 0)
+        elif low == 0x1B:                                       # tas.b @Rn
+            b = self.load(v, 1) & 0xFF
+            self.t = int(b == 0)
+            self.store(v, b | 0x80, 1)
         elif low == 0x0E:                                       # ldc Rm,sr
             self.sr = v
             self.t = v & 1

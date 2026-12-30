@@ -17,6 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 from emu import EMU  # noqa: E402
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "mods"))
 sys.path.insert(0, str(ROOT / "vendor" / "scripts" / "firmware"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,6 +27,8 @@ import c850loader as L  # noqa: E402
 import patch_main  # noqa: E402
 import payloadbuild  # noqa: E402
 import sigpatch  # noqa: E402
+import patcher  # noqa: E402
+import sync_vendor  # noqa: E402
 
 MAIN = EMU / "extract" / "cdj850" / "main_unpacked.bin"
 FLASH = EMU / "extract" / "cdj850" / "flash_cdj850.bin"
@@ -139,12 +142,13 @@ def test_cave_reservation_and_room_left():
     # beat_jump_flash adds one 16-byte slot on display_stage_bpm.
     # jog_fx_flash adds one 16-byte slot on display_stage_bpm.
     # bpm_lock and phase_meter are gone: their three display/flash slots (48 bytes) with them.
-    assert total == 928
-    assert sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), mods)[1] == 816
+    # panel_probe adds one 16-byte slot on display_stage_bpm.
+    assert total == 944
+    assert sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), mods)[1] == 832
     if MAIN.is_file():
         img = sigpatch.Image(ps.profile, MAIN.read_bytes())
         start, end = sigpatch.find_cave(img)
-        assert end - ((start + 3) & ~3) - total == 188
+        assert end - ((start + 3) & ~3) - total == 172
 
 
 @needs_toolchain
@@ -236,12 +240,15 @@ def _run(*args):
 
 @needs_toolchain
 @pytest.mark.skipif(not C850.is_file(), reason="C850MAIN.UPD is not present (needs CDJ_EMULATOR)")
-def test_patch_update_adds_the_loader_and_validate_accepts_all_mods_combined(tmp_path):
+def test_patch_update_adds_the_loader_and_validate_accepts_all_offered_mods_combined(tmp_path):
+    """Every mod the patcher offers, at once. The developer tools (probes, demo, RAM disk) stay out:
+    they never go into a build, and with them the set is larger than the payload region."""
     out = tmp_path / "C850MAIN.UPD"
     names = [ln.split()[0] for ln in _run(ROOT / "mods" / "patch_update.py", "--model", "cdj850", "--list")
              .stdout.splitlines() if ln.strip()]
-    assert {"browse", "payload_demo", "loader"} <= set(names)
-    names.remove("loader")             # added by itself for the payload
+    assert {"browse", "loader"} | sync_vendor.NOT_OFFERED - {"payload", "players"} <= set(names)
+    names = [n for n in names if n not in sync_vendor.NOT_OFFERED]    # the loader is added by itself
+    assert set(names) == set(patcher.MODS)
     r = _run(ROOT / "mods" / "patch_update.py", "--model", "cdj850", C850, out, *names)
     assert r.returncode == 0, r.stdout + r.stderr
     prefix = "patch_main: payload of "

@@ -293,19 +293,33 @@ class Grid:
         return self.out_frame((in_blk, a0, num, den))
 
     def roll_target(self, pos_block, late, div=1):
-        """quant_loops_roll_target: the first point at or after pos_block - late, in blocks."""
-        lim = max(pos_block - late, 0)
+        """quant_loops_roll_target: the first point at or after pos_block - late (or 1/4 step), in blocks."""
         i = self.at_or_before(pos_block // 7)
         if i == "away":
             return None
         i = 0 if i is None else i
         if not self.ok(i):
             return None
+        quarter = blk(self.grid_ms(i, 16 // div) - self.grid_ms(i, 0)) // 4
+        lim = max(pos_block - max(late, quarter), 0)
         for s in range(0, 33, 16 // div):
             b = (self.grid_ms(i, s) * 21 + 20) // 40
             if b >= lim:
                 return b
         return None
+
+
+    def late(self, pos_block, div=1):
+        """quant_loops_late: (blocks past the last point, blocks of the beat), None past 1/4 step."""
+        i = self.at_or_before(pos_block // 7)
+        if i in (None, "away") or not self.ok(i):
+            return None
+        step = 16 // div
+        past = [pos_block - blk(self.grid_ms(i, s)) for s in range(0, 17, step)]
+        past = min([d for d in past if d >= 0], default=None)
+        if past is None or past > blk(self.grid_ms(i, step) - self.grid_ms(i, 0)) // 4:
+            return None
+        return past, blk(self.grid_ms(i, 16) - self.grid_ms(i, 0))
 
 
 def const_grid(bpm, first_ms, n):
@@ -570,7 +584,7 @@ def _set_div(p, mem, div):
 
 
 @needs_toolchain
-@pytest.mark.parametrize("div", [2, 4])
+@pytest.mark.parametrize("div", [1, 2, 4])
 def test_quantize_value_on_the_interpreter(div):
     """The quantize value moves LOOP IN/OUT, the auto loop in and the roll target to 1/2 or 1/4 beats."""
     p = _payload()
@@ -592,6 +606,8 @@ def test_quantize_value_on_the_interpreter(div):
             ok = _call(p, mem, "quant_loops_roll_target", blk, 10, outp)
             want = g.roll_target(blk, 10, div)
             assert (mem.u32(outp) if ok else None) == want, (label, div, blk)
+            ok = _call(p, mem, "quant_loops_late", blk, outp, outp + 4)
+            assert ((mem.u32(outp), mem.u32(outp + 4)) if ok else None) == g.late(blk, div), (label, div, blk)
     g = Grid(GRIDS["128 @0.35"])
     # 1/4 beat at 128 BPM = 117.19 ms: 231 (3080 ms) is nearest 3045.3 ms (228), not beat 6 (237)
     assert g.in_point(231, 4) == 228 and g.in_point(231, 2) == 237 and g.in_point(231) == 237
@@ -604,8 +620,10 @@ def test_roll_target_reference():
     # beat 6 = 3162 ms = block 1660 (ms * 525 / 1000); released 40 blocks before: wait for it
     assert g.roll_target(1620, 10) == 1660
     assert g.roll_target(1665, 10) == 1660                      # 5 blocks past: counts as reached
-    assert g.roll_target(1672, 10) == (3631 * 21 + 20) // 40     # 12 past: the next beat (3631 ms)
-    assert g.roll_target(1672, 10, 4) == (3279 * 21 + 20) // 40  # 1/4 beat: 3162 + 469/4 ms
+    assert g.roll_target(1721, 10) == 1660                      # 61 past, a quarter beat (117 ms)
+    assert g.roll_target(1722, 10) == (3631 * 21 + 20) // 40     # later: the next beat (3631 ms)
+    assert g.roll_target(1675, 10, 4) == 1660                   # 1/4 beat steps: 15 past (29 ms)
+    assert g.roll_target(1676, 10, 4) == (3279 * 21 + 20) // 40  # 3162 + 469/4 ms
 
 
 # MAIN stand-ins for the entry points: ring sectors map to frames through SECTOR_TABLE

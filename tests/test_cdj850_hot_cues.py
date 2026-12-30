@@ -544,6 +544,92 @@ def test_paused_or_cued_hot_cue_auto_plays(start_state):
     assert mem.u32(_sym(p, "hot_cues_plays")) == 1
 
 
+def _late_deck(pos, buffered=True, quantize=True):
+    """A deck playing at block pos on the 128.00 grid, hot cue A at frame 202 (block 1414, beat 5)."""
+    import test_cdj850_quant_loops as ql
+    from test_cdj850_bpm_decimals import _pitch_cmd
+    p = payloadbuild.build(["hot_cues", "quant_loops"], "cdj850")
+    entries = ql.GRIDS["128 @0.35"]
+    mem = _mem(p, mode=1, slots=(1, 0, 0), state=3)
+    grid = ql._mem(p, entries, base=1280)
+    for addr, n in ((ql.GRID_CTX, 0x7C + 8000), (ql.BASE_TENTHS, 2)):
+        mem.add(addr, bytes(n))
+        mem.write(addr, grid.read(addr, n))
+    mem.add(0x0C7F6400, bytes(0x80))
+    mem.add(0x0CE49F50, bytes(8))
+    mem.add(0x0CE649A0, bytes(0x20))
+    _pitch_cmd(mem, 0x0CE6CA50)
+    mem.add(0x0CE6CA40, bytes(0x70))
+    if not quantize:
+        _call(p, mem, "c850_ui_set_quantize_armed", 0)
+    mem.write(0x0C7F6627, b"\x03")
+    mem.put32(0x0C7F677C, 0xFFFFFFFF)
+    mem.put32(0x0C7F650C, 10000)
+
+    def play(blk, behind):
+        sec = blk // 7
+        mem.write(0x0C7F645C, struct.pack(">hhh", sec, sec + 600, behind))
+        mem.put32(0x0C7F6470, RING + sec * SECTOR + blk % 7 * 0x150)
+
+    play(pos, 0 if buffered else pos // 7 - 20)
+    mem.put32(_sym(p, "hot_cues_precache"), 0)             # no snapshots in this test
+    _stub(mem, 0x0C0746BC, "mov.l 1f,r0\nrts\nnop\n.align 2\n1: .long 0x0DDFEF00\n")
+    _stub(mem, 0x0C0C3550, "mov.l 1f,r0\nrts\nnop\n.align 2\n1: .long 0x11111111\n")
+    _stub(mem, 0x0C0C359A, "mov.l 1f,r0\nrts\nnop\n.align 2\n1: .long 0x22222222\n")
+    _stub(mem, 0x0C0C12B2, "mov #1,r0\nmov.l r0,@r6\nmov.w 1f,r0\nmov.w r0,@(4,r6)\nrts\nmov #0,r0\n"
+                           ".align 2\n1: .short 1\n.short 0\n")
+    _stub(mem, 0x0C00851E, "rts\nmov r4,r0")             # ring_sector_to_frame: identity
+    _stub(mem, 0x0C01DE1C, "mov #0,r0\nmov.l r0,@r5\nmov.w 1f,r0\nmov.l r0,@(12,r5)\nrts\nmov #1,r0\n"
+                           ".align 2\n1: .short 202\n")   # rec_to_entry: a point cue
+    _stub(mem, 0x0C0D3B1A, "mov.l 1f,r1\nmov #0,r0\nrts\nmov.b r0,@r1\n.align 2\n1: .long %#x\n"
+          % _sym(p, "hc_sel"))                             # cue_call_prev_next takes the selection
+    return p, mem, play
+
+
+def _pos(mem):
+    d, r = divmod(mem.u32(0x0C7F6470) - RING, SECTOR)
+    assert d == mem.u16(0x0C7F645C)
+    return d * 7 + r // 0x150
+
+
+@needs_toolchain
+@pytest.mark.parametrize("late,quantize,skip", [
+    (0, True, 0), (5, True, 5), (26, True, 26), (61, True, 61),   # up to 117 ms: the beat goes on
+    (62, True, 0), (-10, True, 0),                                 # later or early: the cue itself
+    (26, False, 0),
+])
+def test_late_hot_cue_keeps_the_beat(late, quantize, skip):
+    p, mem, _ = _late_deck(3137 + late, quantize=quantize)          # beat 12: 5975 ms = block 3137
+    _keys(p, mem, k1=B1)
+    _call(p, mem, "hot_cues_tick")
+    assert mem.u32(_sym(p, "hot_cues_instants")) == 1
+    assert _pos(mem) == 1414 + skip
+
+
+@needs_toolchain
+@pytest.mark.parametrize("restart_ms,catches", [(80, True), (400, False)])
+def test_late_hot_cue_out_of_the_ring_catches_up_after_the_restart(restart_ms, catches):
+    p, mem, play = _late_deck(3137 + 26, buffered=False)
+    mem.put32(0x0CE49F54, 1000)
+    _keys(p, mem, k1=B1)
+    _call(p, mem, "hot_cues_tick")
+    assert mem.u32(_sym(p, "hot_cues_instants")) == 0 and mem.u32(_sym(p, "hot_cues_jumps")) == 1
+    mem.write(PSTATE + 2, b"\x06")                        # the CALL parks at the cue
+    _keys(p, mem)
+    mem.put32(0x0CE49F54, 1010)
+    _call(p, mem, "hot_cues_tick")
+    assert mem.u32(_sym(p, "hot_cues_catchups")) == 0
+    mem.write(PSTATE + 2, b"\x03")                        # it plays, 3 blocks in
+    play(1414 + 3, 180)
+    mem.put32(0x0CE49F54, 1000 + restart_ms)
+    _call(p, mem, "hot_cues_tick")
+    assert _pos(mem) == (1414 + 26 + 42 if catches else 1414 + 3)   # 80 ms = 42 blocks
+    assert mem.u32(_sym(p, "hot_cues_catchups")) == catches
+    play(2000, 180)
+    _call(p, mem, "hot_cues_tick")
+    assert _pos(mem) == 2000                               # once
+
+
 @needs_toolchain
 def test_effective_out_follows_a_resize():
     p = _payload()
@@ -1099,7 +1185,8 @@ def _moved_from(fr, start, late=10):
     """The frames after the jump: the first sample at or after `start` (at most `late` frames on),
     and the deck plays on from there."""
     i = next(i for i, f in enumerate(fr) if start <= f <= start + late)
-    return fr[i:], fr[-1] > fr[i] + 5             # the emulator plays slower than wall time
+    # the highest frame, not the last sample: a loop can be back near `start` when sampling ends
+    return fr[i:], max(fr[i:]) > fr[i] + 5        # the emulator plays slower than wall time
 
 
 @needs_toolchain
