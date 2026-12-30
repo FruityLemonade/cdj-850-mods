@@ -133,7 +133,8 @@ function preparePatch() {
   const dangers = stock.features.filter((feature) => feature.danger && inBuild(feature, chosen));
   get("risk").textContent = dangers.map((feature) => `${feature.name}: ${feature.danger}. `).join("") + (untested.length
     ? `Only run in the emulator so far, never on a real deck: ${untested.map((feature) => feature.name).join(", ")}. `
-    : "") + "Custom firmware can cause playback problems or leave a deck unable to start. Install it at your own risk.";
+    : "") + "The main risk is a crash during playback. If anything goes wrong, you can install Pioneer's original update again. Overall, the risk is similar to any firmware update.";
+  get("risk").classList.toggle("calm", !dangers.length && !untested.length);
   get("progress").hidden = true;
   setStatus("");
 }

@@ -123,6 +123,7 @@ ol.plain li::marker { font-weight: 700; }
 .dropzone[data-ready="true"] { border-style: solid; border-color: #6aa312; }
 
 .note { padding: 13px 16px; border-radius: 8px; background: #fdebd8; color: #4d2500; font-size: .97rem; }
+.note.calm { background: #e9ebef; color: var(--ink); }
 .note.good { background: #e6f6cc; color: #1f3300; }
 .note.bad { background: #fbe3e1; color: #7a1610; }
 
