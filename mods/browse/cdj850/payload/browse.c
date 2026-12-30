@@ -10,12 +10,12 @@
 #define TITLE_STAR 0x0526u  /* the panel's filled star as a UTF-16 title has it */
 
 /* track_list.c: 1 when that mod is in the build. Without it the titles only
- * get the '*' and KEY sorts by key ID. It draws the open list's rows, and the
- * star of the loaded track in them. */
+ * get the '*' and KEY sorts by key ID. It draws the open list's rows (1: one
+ * is a title without columns), and the star of the loaded track in them. */
 int track_list_on(void) __attribute__((weak, noinline));
 int track_list_on(void) { return 0; }
-void track_list_rows(int link) __attribute__((weak, noinline));
-void track_list_rows(int link) { (void)link; }
+int track_list_rows(int link) __attribute__((weak, noinline));
+int track_list_rows(int link) { (void)link; return 0; }
 void track_list_star(const volatile u8 *title) __attribute__((weak, noinline));
 void track_list_star(const volatile u8 *title) { (void)title; }
 
@@ -42,6 +42,7 @@ static u32 previous_id;
 static u32 previous_tick;
 static volatile u32 displayed_shared_revision;
 static u32 pending_played;
+static u8 plain_titles;             /* display task: a row has no columns */
 static volatile s32 shown_pitch;    /* 1/100 %, BPM LOCK and sync included; read in the display pass as info_order does */
 
 extern int usbb_shared_mark_played(u32 id) __attribute__((weak));
@@ -127,7 +128,7 @@ void browse_playback_tick(u32 *regs, u32 *sp)
     (void)sp;
     previous_tick = now;
     shown_pitch = c850_effective_pitch();
-    track_list_rows(usbb_master_key && usbb_master_key());
+    plain_titles = (u8)track_list_rows(usbb_master_key && usbb_master_key());
     if (c850_ui_flag(C850_UI_FLAG_BROWSE_OFF)) {
         previous_id = 0;
         return;
@@ -244,6 +245,7 @@ static u8 highlighted_item(void)
 
 static void browse_sort_menu(void)
 {
+    static u8 came_back;
     u32 held = C850_K2 & C850_K2_MENU;
     u32 now = C850_TICK_MS;
     u32 display = C850_DISPLAY_MODE;
@@ -255,6 +257,8 @@ static void browse_sort_menu(void)
         (display != 1 && display != 4) || C850_BROWSE_MENU_LEVEL >= 2 || C850_UI_LOCK ||
         (!track && item != C850_ITEM_MENU_CATEGORY)) {
         menu_held = 0;
+        if (C850_NAV_VIEW != C850_NAV_BROWSE)
+            came_back = 1;
         return;
     }
     if (held) {
@@ -279,8 +283,12 @@ static void browse_sort_menu(void)
         u32 revision = usbb_shared_played_revision ? usbb_shared_played_revision() : 0;
         struct key_marks marks = marks_now();
 
-        if (((revision && revision != displayed_shared_revision) || marks_outdated(&shown_marks, &marks)) &&
+        /* While a track loads the player fetches the rows around it outside
+         * BROWSE, where the titles stay as they are. */
+        if (((revision && revision != displayed_shared_revision) || marks_outdated(&shown_marks, &marks) ||
+             (came_back && plain_titles)) &&
             C850_FN(0x0C039C4C, int, (u32, u32))(BROWSE_REFRESH_SORT, 0) == 0) {
+            came_back = 0;
             displayed_shared_revision = revision;
             shown_marks = marks;
         }

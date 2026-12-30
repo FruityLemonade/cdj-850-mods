@@ -31,7 +31,7 @@
 
 int track_list_on(void);
 void track_list_star(const volatile u8 *title);
-void track_list_rows(int link);
+int track_list_rows(int link);
 
 int track_list_on(void)
 {
@@ -197,14 +197,15 @@ void track_list_star(const volatile u8 *title)
     }
 }
 
-/* Every display pass, before the rows are sent. `link`: another deck is the
- * sync master, so the keys get room for a mark. */
-void track_list_rows(int link)
+/* Every display pass, before the rows are sent. `link`: a deck is the sync
+ * master, so the keys get room for a mark. 1 when a track has no columns. */
+int track_list_rows(int link)
 {
     static u32 from, since;
     static u8 resting, at_end;
     u32 now = C850_TICK_MS;
     u8 rested = 0;
+    int plain = 0;
     u32 r;
 
     for (r = 0; r < ROWS; r++) {
@@ -214,8 +215,11 @@ void track_list_rows(int link)
 
         if (!still_drawn(&rows[r], row)) {
             /* anything else, such as a message, leaves what was drawn: it may come back */
-            if ((row[0] & 0x10u) || row[4] == 255u || !take_row(&rows[r], row + 5, row[4]))
+            if ((row[0] & 0x10u) || row[4] == 255u || !take_row(&rows[r], row + 5, row[4])) {
+                if (!(row[0] & 0x10u) && row[4] && (row[1] == C850_DB_ITEM_TRACK || row[1] == 0x5Au || row[1] == 0x5Du))
+                    plain = 1;
                 continue;
+            }
         }
         if (moving) {
             rested = (u8)(r + 1u);
@@ -232,4 +236,5 @@ void track_list_rows(int link)
             at_end = (u8)cursor;
     }
     resting = rested;
+    return plain;
 }
