@@ -39,7 +39,7 @@
 #define BLANK1 0xADu        /* no dots, 1 wide */
 #define STAR 0x04u
 #define ROW_FLAGS C850_U8(0x0C9D0B14)   /* bits 5..7: that row's cursor has rested for a second */
-#define STEP_MS 250u
+#define STEP_MS 160u
 #define END_MS 1500u
 
 int track_list_on(void);
