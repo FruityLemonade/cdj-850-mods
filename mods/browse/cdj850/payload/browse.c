@@ -8,13 +8,16 @@
 #define DB_BPM_COL 8u
 #define DB_KEY_COL 0x14u
 #define TITLE_STAR 0x0526u  /* the panel's filled star as a UTF-16 title has it */
-#define PANEL_STAR 0x04u    /* ... and as a panel row has it */
-#define LABEL_MAX 5u        /* "=12A " or "=128 " */
 
 /* track_list.c: 1 when that mod is in the build. Without it the titles only
- * get the '*' and KEY sorts by key ID. */
+ * get the '*' and KEY sorts by key ID. It draws the open list's rows, and the
+ * star of the loaded track in them. */
 int track_list_on(void) __attribute__((weak, noinline));
 int track_list_on(void) { return 0; }
+void track_list_rows(int link) __attribute__((weak, noinline));
+void track_list_rows(int link) { (void)link; }
+void track_list_star(const volatile u8 *title) __attribute__((weak, noinline));
+void track_list_star(const volatile u8 *title) { (void)title; }
 
 /* info_order.c; without that mod no key shows. */
 int info_order_camelot(const volatile u8 *text, int *minor) __attribute__((weak, noinline));
@@ -80,8 +83,7 @@ static volatile struct played_track *history_slot(u32 id)
 
 /* A browse reply only runs when the list changes. Mark a visible loaded
  * row in the display pass as well, once its original title matches the
- * loaded record. A marked row then differs from that original title. With
- * track_list a short label may stand in front of the title. */
+ * loaded record. A marked row then differs from that original title. */
 static void mark_loaded_row(u32 record)
 {
     const volatile u8 *title = (const volatile u8 *)C850_DB_RECORD_TITLE(record);
@@ -90,26 +92,23 @@ static void mark_loaded_row(u32 record)
     if (C850_NAV_VIEW != C850_NAV_BROWSE || C850_DISPLAY_MODE != 1 ||
         C850_BROWSE_MENU_LEVEL >= 2)
         return;
+    if (track_list_on()) {
+        track_list_star(title);
+        return;
+    }
     for (r = 0; r < 3; r++) {
         volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(r);
-        unsigned i, label = 0, length = row[4];
-        unsigned labels = track_list_on() ? LABEL_MAX : 0;
+        unsigned i, length = row[4];
 
         if (row[1] != 0x5A || (row[0] & 0x10) || !length || length == 255)
             continue;
-        if (labels && row[5] == PANEL_STAR)
-            continue;
-        for (;; label++) {
-            for (i = 0; label + i < length && title[i] && row[5 + label + i] == title[i]; i++)
-                ;
-            if ((label + i == length && !title[i]) || label == labels || label == length)
-                break;
-        }
-        if (!i || label + i != length || title[i])
+        for (i = 0; i < length && title[i] && row[5 + i] == title[i]; i++)
+            ;
+        if (i != length || title[i])
             continue;
         for (i = length; i > 0; i--)
             row[5 + i] = row[5 + i - 1];
-        row[5] = labels ? PANEL_STAR : '*';
+        row[5] = '*';
         row[4] = (u8)(length + 1);
     }
 }
@@ -128,6 +127,7 @@ void browse_playback_tick(u32 *regs, u32 *sp)
     (void)sp;
     previous_tick = now;
     shown_pitch = c850_effective_pitch();
+    track_list_rows(usbb_master_key && usbb_master_key());
     if (c850_ui_flag(C850_UI_FLAG_BROWSE_OFF)) {
         previous_id = 0;
         return;
@@ -736,25 +736,26 @@ u32 browse_track_key(int track)
     return record ? heard_key(key_rank((const volatile u8 *)C850_DB_RECORD_KEY(record)), shown_pitch) : 0;
 }
 
-/* With track_list a title starts with what the list is sorted by ("128 Title",
- * "8A Title"). On the USB link a '=' comes first when its key mixes with the
- * track on the master deck. */
+/* With track_list a title goes to the display as "|128|8A|Title", which
+ * track_list_rows draws as columns. On the USB link a '=' after the first bar
+ * marks a key that mixes with the track on the master deck. */
 static int title_label(u16 *out, int n, u32 id)
 {
     struct tag t;
 
     if (!track_list_on() || !track_tag(id, &t))
         return n;
+    out[n++] = '|';
     if (track_mixes(t.key, t.bpm))
         out[n++] = '=';
-    if (selected_sort == SORT_BPM && t.bpm) {
+    if (t.bpm)
         n = put_number(out, n, (t.bpm + 50u) / 100u);
-        out[n++] = ' ';
-    } else if (selected_sort == SORT_KEY && t.key) {
+    out[n++] = '|';
+    if (t.key) {
         n = put_number(out, n, t.key / 2u);
         out[n++] = t.key & 1u ? 'B' : 'A';
-        out[n++] = ' ';
     }
+    out[n++] = '|';
     return n;
 }
 
