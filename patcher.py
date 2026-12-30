@@ -105,7 +105,7 @@ FEATURES = (
         "name": "FLAC playback",
         "card": "FLAC, 96 and 88.2 kHz files, exFAT sticks",
         "mods": ("flac",),
-        "what": "Plays stereo FLAC, 16 or 24 bit, at 44.1 or 48 kHz.",
+        "what": "Plays stereo FLAC, 16 or 24 bit, at 44.1, 48, 88.2 or 96 kHz.",
         "use": "Load it like any other track.",
     },
     {
