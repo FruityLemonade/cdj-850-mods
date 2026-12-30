@@ -44,7 +44,7 @@ flowchart LR
 | `0xFFFE1000–0xFFFE13FF` | 1 KB | DMAC | 8-channel DMA controller (`ch0` = SSI3 RX → CD-ROM decoder, `ch1` = SSI0 TX, `ch2` = SSI1 TX, `ch4` = CD-ROM decoder → CD sector ring, `ch7` = USB_DMA0). See [Uncached Buffers & DMA Map](#uncached-buffers--dma-map). |
 | `0xFFFE3800–0xFFFE3FFF` | 2 KB | Ports / PFC | GPIO data (`PxDRL/H`), pin state (`PxPRL/H`), direction (`PxIORL/H`), pin function (`PxCRL/H`). |
 | `0xFFFE7000–0xFFFE701F` | 32 B | SSU0 | Synchronous Serial Unit 0 — master SPI link to DSP56371 SHI (`PF3` = `DSPCS`, `PF7` = `DACCS`). |
-| `0xFFFE8000` / `0xFFFE8800` | 64 B | SCIF0 / SCIF1 | `SCIF0`: ASCII debug UART (`115200 8N1`). `SCIF1`: clock-synchronous slave link to Panel CPU. |
+| `0xFFFE8000` / `0xFFFE8800` | 64 B | SCIF0 / SCIF1 | `SCIF0`: ASCII debug UART, about 4800 baud 8N1 (`SCBRR` = `0xD8`, written at `0x0C0FA4AC`; Pφ 33 MHz) **[static]**. `SCIF1`: clock-synchronous slave link to Panel CPU. |
 | `0xFFFEC000–0xFFFEC00F` | 16 B | CMT | Compare Match Timer `ch0` (1 ms RTOS tick, vector `142`). Stock MAIN sets priority 7 in `IPR08[7:4]` at `0x0C0C6ABA`. |
 | `0xFFFFC000` / `0xFFFFC800` | 32 B | SSI0 / SSI1 | Serial Sound Interfaces 0 (right) and 1 (left) feeding PCM blocks to DSP56371 ESAI. |
 
