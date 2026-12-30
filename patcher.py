@@ -179,7 +179,7 @@ FEATURES = (
         "name": "BPM and key in track lists",
         "card": "BPM and key in track lists, with key matches marked",
         "mods": ("track_list",),
-        "what": "BPM and key at the right edge. With decks linked, = marks keys that mix with the master. Played tracks get a star.",
+        "what": "BPM and key at the right edge. With decks linked, a double line marks keys that mix with the master.",
         "emulatorOnly": True,
     },
     {
@@ -224,7 +224,7 @@ BUILDS = {
     },
     "development": {
         "title": "Development build",
-        "version": "1.67",
+        "version": "1.68",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "

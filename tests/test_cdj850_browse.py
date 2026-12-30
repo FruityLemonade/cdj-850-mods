@@ -558,8 +558,8 @@ def test_bpm_and_key_stand_in_columns_at_the_right_edge():
     assert bars(row()) == [53, 73, 93]
     peer(mem, sym, 16, at=20)                           # a master deck: the keys get room for the mark
     tick(40)
-    assert [bars(row(r)) for r in range(3)] == [[47, 67, 93]] * 3
-    assert row(1).endswith("|  98|=12B") and row(0).endswith("|128|    8A")
+    assert [bars(row(r)) for r in range(3)] == [[51, 71, 93], [51, 71, 73, 93], [51, 71, 93]]
+    assert row(1).endswith("|  98||12B") and row(0).endswith("|128|\xad\xad  8A")    # a mark doubles the line
     fill(0, "FOLDER")
     tick(60)
     assert row() == "FOLDER"

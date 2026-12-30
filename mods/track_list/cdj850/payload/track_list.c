@@ -8,8 +8,10 @@
  * in the display pass before the rows are sent, that becomes the row the panel
  * gets: the title cut to the dots that are left, blank codes up to the next
  * column, '|' (one column of dots, the full height of the text), the BPM, '|',
- * the key. The panel draws the characters itself, in a font where they differ
- * in width, so the cut and the blanks go by that font (advance()).
+ * the key. On the USB link a second '|' in front of the key is the mark: it
+ * takes 2 dots, less than any other character that shows. The panel draws the
+ * characters itself, in a font where they differ in width, so the cut and the
+ * blanks go by that font (advance()).
  *
  * The panel would scroll a row that is too long as a whole, columns included.
  * These rows always fit, so the title under the cursor is moved here instead.
@@ -20,7 +22,7 @@
 #define TITLE_MAX 128u
 #define DRAWN_MAX 96u
 #define ROW_DOTS 92u        /* from the end of the item's icon to the edge */
-#define DIGIT 6u            /* digits, A, B, '=' and the star: 5 dots + 1 */
+#define DIGIT 6u            /* digits, A, B and the star: 5 dots + 1 */
 #define BAR 2u
 #define CELL (3u * DIGIT)   /* "128", "12A" */
 #define BLANK1 0xADu        /* no dots, 1 wide */
@@ -153,7 +155,7 @@ static u32 put_cell(u8 *out, u32 n, const u8 *cell)
 static int draw_row(struct column_row *r, volatile u8 *row, u32 from, int link)
 {
     /* the last column's blank dots lie beyond the edge */
-    u32 room = ROW_DOTS + 1u - 2u * (BAR + CELL) - (link ? DIGIT : 0u);
+    u32 room = ROW_DOTS + 1u - 2u * (BAR + CELL) - (link ? BAR : 0u);
     u8 out[DRAWN_MAX];
     u32 n = 0, i, w;
 
@@ -172,7 +174,7 @@ static int draw_row(struct column_row *r, volatile u8 *row, u32 from, int link)
     n = put_cell(out, n, r->bpm);
     n = put(out, n, '|');
     if (link)
-        n = r->mark ? put(out, n, '=') : put_blank(out, n, DIGIT);
+        n = r->mark ? put(out, n, '|') : put_blank(out, n, BAR);     /* a mark doubles the line */
     for (w = 0; w < 3u; w++)
         n = r->key[w] ? put(out, n, r->key[w]) : put_blank(out, n, DIGIT);
     for (w = 0; w < n; w++)

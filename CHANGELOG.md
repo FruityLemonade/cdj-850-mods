@@ -2,6 +2,10 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.68 Development build, 2026-12-30
+
+- The mark for a key that mixes with the master deck's is now a second line in front of the key instead of `=`. It takes less room, so more of the title fits.
+
 ## 1.67 Development build, 2026-12-30
 
 - Track lists on a USB stick show the BPM and the key of every track in two columns at the right edge, whatever the list is sorted by. A long title scrolls when the cursor rests on it, and the columns stay where they are.
