@@ -239,7 +239,7 @@ td.has.no { color: #6a6f78; font-weight: 400; }
 .stock li::marker { color: var(--cyan); }
 .link ol { margin-top: 24px; }
 .link h3 { margin: 30px 0 8px; }
-.link img { border-radius: 12px; }
+.link .wrap { align-items: start; }
 
 .help { background: var(--paper); }
 .help h2 { margin-bottom: 22px; }
