@@ -2,6 +2,12 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.72 Development build, 2026-12-30
+
+- Track titles in track lists are back in the normal-sized font; only the key letter stays in small capitals.
+- Cleared the empty icon column on the left of track lists so titles start right next to the scrollbar, giving 7 extra dots of width.
+- This has only been tried in the emulator so far.
+
 ## 1.71 Development build, 2026-12-30
 
 - Track lists now fit the display's real width (85 dots, or 74 in numbered playlists) so rows no longer end in `...` and scroll as a whole.

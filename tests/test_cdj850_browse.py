@@ -411,7 +411,7 @@ def test_titles_carry_bpm_key_and_what_fits_the_master_deck():
 def test_the_list_is_made_again_when_the_master_deck_plays_another_key():
     mem, sym, call, state, title, titles, show = list_rig()
     mem.add(0x0C1E108C, b"\0")
-    mem.add(0x0C9D0AF8, b"\0\0\0\1")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1\0\1")
     mem.write(MATRIX, b"\x25\x5a\0\0\x09|128|8A|T" + bytes(3 * 0x105 - 14))
     def after(ms):
         mem.put32(0x0CE49F54, mem.u32(0x0CE49F54) + ms)
@@ -446,7 +446,7 @@ def test_keys_that_fit(key, master, fits):
 def test_the_link_reports_the_key_you_hear(pitch, key):
     mem, sym, call, state, title, titles, show = list_rig()      # 8A is loaded
     mem.add(0x0C1E108C, b"\0")
-    mem.add(0x0C9D0AF8, b"\0\0\0\1")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1\0\1")
     state["pitch"] = pitch & 0xFFFFFFFF
     call("browse_playback_tick", REGS, 0)
     assert call("browse_track_key", 5) == key
@@ -459,7 +459,7 @@ def test_marks_go_by_the_key_you_would_hear():
     marked = lambda: {track for track in MIXED if title(track).startswith("|=")}
     show(0)
     mem.add(0x0C1E108C, b"\0")
-    mem.add(0x0C9D0AF8, b"\0\0\0\1")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1\0\1")
     peer(mem, sym, 6)                                   # the master sounds in 3A
     assert marked() == set() and title(20) == "|128|8A|T"
     state["pitch"] = 600                                # and so does 8A here at + 6 %
@@ -516,7 +516,8 @@ def advance(c):
     """The panel's character widths, measured from the panel_probe video."""
     if ord(c) in SMALL:
         return {"E": 3, "F": 3, "I": 2, "J": 5, "N": 5, "Q": 5, "S": 3, "[": 3, "]": 3}.get(SMALL[ord(c)], 4)
-    return {" ": 3, "|": 2, "!": 2, "\xad": 1, "I": 4, ".": 3, "'": 3, "(": 4, ")": 4}.get(c, 6)
+    return {" ": 3, "|": 2, "!": 2, "\xad": 1, "I": 4, "i": 4, "l": 4, "c": 5, "j": 5, "k": 5,
+            ".": 3, "'": 3, "(": 4, ")": 4, "[": 4, "]": 4}.get(c, 6)
 
 
 def read(text):
@@ -526,7 +527,7 @@ def read(text):
 
 def row_rig():
     mem, sym, call, state, title, titles, show = list_rig()
-    mem.add(0x0C9D0AF8, b"\0\0\0\1")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1\0\1")
     mem.add(0x0C1E108C, b"\0")
     mem.write(0x0CE6D25A, b"\x01")
     mem.put32(0x0CE6C940, 0x80000)
@@ -562,12 +563,13 @@ def test_bpm_and_key_stand_in_columns_at_the_right_edge():
     fill(1, "\x04|=98|12B|Icicle", True)
     fill(2, "|||T")
     tick(0)
-    assert read(row(0)).startswith("billie jean (") and read(row(1)).startswith("\x04icicle")
-    assert [bars(row(r)) for r in range(3)] == [[47, 67, 85]] * 3
+    assert row(0).startswith("Billie Jea") and row(1).startswith("\x04Icicle")
+    assert mem.read(0x0C9D0AFD, 1)[0] == 0              # no icon column: text starts at col 7 (92 dots)
+    assert [bars(row(r)) for r in range(3)] == [[54, 74, 92]] * 3
     assert [mem.read(MATRIX + r * 0x105 + 1, 1)[0] for r in range(3)] == [0, 0, 0]  # no note symbol
     assert read(row(0)).endswith("|128|  8a") and read(row(1)).endswith("|  98|12b")
     tick(20)
-    assert bars(row()) == [47, 67, 85]
+    assert bars(row()) == [54, 74, 92]
     mem.write(0x0C9D0AF8, b"\0\0\0\4")                  # numbered playlist (display mode 4)
     tick(30)
     assert [bars(row(r)) for r in range(3)] == [[36, 56, 74]] * 3
@@ -576,14 +578,15 @@ def test_bpm_and_key_stand_in_columns_at_the_right_edge():
     assert [bars(row(r)) for r in range(3)] == [[34, 54, 74]] * 3
     mem.write(0x0C9D0AF8, b"\0\0\0\1")
     tick(50)
-    assert [bars(row(r)) for r in range(3)] == [[45, 65, 85]] * 3
+    assert [bars(row(r)) for r in range(3)] == [[52, 72, 92]] * 3
     assert read(row(1)).endswith("|  98|!12b") and read(row(0)).endswith("|128|\xad\xad  8a")
     fill(0, "FOLDER")
     tick(60)
     assert row() == "FOLDER" and mem.read(MATRIX + 1, 1)[0] == 0x5A
-    fill(0, "|128|8A|Für Æn [7] é")                     # no small digits and accents
+    assert mem.read(0x0C9D0AFD, 1)[0] == 1 and bars(row(1)) == [45, 65, 85]
+    fill(0, "|128|8A|Für [7] é")
     tick(80)
-    assert read(row()).startswith("fÜr Æn [7]") and "\x9b7\x9c" in row()
+    assert mem.read(0x0C9D0AFD, 1)[0] == 0 and row().startswith("Für [7] é") and bars(row()) == [52, 72, 92]
 
 
 def test_a_long_title_moves_under_the_resting_cursor():
@@ -592,21 +595,21 @@ def test_a_long_title_moves_under_the_resting_cursor():
     fill(0, text, True)
     tick(0)
     tick(5000)
-    assert read(row()).startswith("billie jean")
+    assert row().startswith("Billie Jea")
     mem.write(0x0C9D0B14, b"\x20")                      # the panel may scroll row 1 now
     seen = []
     for ms in range(5000, 14000, 20):
         tick(ms)
-        assert bars(row()) == [47, 67, 85]
-        name = read(row()).split("|")[0].rstrip(" \xad")
+        assert bars(row()) == [54, 74, 92]
+        name = row().split("|")[0].rstrip(" \xad")
         if not seen or seen[-1] != name:
             seen.append(name)
-    assert seen[:3] == ["billie jean l", "illie jean li", "llie jean liv"]
-    assert "live 1983" in "|".join(seen) and seen.count("billie jean l") > 1
+    assert seen[:3] == ["Billie Jea", "illie Jean", "llie Jean L"]
+    assert "Live 1983" in "|".join(seen) and seen.count("Billie Jea") > 1
     mem.write(0x0C9D0B14, b"\0")
     fill(0, text)
     tick(14000)
-    assert read(row()).startswith("billie jean")
+    assert row().startswith("Billie Jea")
 
 
 @pytest.mark.parametrize("row_text, starred", [
@@ -620,7 +623,7 @@ def test_the_open_row_gets_its_star(row_text, starred):
     assert row()[0] != "\x04"
     tick(60000)
     tick(60010)
-    assert (row()[0] == "\x04") == starred and bars(row()) == [47, 67, 85]
+    assert (row()[0] == "\x04") == starred and bars(row()) == [54, 74, 92]
 
 
 def test_nothing_of_this_without_the_track_list_mod():

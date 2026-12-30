@@ -224,7 +224,7 @@ BUILDS = {
     },
     "development": {
         "title": "Development build",
-        "version": "1.71",
+        "version": "1.72",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "

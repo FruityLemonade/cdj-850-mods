@@ -11,8 +11,8 @@
  * the key. On the USB link a '!' in front of the key is the mark; it takes 2
  * dots. The panel draws the characters itself, in a font where they differ in
  * width, so the cut and the blanks go by that font (advance()). Its codes
- * 0x81..0x9C are small capitals and brackets, mostly 3 dots wide and not 5: titles
- * and the key's letter use those (small()). There are no small digits.
+ * 0x81..0x9C are small capitals, mostly 3 dots wide and not 5: the key's
+ * letter uses those (small()), while titles stay in the normal font.
  *
  * The panel would scroll a row that is too long as a whole, columns included.
  * These rows always fit, so the title under the cursor is moved here instead.
@@ -22,12 +22,15 @@
 #define ROWS 3u
 #define TITLE_MAX 128u
 #define DRAWN_MAX 96u
-/* From the start of the text to the edge. The panel starts it at column 14, and
- * at 25 where it draws numbers (display mode 4), of 100. The 7 columns in front
- * of the text are the item's icon and stay empty without one. A row that is one
- * dot too long ends in "..." and scrolls as a whole, so one dot is kept free. */
-#define ROW_DOTS 85u
+/* From the start of the text to the edge. In display mode 1 the panel starts
+ * text at column 14 when TX 0x80 byte 4 (ICON_COL) is 1 (reserving 7 columns
+ * for row icons) and at column 7 when it is 0, of 100. In numbered playlists
+ * (display mode 4) text starts at column 25. One dot is kept free so a row
+ * never ends in "..." and scrolls as a whole. */
+#define ROW_DOTS 92u
+#define ROW_DOTS_ICON 85u
 #define ROW_DOTS_NUMBERED 74u
+#define ICON_COL C850_U8(0x0C9D0AFD)    /* TX 0x80 byte 4: 1 reserves icon columns */
 #define DIGIT 6u            /* digits, A, B and the star: 5 dots + 1 */
 #define BAR 2u
 #define CELL (3u * DIGIT)   /* "128", "12A" */
@@ -134,7 +137,7 @@ static int take_row(struct column_row *r, const volatile u8 *text, u32 length)
         r->key[k] = small(cell[1][k]);
     }
     for (n = 0; i < length && n < TITLE_MAX; i++)
-        r->title[n++] = small(text[i]);
+        r->title[n++] = text[i];
     r->length = (u8)n;
     return 1;
 }
@@ -183,9 +186,8 @@ static u32 put_cell(u8 *out, u32 n, const u8 *cell, u32 dots)
 }
 
 /* Draw a row with its title from character `from` on; 1 when its end shows. */
-static int draw_row(struct column_row *r, volatile u8 *row, u32 from, int link)
+static int draw_row(struct column_row *r, volatile u8 *row, u32 from, int link, u32 dots)
 {
-    u32 dots = C850_DISPLAY_MODE == 4u ? ROW_DOTS_NUMBERED : ROW_DOTS;
     u32 room = dots - (BAR + CELL) - (BAR + KEY_CELL) - (link ? BAR : 0u);
     u8 out[DRAWN_MAX];
     u32 n = 0, i, w;
@@ -224,7 +226,7 @@ void track_list_star(const volatile u8 *title)
     for (r = 0; r < ROWS; r++) {
         if (!rows[r].shown || rows[r].star)
             continue;
-        for (i = 0; i < rows[r].length && small(title[i]) == rows[r].title[i]; i++)
+        for (i = 0; i < rows[r].length && title[i] == rows[r].title[i]; i++)
             ;
         if (i && i == rows[r].length && !title[i])
             rows[r].star = 1;
@@ -245,36 +247,60 @@ int track_list_rows(int link)
     static u8 resting, at_end;
     u32 now = C850_TICK_MS;
     u8 rested = 0;
-    int plain = 0;
-    u32 r;
+    u8 drawn[ROWS];
+    int any_track = 0, any_icon = 0, plain = 0;
+    u32 r, dots;
 
     for (r = 0; r < ROWS; r++) {
         volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(r);
-        int cursor = (row[0] & C850_MATRIX_ROW_CURSOR) != 0;
-        int moving = cursor && (ROW_FLAGS >> (5u + r) & 1u);
 
+        drawn[r] = 0;
         if (!still_drawn(&rows[r], row)) {
             /* anything else, such as a message, leaves what was drawn: it may come back */
             if ((row[0] & 0x10u) || row[4] == 255u || !take_row(&rows[r], row + 5, row[4])) {
-                if (!(row[0] & 0x10u) && row[4] && (row[1] == C850_DB_ITEM_TRACK || row[1] == 0x5Au || row[1] == 0x5Du))
-                    plain = 1;
+                if (!(row[0] & 0x10u) && row[4]) {
+                    if (row[1])
+                        any_icon = 1;
+                    if (row[1] == C850_DB_ITEM_TRACK || row[1] == 0x5Au || row[1] == 0x5Du)
+                        plain = 1;
+                }
                 continue;
             }
             rows[r].type = row[1];
         }
-        if (moving) {
-            rested = (u8)(r + 1u);
-            if (resting != rested) {
-                from = 0;
-                since = now;
-            } else if (now - since >= (at_end || !from ? END_MS : STEP_MS)) {
-                since = now;
-                from = at_end ? 0 : from + 1u;
+        drawn[r] = 1;
+        any_track = 1;
+    }
+    if (C850_DISPLAY_MODE == 1u) {
+        if (any_track && !any_icon)
+            ICON_COL = 0;
+        else if (any_icon)
+            ICON_COL = 1;
+    }
+    if (any_track) {
+        dots = C850_DISPLAY_MODE == 4u ? ROW_DOTS_NUMBERED : (ICON_COL ? ROW_DOTS_ICON : ROW_DOTS);
+        for (r = 0; r < ROWS; r++) {
+            volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(r);
+            int cursor, moving;
+
+            if (!drawn[r])
+                continue;
+            cursor = (row[0] & C850_MATRIX_ROW_CURSOR) != 0;
+            moving = cursor && (ROW_FLAGS >> (5u + r) & 1u);
+            if (moving) {
+                rested = (u8)(r + 1u);
+                if (resting != rested) {
+                    from = 0;
+                    since = now;
+                } else if (now - since >= (at_end || !from ? END_MS : STEP_MS)) {
+                    since = now;
+                    from = at_end ? 0 : from + 1u;
+                }
             }
+            cursor = draw_row(&rows[r], row, moving ? from : 0, link, dots);
+            if (moving)
+                at_end = (u8)cursor;
         }
-        cursor = draw_row(&rows[r], row, moving ? from : 0, link);
-        if (moving)
-            at_end = (u8)cursor;
     }
     resting = rested;
     return plain;
