@@ -51,6 +51,8 @@ def test_played_threshold_pause_track_identity_and_remount():
     mem.add(RECORD, bytes(0x864))
     mem.add(0x0C0750D8, bytes.fromhex("006b"))  # stock mount callback returns
     mem.add(0x0C073F7C, bytes.fromhex("d000006b") + RECORD.to_bytes(4, "big"))
+    mem.add(0x0C0E4CF4, (0x0C0D1F14).to_bytes(4, "big"))
+    mem.add(0x0C0D1F14, bytes.fromhex("000be000"))  # command 9: no pitch
     mem.write(0x0CE6D252, b"\x02")            # USB source
     mem.write(0x0CE6D25A, b"\x01")            # USB mode
     mem.write(0x0CE6D0FD, b"\x01")            # BROWSE
@@ -316,15 +318,31 @@ def test_a_pick_after_a_new_order_asks_for_the_list_anew():
 
 # ---- track_list: BPM, key and match marks ----
 
-TRACK_LIST = ("browse", "info_order", "track_list")
+TRACK_LIST = ("browse", "info_order", "track_list", "usbb_link")
 KEY_NAMES = {1: "9A", 2: "Am", 3: "2B", 4: "?"}       # Am = 8A
-# at 128.00 in 8A: 21 fits in both, 22 only in key, 23 only in BPM, 24 in neither, 25 has no values
+# the master deck plays in 8A: 20, 21 and 22 fit, 23 and 24 do not, 25 has no values
 MIXED = {20: (12800, 2), 21: (13500, 1), 22: (10000, 1), 23: (12100, 3), 24: (10000, 3), 25: (0, 0), 26: (12800, 4)}
 KEY_TEXT = 0x0DDE0E00
 
 
+MASTER_TEMPO, TEMPO_RANGE = 0x0CE6D0E0, 0x0CE6D0E1
+
+
+def peer(mem, sym, key, at=0):
+    """The USB link hears the key of the track on the master deck."""
+    mem.put32(sym("usbb_link_status"), 0)            # MOUNTED
+    mem.put32(sym("host_ready"), 1)
+    mem.put32(sym("lost_host"), 0)
+    mem.put32(sym("master_key"), key)
+    mem.put32(sym("master_key_at"), at)
+
+
 def list_rig(mods=TRACK_LIST):
-    state = {}
+    state = {"refresh": []}
+
+    def refresh(cpu):
+        state["refresh"].append(cpu.r[4])
+        return 0
 
     def key_name(cpu):
         text = KEY_NAMES.get(cpu.r[4])
@@ -335,7 +353,7 @@ def list_rig(mods=TRACK_LIST):
 
     mem, sym, call, rig = sort_rig(list(MIXED), mods=mods, content=MIXED, extra_stubs={
         0x0C0D1F14: lambda cpu: state.get("pitch", 0),  # command 9, the pitch the deck plays at
-        0x0C085BE0: key_name, 0x0C073F7C: lambda cpu: RECORD,
+        0x0C039C4C: refresh, 0x0C085BE0: key_name, 0x0C073F7C: lambda cpu: RECORD,
         0x0C0C688A: lambda cpu: 0, 0x0C0C6894: lambda cpu: None})
     mem.add(0x0CE6C900, bytes(0xA00))
     state["calls"] = rig["calls"]
@@ -346,8 +364,6 @@ def list_rig(mods=TRACK_LIST):
     mem.write(0x0CE6D252, b"\x02")                     # USB source
     mem.write(0x0CE6D0FD, b"\x01")                     # BROWSE
     mem.put32(RECORD + 0x10, 20)
-    mem.put32(RECORD + 0x18, 1)
-    mem.put32(RECORD + 0x1C, 12800)
     mem.write(RECORD + 0x730, b"Am\0")
     mem.put32(sym("history_generation"), mem.u32(sym("mount_generation")))
 
@@ -373,18 +389,99 @@ def list_rig(mods=TRACK_LIST):
     return mem, sym, call, state, title, titles, show
 
 
-def test_titles_show_the_sort_value_and_what_fits_the_loaded_track():
+def test_titles_show_the_sort_value_and_what_fits_the_master_deck():
     mem, sym, call, state, title, titles, show = list_rig()
     show(0)
-    assert titles() == ["T", "+T", "=T", ":T", "T", "T", ":T"]
+    assert titles() == ["T"] * 7                        # no link: the loaded track (8A) marks nothing
+    peer(mem, sym, 16)                                  # 8A
+    assert titles() == ["=T", "=T", "=T", "T", "T", "T", "T"]
     show(1)
-    assert titles() == ["128 T", "+135 T", "=100 T", ":121 T", "100 T", "T", ":128 T"]
+    assert titles() == ["=128 T", "=135 T", "=100 T", "121 T", "100 T", "T", "128 T"]
     # around the wheel, then keys with other names, then tracks without a key
     assert show(2) == [23, 24, 20, 21, 22, 26, 25]
-    assert titles() == ["8A T", "+9A T", "=9A T", ":2B T", "2B T", "T", ":T"]
-    state["pitch"] = -600                               # the mark follows the tempo slider
+    assert titles() == ["=8A T", "=9A T", "=9A T", "2B T", "2B T", "T", "T"]
+    mem.put32(0x0CE49F54, 3001)                         # the master stopped
+    assert title(21) == "9A T"
+    peer(mem, sym, 16, at=3001)
+    mem.put32(sym("lost_host"), 1)               # the cable is out
+    assert title(21) == "9A T"
+
+
+def test_the_list_is_made_again_when_the_master_deck_plays_another_key():
+    mem, sym, call, state, title, titles, show = list_rig()
+    mem.add(0x0C1E108C, b"\0")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1")
+    mem.add(MATRIX, b"\x25\x04" + bytes(3 * 0x105 - 2))
+    def after(ms):
+        mem.put32(0x0CE49F54, mem.u32(0x0CE49F54) + ms)
+        mem.put32(sym("master_key_at"), mem.u32(0x0CE49F54))
+        call("browse_sort_menu")
+        return len(state["refresh"])
+
+    assert after(0) == after(600) == 0
+    peer(mem, sym, 16)
+    assert after(10) == 0 and after(600) == 1 and after(600) == 1
+    peer(mem, sym, 18)
+    assert after(0) == 1 and after(600) == 2 and after(600) == 2
+    state["pitch"] = 280                                # not a semitone yet
     call("browse_playback_tick", REGS, 0)
-    assert title(21) == "=9A T"
+    assert after(10) == 2 and after(600) == 2
+    state["pitch"] = 600
+    call("browse_playback_tick", REGS, 0)
+    assert after(10) == 2 and after(600) == 3 and after(10) == 3
+    mem.write(MASTER_TEMPO, b"\1")
+    assert after(10) == 3 and after(600) == 4
+
+
+@pytest.mark.parametrize("key, master, fits", [
+    (16, 16, 1), (18, 16, 1), (14, 16, 1), (17, 16, 1), (19, 16, 0), (20, 16, 0), (24, 2, 1), (0, 0, 0)])
+def test_keys_that_fit(key, master, fits):
+    _, _, call, _ = sort_rig([1])
+    assert call("browse_keys_fit", key, master) == fits
+
+
+@pytest.mark.parametrize("pitch, key", [(0, 16), (290, 16), (600, 6), (-600, 2), (10000, 16)])
+def test_the_link_reports_the_key_you_hear(pitch, key):
+    mem, sym, call, state, title, titles, show = list_rig()      # 8A is loaded
+    mem.add(0x0C1E108C, b"\0")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1")
+    state["pitch"] = pitch & 0xFFFFFFFF
+    call("browse_playback_tick", REGS, 0)
+    assert call("browse_track_key", 5) == key
+    mem.write(MASTER_TEMPO, b"\1")
+    assert call("browse_track_key", 5) == 16
+
+
+def test_marks_go_by_the_key_you_would_hear():
+    mem, sym, call, state, title, titles, show = list_rig()
+    marked = lambda: {track for track in MIXED if title(track).startswith("=")}
+    show(0)
+    mem.add(0x0C1E108C, b"\0")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1")
+    peer(mem, sym, 6)                                   # the master sounds in 3A
+    assert marked() == set()
+    state["pitch"] = 600                                # and so does 8A here at + 6 %
+    call("browse_playback_tick", REGS, 0)
+    assert marked() == {20, 21, 22}
+    state["pitch"] = 0
+    call("browse_playback_tick", REGS, 0)
+    # sync on, MASTER TEMPO off: a track plays at the master's 128 BPM
+    peer(mem, sym, 16)
+    mem.put32(sym("usbb_tempo_state"), 2)
+    mem.put32(sym("sync_bpm"), 3200)
+    mem.write(TEMPO_RANGE, b"\4")
+    assert marked() == {20}                             # 21 goes down a semitone, 22 up four
+    mem.write(TEMPO_RANGE, b"\1")                       # 100 BPM can't follow within 6 %
+    assert marked() == {20, 22}
+    mem.write(MASTER_TEMPO, b"\1")
+    assert marked() == {20, 21, 22}
+
+
+@pytest.mark.parametrize("text, rank", [(b"Am", 16), (b"12B", 25), (b"", 0), (b"?", 0)])
+def test_the_key_the_link_reports(text, rank):
+    mem, sym, call, state, title, titles, show = list_rig()
+    mem.write(RECORD + 0x730, text + b"\0")
+    assert call("browse_track_key", 5) == rank
 
 
 def test_the_stick_is_read_once_per_mount():
@@ -394,9 +491,10 @@ def test_the_stick_is_read_once_per_mount():
     assert len(state["calls"]) == 1
     call("browse_mount_export", 3)
     mem.put32(sym("history_generation"), mem.u32(sym("mount_generation")))
+    peer(mem, sym, 16)
     assert title(21) == "T"                             # nothing of the stick before
     show(0)
-    assert len(state["calls"]) == 2 and title(21) == "+T"
+    assert len(state["calls"]) == 2 and title(21) == "=T"
 
 
 def test_a_played_track_gets_the_panel_star():
@@ -405,12 +503,13 @@ def test_a_played_track_gets_the_panel_star():
     slot = sym("played") + (21 & 1023) * 8
     mem.put32(slot, 21)
     mem.put32(slot + 4, 60000)
-    assert title(21) == "\u0526+135 T"
+    peer(mem, sym, 16)
+    assert title(21) == "\u0526=135 T"
 
 
 @pytest.mark.parametrize("row, expected", [
-    (b"SAME", b"\x04SAME"), (b"+128 SAME", b"\x04+128 SAME"), (b"\x04+128 SAME", b"\x04+128 SAME"),
-    (b"=12A SAME", b"\x04=12A SAME"), (b"OTHER", b"OTHER"), (b"+128 SAM", b"+128 SAM"), (b"SA", b"SA")])
+    (b"SAME", b"\x04SAME"), (b"=128 SAME", b"\x04=128 SAME"), (b"\x04=128 SAME", b"\x04=128 SAME"),
+    (b"=12A SAME", b"\x04=12A SAME"), (b"OTHER", b"OTHER"), (b"=128 SAM", b"=128 SAM"), (b"SA", b"SA")])
 def test_the_open_row_gets_its_star_in_front_of_the_label(row, expected):
     mem, sym, call, state, title, titles, show = list_rig()
     mem.add(0x0C9D0AF8, b"\0\0\0\1")
@@ -432,11 +531,3 @@ def test_nothing_of_this_without_the_track_list_mod():
     show(0)
     assert not state["calls"] and set(titles()) == {"T"}
     assert show(2) == [25, 21, 22, 20, 23, 24, 26]      # by key ID, as before
-
-
-@pytest.mark.parametrize("bpm, playing, fit", [
-    (12800, 12800, 1), (13568, 12800, 1), (13569, 12800, 0), (12032, 12800, 1), (12031, 12800, 0),
-    (0, 12800, 0), (12800, 0, 0)])
-def test_bpms_that_fit(bpm, playing, fit):
-    _, _, call, _ = sort_rig([1])
-    assert call("browse_bpm_fits", bpm, playing) == fit

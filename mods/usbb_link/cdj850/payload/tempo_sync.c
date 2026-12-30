@@ -489,6 +489,24 @@ static int master_pitch(u32 peer_bpm, u32 base, s32 *pitch)
     return limit && target > -10000 && target >= -limit && target <= limit;
 }
 
+/* With sync on here, the master's tempo (BPM x 25) the next track will follow,
+ * else 0. The master's place expires sooner than its tempo matters. */
+static u32 sync_bpm;
+
+u32 usbb_sync_bpm(void)
+{
+    return usbb_tempo_requested() ? sync_bpm : 0;
+}
+
+/* The pitch at which a track of this BPM (x 100) follows the master, in
+ * 1/100 %. 0: sync is off, or the tempo range does not reach. */
+int usbb_sync_pitch(u32 bpm100, s32 *pitch)
+{
+    u32 bpm = usbb_sync_bpm();
+
+    return bpm && bpm100 && master_pitch(bpm, bpm100, pitch);
+}
+
 static void claim_tick(int pressed, int playing, u32 reference)
 {
     if (pressed) {
@@ -546,6 +564,9 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
     }
     last_jog_position = jog_position;
     link_mounted = mounted && usb_source();
+    if (peer_bpm)
+        sync_bpm = peer_bpm;
+
     if (!usb_source() || C850_BPMLOCK_ACTIVE || C850_BPMLOCK_EDIT) {
         usbb_tempo_state = TEMPO_OFF;
         usbb_sync_master = 0;

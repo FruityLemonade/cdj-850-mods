@@ -176,10 +176,10 @@ FEATURES = (
     },
     {
         "group": "Better every day",
-        "name": "BPM, key and match marks in lists",
-        "card": "BPM, key and match marks in track lists",
+        "name": "BPM and key in track lists",
+        "card": "BPM and key in track lists, with key matches marked",
         "mods": ("track_list",),
-        "what": "Shows the BPM or key a list is sorted by. Marks tracks that fit the loaded one: = key, : BPM, + both. Played tracks get a star.",
+        "what": "Shows the BPM or key a list is sorted by. With decks linked, = marks keys that mix with the master deck. Played tracks get a star.",
         "emulatorOnly": True,
     },
     {
@@ -217,14 +217,14 @@ FEATURES = (
 BUILDS = {
     "normal": {
         "title": "Normal build",
-        "version": "1.64",
+        "version": "1.66",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-850. One small issue is open: the phase meter can flicker.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
         "title": "Development build",
-        "version": "1.65",
+        "version": "1.67",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "

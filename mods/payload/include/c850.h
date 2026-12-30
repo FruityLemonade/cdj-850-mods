@@ -99,8 +99,6 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_RECORD_SIZE     0x864u
 #define C850_DB_RECORD_ID(rec)  C850_U32((rec) + 0x10)
 #define C850_DB_RECORD_TRACK_COUNT(rec) C850_U16((rec) + 0x16)  /* tracks in the list it loaded from [emu] */
-#define C850_DB_RECORD_BPM_OK(rec) C850_U32((rec) + 0x18)      /* 1 = has a tempo */
-#define C850_DB_RECORD_BPM100(rec) C850_U32((rec) + 0x1C)      /* BPM x 100 [emu] */
 #define C850_DB_RECORD_TITLE(rec) ((rec) + 0x38u)
 #define C850_DB_RECORD_KEY(rec) ((rec) + 0x730u)               /* key text, ASCII */
 #define C850_DB_USB_DRIVE       3u

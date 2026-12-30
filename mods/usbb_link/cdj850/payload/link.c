@@ -140,7 +140,8 @@ enum {
     REQ_SET_INTERFACE = 0x0B01, REQ_CLEAR_EP_FEATURE = 0x0102,
     REQ_PHASE = 0x5EC0, PHASE_BYTES = 16, TEMPO_BYTES = 20, BEAT_CONTROL_BYTES = 24,
     PHASE_CAPABILITY = 1, TEMPO_CAPABILITY = 2, BEAT_CONTROL_CAPABILITY = 4,
-    PERSIST_CAPABILITY = 8,
+    PERSIST_CAPABILITY = 8, KEY_CAPABILITY = 32,
+    REQ_KEY = 0x60C0, KEY_BYTES = 16, KEY_HOLD_MS = 3000,
     HELLO_BYTES = 64, EP0_PACKET = 64,
     VALID = 0x0008, CTSQ_MASK = 7, DVSQ_MASK = 0x70, CONFIGURED = 0x30, VBUS_PRESENT = 0x80,
     BRDY = 0x0100, BEMP = 0x0400, CTRT = 0x0800,
@@ -205,6 +206,8 @@ static volatile unsigned lost_host;
 static u32 host_session;
 static volatile u32 phase_local, phase_local_at, phase_local_bpm;
 static volatile u32 phase_local_track, phase_local_flags;
+static volatile u32 local_key, local_key_at;    /* the loaded track: its number << 16 | its key */
+static volatile u32 master_key, master_key_at;  /* the master deck's key */
 static volatile u32 phase_peer, phase_peer_at, tempo_reference;
 static volatile unsigned want_exit;
 static volatile unsigned cursor;
@@ -660,11 +663,12 @@ static void serve_hello(u32 session)
     p[5] = IN_EP;
     p[6] = OUT_EP;
     p[7] = PHASE_CAPABILITY | TEMPO_CAPABILITY | BEAT_CONTROL_CAPABILITY |
-           PERSIST_CAPABILITY;
+           PERSIST_CAPABILITY | KEY_CAPABILITY;
     usbb_link_hellos++;
     if (host_ready && host_session != session) {
         lost_host = 1;
         phase_peer = 0;
+        master_key = 0;
         tempo_reference = 0;
         if (req.state == POSTED || req.state == PENDING)
             finish(-1);
@@ -753,6 +757,37 @@ static void serve_phase(u32 value, u32 index, unsigned length)
     put32(phase_pkt + 8, mounted ? phase_local : 0);
     put32(phase_pkt + 12, now - phase_local_at);
     ep0_in(phase_pkt, length);
+}
+
+/* browse.c: the key of a track in the loaded list (Camelot number * 2, + 1 for
+ * major) as it sounds now, 0 if unknown. */
+u32 browse_track_key(int track) __attribute__((weak, noinline));
+u32 browse_track_key(int track) { (void)track; return 0; }
+
+/* EP0 IN 0xC0/0x60, about twice a second: the low byte of the value is the
+ * key you hear on the master deck (this one's own, if it is the master), 0
+ * while there is none. The reply is this deck's. A computer with an older USBdjLink never asks. */
+static void serve_key(u32 value, u32 index)
+{
+    if (value & 0xFFu) {
+        master_key = value & 0xFFu;
+        master_key_at = C850_TICK_MS;
+    }
+    put32(phase_pkt, 0x55444A4Bu); /* UDJK */
+    put32(phase_pkt + 4, value << 16 | index);
+    put32(phase_pkt + 8, usbb_link_status == MOUNTED && !lost_host ? local_key : 0);
+    put32(phase_pkt + 12, 0);
+    ep0_in(phase_pkt, KEY_BYTES);
+}
+
+/* The key you hear on the master deck, 0 without one. It outlasts a short
+ * stop there, so a cue press does not redraw the track list. */
+u32 usbb_master_key(void)
+{
+    if (usbb_link_status != MOUNTED || !host_ready || lost_host ||
+        C850_TICK_MS - master_key_at > KEY_HOLD_MS)
+        return 0;
+    return master_key;
 }
 
 u32 usbb_tempo_reference(u32 *peer_phase)
@@ -861,6 +896,14 @@ static int link_setup(int configured)
         if (configured && host_ready &&
             (length == PHASE_BYTES || length == TEMPO_BYTES || length == BEAT_CONTROL_BYTES))
             serve_phase(value, index, length);
+        else
+            DCPCTR = PID_STALL;
+        return 1;
+    }
+    if (request == REQ_KEY && link_active()) {
+        INTSTS0 = (u16)~(CTRT | VALID);
+        if (configured && host_ready && length == KEY_BYTES)
+            serve_key(value, index);
         else
             DCPCTR = PID_STALL;
         return 1;
@@ -1590,6 +1633,12 @@ static void link_ui_tick(void)
             phase_local_track = USBB_LOADED_TRACK;
             phase_local_at = now;
             irq_restore(sr);
+        }
+        if (now - local_key_at >= 200u) {
+            u32 track = USBB_LOADED_TRACK;
+
+            local_key = track << 16 | browse_track_key((int)track);
+            local_key_at = now;
         }
         /* A stick pulled during playback can leave the stock UI on its
          * now-empty playback screen. Open Browse once the next mount arrives. */

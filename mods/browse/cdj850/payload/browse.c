@@ -9,7 +9,7 @@
 #define DB_KEY_COL 0x14u
 #define TITLE_STAR 0x0526u  /* the panel's filled star as a UTF-16 title has it */
 #define PANEL_STAR 0x04u    /* ... and as a panel row has it */
-#define LABEL_MAX 6u        /* "=12A " or "+128 " */
+#define LABEL_MAX 5u        /* "=12A " or "=128 " */
 
 /* track_list.c: 1 when that mod is in the build. Without it the titles only
  * get the '*' and KEY sorts by key ID. */
@@ -19,6 +19,10 @@ int track_list_on(void) { return 0; }
 /* info_order.c; without that mod no key shows. */
 int info_order_camelot(const volatile u8 *text, int *minor) __attribute__((weak, noinline));
 int info_order_camelot(const volatile u8 *text, int *minor) { (void)text; (void)minor; return 0; }
+int info_order_camelot_shift(int number, int semitones) __attribute__((weak, noinline));
+int info_order_camelot_shift(int number, int semitones) { (void)semitones; return number; }
+int info_order_semitones(s32 pitch) __attribute__((weak, noinline));
+int info_order_semitones(s32 pitch) { (void)pitch; return 0; }
 
 struct played_track {
     u32 id;
@@ -40,6 +44,9 @@ static volatile s32 shown_pitch;    /* 1/100 %, BPM LOCK and sync included; read
 extern int usbb_shared_mark_played(u32 id) __attribute__((weak));
 extern int usbb_shared_was_played(u32 id) __attribute__((weak));
 extern u32 usbb_shared_played_revision(void) __attribute__((weak));
+extern u32 usbb_master_key(void) __attribute__((weak));
+extern u32 usbb_sync_bpm(void) __attribute__((weak));
+extern int usbb_sync_pitch(u32 bpm100, s32 *pitch) __attribute__((weak));
 
 void browse_mount_export(u32 drive)
 {
@@ -120,8 +127,7 @@ void browse_playback_tick(u32 *regs, u32 *sp)
     (void)regs;
     (void)sp;
     previous_tick = now;
-    if (track_list_on())
-        shown_pitch = c850_effective_pitch();
+    shown_pitch = c850_effective_pitch();
     if (c850_ui_flag(C850_UI_FLAG_BROWSE_OFF)) {
         previous_id = 0;
         return;
@@ -168,6 +174,17 @@ void browse_playback_tick(u32 *regs, u32 *sp)
 }
 
 static int title_label(u16 *out, int n, u32 id);
+
+/* What the marks of a list go by. */
+struct key_marks {
+    u32 key;            /* the key heard on the master deck, 0: no marks */
+    s32 semitones;      /* this deck's tempo moves a key by */
+    u32 sync_bpm;       /* the tempo sync would give a track, x 25; 0 without */
+};
+
+static struct key_marks shown_marks;        /* what the open list is marked for */
+static struct key_marks marks_now(void);
+static int marks_outdated(const struct key_marks *shown, const struct key_marks *now);
 
 /* Replace only the title pointer handed to the stock browse reply builder.
  * The cached title and ID are also used by selection and track navigation. */
@@ -258,12 +275,15 @@ static void browse_sort_menu(void)
             else
                 c850_ui_flash("SORT DEFAULT");
         }
-    } else if (track && usbb_shared_played_revision) {
-        u32 revision = usbb_shared_played_revision();
+    } else if (track) {
+        u32 revision = usbb_shared_played_revision ? usbb_shared_played_revision() : 0;
+        struct key_marks marks = marks_now();
 
-        if (revision && revision != displayed_shared_revision &&
-            C850_FN(0x0C039C4C, int, (u32, u32))(BROWSE_REFRESH_SORT, 0) == 0)
+        if (((revision && revision != displayed_shared_revision) || marks_outdated(&shown_marks, &marks)) &&
+            C850_FN(0x0C039C4C, int, (u32, u32))(BROWSE_REFRESH_SORT, 0) == 0) {
             displayed_shared_revision = revision;
+            shown_marks = marks;
+        }
     }
 }
 C850_UI_TICK_HOOK(browse_sort_menu);
@@ -631,11 +651,17 @@ static int track_tag(u32 id, struct tag *out)
 
 /* ---- what a title shows in front ---- */
 
-/* A BPM this close to the playing one fits: the reach of a +-6 % fader. */
-#define FIT_BPM_PERCENT 6u
+/* The key you hear, by info_order's rule for the INFO screen, so both agree:
+ * with MASTER TEMPO off the pitch moves it by whole semitones. */
+static u32 heard_key(u32 key, s32 pitch)
+{
+    if (key < 2u || key > KEY_RANK_MAX || C850_MASTER_TEMPO == 1)
+        return key;
+    return (u32)info_order_camelot_shift((int)(key / 2u), info_order_semitones(pitch)) * 2u + (key & 1u);
+}
 
-/* Keys that mix: the same, one step around the wheel, or the same number's
- * other letter. */
+/* Keys that mix on the Camelot wheel: the same, one step around it, or the
+ * same number's other letter. */
 int browse_keys_fit(u32 a, u32 b)
 {
     u32 d;
@@ -648,23 +674,48 @@ int browse_keys_fit(u32 a, u32 b)
     return (a & 1u) == (b & 1u) && (d == 1u || d == 11u);
 }
 
-/* A track's BPM x100 is within FIT_BPM_PERCENT of the playing one. */
-int browse_bpm_fits(u32 bpm, u32 playing)
+static struct key_marks marks_now(void)
 {
-    u32 d = bpm > playing ? bpm - playing : playing - bpm;
+    struct key_marks m = { 0, 0, 0 };
 
-    return bpm && playing && d * 100u <= playing * FIT_BPM_PERCENT;
+    if (!track_list_on() || !usbb_master_key || !(m.key = usbb_master_key()))
+        return m;
+    if (C850_MASTER_TEMPO != 1) {
+        m.semitones = info_order_semitones(shown_pitch);
+        m.sync_bpm = usbb_sync_bpm();
+    }
+    return m;
 }
 
-/* The BPM x100 the loaded track plays at, 0 if unknown. */
-static u32 playing_bpm(u32 record)
+/* A track with this key and BPM (x 100) mixes with the master's. With sync on
+ * it would play at the master's tempo, if the tempo range reaches that, else
+ * at this deck's. */
+static int track_mixes(u32 key, u32 bpm)
 {
-    s32 pitch = shown_pitch;
-    u32 bpm = C850_DB_RECORD_BPM_OK(record) == 1 ? C850_DB_RECORD_BPM100(record) : 0;
+    u32 master = track_list_on() && usbb_master_key ? usbb_master_key() : 0;
+    s32 pitch;
 
-    if (bpm > 99999u || pitch <= -10000 || pitch > 10000)
+    if (!master)
         return 0;
-    return (bpm * (u32)(10000 + pitch) + 5000u) / 10000u;
+    if (!usbb_sync_pitch(bpm, &pitch))
+        pitch = shown_pitch;
+    return browse_keys_fit(heard_key(key, pitch), master);
+}
+
+/* The open list's marks no longer hold: another key, or a tempo that moves
+ * some of them, for half a second. */
+#define MARKS_SETTLE_MS 500u
+static int marks_outdated(const struct key_marks *shown, const struct key_marks *now)
+{
+    static u32 since;
+    s32 bpm = (s32)(now->sync_bpm - shown->sync_bpm);
+
+    if (now->key == shown->key && now->semitones == shown->semitones &&
+        (u32)(bpm < 0 ? -bpm : bpm) * 200u <= now->sync_bpm) {
+        since = C850_TICK_MS;
+        return 0;
+    }
+    return C850_TICK_MS - since >= MARKS_SETTLE_MS;
 }
 
 static int put_number(u16 *out, int n, u32 v)
@@ -677,24 +728,25 @@ static int put_number(u16 *out, int n, u32 v)
     return n;
 }
 
+/* The USB link sends this to the other deck (usbb_link's link.c). */
+u32 browse_track_key(int track)
+{
+    u32 record = c850_db_record_of_track(track);
+
+    return record ? heard_key(key_rank((const volatile u8 *)C850_DB_RECORD_KEY(record)), shown_pitch) : 0;
+}
+
 /* With track_list a title starts with what the list is sorted by ("128 Title",
- * "8A Title"), after a '=' when its key fits the loaded track's, a ':' when
- * its BPM is near the playing one, or a '+' when both do. */
+ * "8A Title"). On the USB link a '=' comes first when its key mixes with the
+ * track on the master deck. */
 static int title_label(u16 *out, int n, u32 id)
 {
     struct tag t;
-    u32 record;
 
     if (!track_list_on() || !track_tag(id, &t))
         return n;
-    record = c850_db_record_of_track(C850_INFO_TRACK);
-    if (record && C850_DB_RECORD_ID(record) != id) {
-        int fits = browse_keys_fit(t.key, key_rank((const volatile u8 *)C850_DB_RECORD_KEY(record))) |
-                   browse_bpm_fits(t.bpm, playing_bpm(record)) << 1;
-
-        if (fits)
-            out[n++] = (u16)" =:+"[fits];
-    }
+    if (track_mixes(t.key, t.bpm))
+        out[n++] = '=';
     if (selected_sort == SORT_BPM && t.bpm) {
         n = put_number(out, n, (t.bpm + 50u) / 100u);
         out[n++] = ' ';

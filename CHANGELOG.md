@@ -2,6 +2,17 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.67 Development build, 2026-12-30
+
+- The marks in the track list are only about the key now, and only show with two decks on the USB link: a `=` in front of a title means its key mixes with the track on the master deck, going by the Camelot wheel. For 8A that's 8A, 7A, 9A and 8B. While no deck is master, there are no marks.
+- The marks go by the key you hear: with MASTER TEMPO off on either deck, the shift from the tempo counts. The key shown in the list is still rekordbox's.
+- The BPM mark and the comparison with the deck's own track are gone.
+- The marks need USBdjLink 0.4.1 and this build on both decks. This has only been tried in the emulator so far.
+
+## 1.66 Normal build, 2026-12-30
+
+- Tells the other decks the key of its track over the USB link, for the marks in development build 1.67. Nothing else changes.
+
 ## 1.65 Development build, 2026-12-30
 
 - Track lists on a USB stick show the BPM or key they're sorted by in front of each title, such as `128 Title` or `8A Title`.

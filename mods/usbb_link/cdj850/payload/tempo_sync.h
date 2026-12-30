@@ -28,6 +28,8 @@ unsigned usbb_tempo_requested(void);
 unsigned usbb_tempo_flags(void);
 u32 usbb_tempo_reference(u32 *peer_phase);
 const char *usbb_tempo_status(void);
+u32 usbb_sync_bpm(void);
+int usbb_sync_pitch(u32 bpm100, s32 *pitch);
 u32 usbb_playing_bpm100(u32 base);
 
 #endif
