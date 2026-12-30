@@ -20,7 +20,7 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 - BEAT SELECT + MASTER TEMPO makes a playing deck the master. This needs [USBdjLink 0.2.0](https://github.com/FruityLemonade/USBdjLink/releases/tag/v0.2.0) or later. With an older bridge the deck shows MASTER REFUSED.
 - In USB link mode, the sync master lights PC as well as USB. The other deck lights only USB.
 - The phase meter only shows in USB link mode, no longer when you play from a stick.
-- Tested on real CDJ-850s together with USBdjLink 0.2.0.
+- Tested on real CDJ-850s together with USBdjLink 0.2.0, except exFAT sticks above 32 GB.
 
 ## 1.60 Development build, 2026-12-29
 
@@ -28,7 +28,7 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 - Jog effects: it now takes about two turns of the jog from the lowest to the highest setting instead of half a turn, for finer control.
 - With quantize on, a hot cue pressed slightly late stays on the beat.
 - With quantize on, letting go of a slip move slightly late lands at once instead of on the next quantize point.
-- Tested on real CDJ-850s together with USBdjLink 0.2.0.
+- Tested on real CDJ-850s together with USBdjLink 0.2.0, except exFAT sticks above 32 GB.
 
 ## 1.51 Development build, 2026-12-29
 
