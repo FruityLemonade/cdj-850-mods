@@ -8,6 +8,11 @@ const picker = get("firmware");
 const pick = get("pick");
 const build = get("build");
 const download = get("download");
+const cheatSheet = get("cheatsheet");
+const cheatSheetMeta = get("cheatsheet-meta");
+const cheatSheetContent = get("cheatsheet-content");
+const cheatSheetPrint = get("cheatsheet-print");
+const cheatSheetDownload = get("cheatsheet-download");
 
 const LABEL_OFFSET = 0x60000; // "CDJ-850", then the version at +0x10
 const STEP_CHOOSE = 1, STEP_FILE = 2, STEP_PATCH = 3, STEP_INSTALL = 4;
@@ -16,6 +21,7 @@ let input = null;
 let busy = false;
 let fileAttempt = 0;
 let downloadUrl = null;
+let cheatSheetUrl = null;
 let displayedPatchCount = -1;
 let chosen = stock.builds[0];
 
@@ -112,6 +118,13 @@ function resetDownload() {
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   downloadUrl = null;
   download.removeAttribute("href");
+  if (cheatSheetUrl) URL.revokeObjectURL(cheatSheetUrl);
+  cheatSheetUrl = null;
+  cheatSheetDownload.removeAttribute("href");
+  cheatSheetDownload.removeAttribute("download");
+  cheatSheetContent.replaceChildren();
+  cheatSheetMeta.textContent = "";
+  cheatSheet.hidden = true;
 }
 
 function preparePatch() {
@@ -238,6 +251,7 @@ build.addEventListener("click", () => {
     download.href = downloadUrl;
     get("ready").textContent = `Your ${chosen.title.toLowerCase()} ${chosen.version} is ready.`;
     get("version-check").textContent = `Ver. ${chosen.version} (${stock.stockVersion})`;
+    renderCheatSheet(chosen);
     show(STEP_INSTALL);
     void updatePatchCount("POST");
   }
@@ -265,6 +279,189 @@ build.addEventListener("click", () => {
     fail("Could not start the patching engine. Reload the page and try again.");
   }
 });
+
+// ---- Step 4: build-specific button cheat-sheet
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+  })[ch]);
+}
+
+function cheatSheetData(option) {
+  const isDev = option.id === "development";
+  const groups = [
+    {
+      title: "Playback & browse",
+      items: [
+        ["TEMPO", "Step through ±6%, ±10%, ±16% and WIDE (±100%) on USB."],
+        ["CUE/LOOP CALL ◀ / ▶", "In a loop on USB, halve or double the playing loop."],
+        ["BEAT SELECT + LOOP IN", "Turn Quantize on or off without saving (off if UTILITY QUANTIZE is OFF)."],
+        ["INFO + rotary selector", "On page 1, zoom the waveform: 2.7 s, 4 s, 8 s, 16 s and whole track."],
+        ["BROWSE, tap MENU", "Tap under 1 s in a USB track list to cycle BPM, Key and Default sort."],
+      ],
+    },
+    {
+      title: "USBdjLink",
+      items: [
+        ["USB + PC", "Open the USBdjLink drive list. Press USB or DISC to exit."],
+        ["Hold USB STOP (1.5 s)", "Eject a drive when the bridge supports it (Linux)."],
+        ["BEAT SELECT + TEMPO", "Turn Beat Sync on or off. Stays on for the next track. A jog nudge drops to Tempo Sync."],
+        ["BEAT SELECT + MASTER TEMPO", "While playing, claim or pass Sync Master. PC lights next to USB."],
+        ["INFO, page 2", "Show the Beat phase meter while linked."],
+      ],
+    },
+  ];
+  if (isDev) {
+    groups.push({
+      title: "Performance (development build)",
+      wide: true,
+      items: [
+        ["BEAT SELECT + RELOOP", "Arm or disarm Hot Cues (needs UTILITY HOT CUES ON, disarms Jog FX)."],
+        ["BEAT 1 / 2 / 4 (Hot Cues on)", "Set an empty slot or jump to it. Hold BEAT 8 + pad to delete."],
+        ["BEAT SELECT + LOOP OUT", "Arm or disarm Slip mode (needs UTILITY SLIP MODE ON)."],
+        ["Hold BEAT 1 / 2 / 4 / 8 (Slip on)", "Loop roll while playing. Release to land where the track would be."],
+        ["Hold REV (0.75 s)", "Momentary slip reverse anytime while playing forward on USB (needs UTILITY SLIP MODE ON)."],
+        ["BEAT SELECT + TRACK SEARCH ◀◀ / ▶▶", "Beat Jump by the jump size, or move the whole loop while looping."],
+        ["BEAT SELECT + BEAT 1 / 2 / 4 / 8", "Set Beat Jump size: 1, 2, 4 or 8 beats. Press BEAT 8 again for 16 and 32."],
+        ["BEAT SELECT + VINYL", "Arm or disarm Jog FX (disarms Hot Cues)."],
+        ["BEAT 1 / 2 / 4 / 8 (Jog FX on)", "BEAT 1: JET (CDJ) / BUBBLE (VINYL). BEAT 2: WAH. BEAT 4: ROLL (CDJ, USB) / TRANS (VINYL). BEAT 8: HOLD on or off."],
+      ],
+    });
+  }
+  const utility = [
+    ["AUTO STANDBY", "ON / OFF (stock setting, must be ON for STANDBY TIME)"],
+    ["STANDBY TIME", "20 MIN, 40 MIN, 60 MIN, 120 MIN (default 20 MIN)"],
+    ["QUANTIZE", "ON / OFF"],
+    ["QUANTIZE SIZE", "1 BEAT, 1/2 BEAT, 1/4 BEAT (when QUANTIZE is ON)"],
+    ["BPM DECIMALS", "ON / OFF"],
+    ["PHASE METER", "ON / OFF"],
+    ["INFO ORDER", "ON / OFF"],
+    ["BROWSE MODS", "ON / OFF"],
+    ...(isDev ? [
+      ["HOT CUES", "ON / OFF"],
+      ["SLIP MODE", "ON / OFF"],
+    ] : []),
+    ["WAVEFORM", "ON / OFF"],
+    ["WAVE PLAYHEAD", "LEFT 1/3, CENTER, LEFT (when WAVEFORM is ON)"],
+    ["BEAT GRID", "OFF, DECK A, DECK B (saved on the deck, when WAVEFORM is ON)"],
+  ];
+  return {
+    title: "CDJ-850 button cheat-sheet",
+    meta: `${option.title} (${option.version}), deck VERSION No. ${option.version} (${stock.stockVersion})`,
+    groups,
+    utilityNote: "Hold MENU/UTILITY and turn past VERSION No. Press the rotary selector to change. Most settings save on your USB stick (BEAT GRID saves on the deck).",
+    utility,
+  };
+}
+
+function cheatSheetSection(group) {
+  const list = el("dl", "cheatsheet-list",
+    ...group.items.map(([key, text]) => el("div", "cheatsheet-row", el("dt", "", key), el("dd", "", text))));
+  return el("div", group.wide ? "cheatsheet-group wide" : "cheatsheet-group", el("h5", "", group.title), list);
+}
+
+function cheatSheetHtml(sheet) {
+  const renderRows = (items) => items.map(([key, text]) =>
+    `<div class="row"><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(text)}</dd></div>`).join("\n");
+  const groupsHtml = sheet.groups.map((group) => `
+    <section class="group${group.wide ? " wide" : ""}">
+      <h2>${escapeHtml(group.title)}</h2>
+      <dl>${renderRows(group.items)}</dl>
+    </section>`).join("\n");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(sheet.title)} - ${escapeHtml(sheet.meta)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 18px; background: #fff; color: #15171a; font: 14px/1.42 "Helvetica Neue", Arial, sans-serif; }
+    main { max-width: 820px; margin: 0 auto; display: grid; gap: 18px; }
+    header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; padding-bottom: 10px; border-bottom: 2px solid #15171a; }
+    h1 { margin: 0; font-size: 1.5rem; line-height: 1.15; }
+    .meta { margin: 4px 0 0; color: #4b5058; font-size: .92rem; }
+    .print-btn { padding: 8px 16px; border: 2px solid #15171a; border-radius: 7px; background: #fff; color: #15171a; font: inherit; font-weight: 700; cursor: pointer; }
+    .print-btn:hover { background: #eceef1; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; }
+    .group { display: grid; gap: 6px; align-content: start; break-inside: avoid; }
+    .group.wide { grid-column: 1 / -1; }
+    h2 { margin: 0; font-size: .86rem; letter-spacing: .04em; text-transform: uppercase; color: #4b5058; border-bottom: 1.5px solid #15171a; padding-bottom: 3px; }
+    .note { margin: 0; font-size: .85rem; color: #4b5058; }
+    dl { margin: 0; }
+    .row { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 3px 10px; padding: 5px 0; border-top: 1px solid #d3d6db; }
+    .row:first-child { border-top: 0; }
+    dt { font-weight: 700; overflow-wrap: anywhere; }
+    dd { margin: 0; color: #363b42; overflow-wrap: anywhere; }
+    .utility dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
+    .utility .row { grid-template-columns: auto minmax(0, 1fr); }
+    .utility .row:nth-child(2) { border-top: 0; }
+    .utility dt { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: .9em; }
+    @media (max-width: 640px) {
+      .grid, .utility dl, .row, .utility .row { grid-template-columns: minmax(0, 1fr); }
+      .utility .row:nth-child(2) { border-top: 1px solid #d3d6db; }
+      .print-btn { width: 100%; }
+    }
+    @media print {
+      @page { margin: 11mm; size: auto; }
+      body { padding: 0; font-size: 9pt; line-height: 1.28; }
+      main { max-width: none; gap: 10pt; }
+      .print-btn { display: none; }
+      h1 { font-size: 15pt; }
+      h2 { font-size: 8pt; color: #000; }
+      .meta, .note { font-size: 7.5pt; color: #333; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10pt 16pt; }
+      .row { font-size: 8pt; padding: 3pt 0; border-top-color: #bbb; }
+      .utility dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16pt; }
+      .utility .row { font-size: 7.5pt; padding: 2.5pt 0; }
+      .utility .row:nth-child(2) { border-top: 0; }
+      dd { color: #222; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>${escapeHtml(sheet.title)}</h1>
+        <p class="meta">${escapeHtml(sheet.meta)}</p>
+      </div>
+      <button type="button" class="print-btn" onclick="window.print()">Print / Save PDF</button>
+    </header>
+    <div class="grid">
+      ${groupsHtml}
+    </div>
+    <section class="group utility">
+      <h2>UTILITY menu</h2>
+      <p class="note">${escapeHtml(sheet.utilityNote)}</p>
+      <dl>${renderRows(sheet.utility)}</dl>
+    </section>
+  </main>
+</body>
+</html>
+`;
+}
+
+function renderCheatSheet(option) {
+  if (cheatSheetUrl) URL.revokeObjectURL(cheatSheetUrl);
+  const sheet = cheatSheetData(option);
+  cheatSheetMeta.textContent = sheet.meta;
+  const grid = el("div", "cheatsheet-grid", ...sheet.groups.map(cheatSheetSection));
+  const utilityList = el("dl", "cheatsheet-utility",
+    ...sheet.utility.map(([item, value]) => el("div", "cheatsheet-row", el("dt", "", item), el("dd", "", value))));
+  const utilitySection = el("div", "cheatsheet-group wide",
+    el("h5", "", "UTILITY menu"),
+    el("p", "cheatsheet-note", sheet.utilityNote),
+    utilityList);
+  cheatSheetContent.replaceChildren(grid, utilitySection);
+  cheatSheetUrl = URL.createObjectURL(new Blob([cheatSheetHtml(sheet)], { type: "text/html;charset=utf-8" }));
+  cheatSheetDownload.href = cheatSheetUrl;
+  cheatSheetDownload.download = `cdj-850-${option.id}-${option.version}-cheatsheet.html`;
+  cheatSheet.hidden = false;
+}
+
+cheatSheetPrint.addEventListener("click", () => window.print());
 
 // ---- Total of patched firmwares, both patchers combined
 
