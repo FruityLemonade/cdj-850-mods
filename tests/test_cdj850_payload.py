@@ -143,12 +143,13 @@ def test_cave_reservation_and_room_left():
     # jog_fx_flash adds one 16-byte slot on display_stage_bpm.
     # bpm_lock and phase_meter are gone: their three display/flash slots (48 bytes) with them.
     # panel_probe adds one 16-byte slot on display_stage_bpm.
-    assert total == 944
-    assert sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), mods)[1] == 832
+    # quant_loops_feed is a trampoline site of its own in the feeder, with its service gate.
+    assert total == 1056
+    assert sigpatch.layout(lambda n: patch_main.blob_path(n, "cdj850"), mods)[1] == 912
     if MAIN.is_file():
         img = sigpatch.Image(ps.profile, MAIN.read_bytes())
         start, end = sigpatch.find_cave(img)
-        assert end - ((start + 3) & ~3) - total == 172
+        assert end - ((start + 3) & ~3) - total == 60
 
 
 @needs_toolchain
