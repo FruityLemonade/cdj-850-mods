@@ -179,6 +179,8 @@ The browser checks the SHA-256 of your file to make sure it is the original v1.1
 
 ## Development
 
+Want to help? [CONTRIBUTING.md](CONTRIBUTING.md) explains where things go and what a pull request needs.
+
 This repository holds the mod sources for the CDJ-850 (`mods/`: one folder per mod, plus the patching framework `sigpatch.py`, `patch_main.py`, `patch_update.py`, `validate.py`, `payloadbuild.py`, the loader and the shared payload code), their tests (`tests/`), the design notes (`docs/`, start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md)) and the browser patcher (`patcher.py`, `build.py`, `web/`; the builds and the feature list the site shows are in `patcher.py`). CDJ-350 mods are no longer maintained here and now live in [FruityLemonade/cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods). The [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator) is where the mods are tried out; this repository needs it only for the live tests.
 
 `vendor/` holds copies of emulator code the mods import: `launcher/`, `models/` and `scripts/firmware/`. Do not edit it by hand: `sync_vendor.py` replaces it, and `vendor/UPSTREAM` names the emulator commit.
