@@ -2,7 +2,7 @@
 
 The USB WAV decoder byte-swaps only the PCM it decoded. Stock firmware swaps twice that, and the second half is stale buffer data nobody reads. The decoded audio does not change; the deck just stops doing 1,280 pointless uncached loads and stores per 320-frame block.
 
-> **Experimental.** Tested only in the emulator (QEMU). Nothing of this mod has run on a deck yet. Keep the original update for recovery.
+> Playback works with it on a real CDJ-850. The saving there has not been measured. Keep the original update for recovery.
 
 ## The stock waste
 
@@ -48,7 +48,7 @@ Emulator (10 December 2026, cdj-850-emulator `main` 05f5059, one track per run, 
 - The feeder block `pcm_rate_copy` hands to `pcm_ring_write` (the data that goes into the ring) is byte-identical to stock for every block, at 44.1 kHz also equal to the swapped buffer.
 - Per block the patch removes 1,280 uncached halfword loads and 1,280 uncached halfword stores (640 each at 48 kHz).
 
-Not run: other sample rates (the resample branch was checked at 48 kHz only), blocks at a track's end (the interpreter test covers short blocks of 1 to 319 frames), and any hardware.
+Not run: other sample rates (the resample branch was checked at 48 kHz only), blocks at a track's end (the interpreter test covers short blocks of 1 to 319 frames), and any timing on hardware.
 
 ## Next step
 

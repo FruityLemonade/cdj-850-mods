@@ -2,7 +2,7 @@
 
 The USB decoders write their PCM into `usb_pcm_decode_buf` through its cached address instead of its uncached mirror. The decoded audio does not change. Every decoded halfword then stays in the operand cache between the decoder's write and `pcm_rate_copy`'s read, instead of going over the 66 MHz SDRAM bus twice.
 
-> **Experimental.** Tested only in the emulator (QEMU) and the SH7263 cache model (`scripts/cache/cache_run.py` in the emulator repo). Nothing of this mod has run on a deck yet. Keep the original update for recovery.
+> USB playback works with it on a real CDJ-850. The saving there has not been measured, only in the SH7263 cache model (`scripts/cache/cache_run.py` in the emulator repo). Keep the original update for recovery.
 
 ## The stock waste
 

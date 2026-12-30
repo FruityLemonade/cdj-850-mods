@@ -29,7 +29,10 @@
         <a class="button go" href="#patcher">Start patching</a>
         <p class="counter" id="patch-count" hidden><strong id="patch-total"></strong> <span id="patch-unit"></span></p>
       </div>
-      <img class="hero-deck" src="__ASSET_PATH__/deck.webp" width="960" height="1212" alt="CDJ-850 seen from above, with a USB track on its display">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/deck.webp">
+        <img class="hero-deck" src="__ASSET_PATH__/deck-playing.webp" width="960" height="1212" alt="CDJ-850 seen from above, playing a loop in Never Gonna Give You Up by Rick Astley, with the zoomed waveform and the red loop bar on its display">
+      </picture>
     </div>
   </header>
 
@@ -52,7 +55,7 @@
               <fieldset id="builds">
                 <legend class="sr">Firmware build</legend>
               </fieldset>
-              <p class="hint"><a href="#features">Compare every feature</a> and how to use it.</p>
+              <p class="hint"><a href="#features">Compare every feature</a> and how to use it, or read the <a href="https://github.com/FruityLemonade/cdj-850-mods/releases" target="_blank" rel="noopener">release notes</a>.</p>
               <button type="button" class="button go" id="to-file">Continue</button>
             </div>
           </li>
@@ -139,10 +142,38 @@
         <h2 id="features-title">What's in each build</h2>
         <p class="lead">Switchable mods have an item in the UTILITY menu. Hold MENU/UTILITY, turn to the item and press to change it. The setting is saved on your USB stick.</p>
         <div id="feature-groups"></div>
-        <figure>
-          <img src="__ASSET_PATH__/waveform.webp" width="1280" height="480" loading="lazy" alt="Deck display with a zoomed waveform, 124.00 BPM and key 8A under the track title, and red beat markers">
-          <figcaption>The zoomed waveform from the development build, in the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a>.</figcaption>
-        </figure>
+        <h3 class="clips-title">See them on the display</h3>
+        <div class="clips">
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-zoom-still.webp">
+              <img src="__ASSET_PATH__/clip-zoom.webp" width="800" height="300" loading="lazy" alt="Deck display with the waveform zooming out from 4 to 8 and 16 seconds and back in, past a break in the track">
+            </picture>
+            <figcaption><strong>Waveform.</strong> Turn the rotary selector to zoom. With BEAT GRID on, the tall bars are the beats.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-loop-still.webp">
+              <img src="__ASSET_PATH__/clip-loop.webp" width="800" height="300" loading="lazy" alt="Deck display with a four beat loop as a red bar above the progress bar, first doubled and then halved three times">
+            </picture>
+            <figcaption><strong>Loop resize.</strong> The red bar is the loop. CUE/LOOP CALL ▶ doubles it, ◀ halves it.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-hotcue-still.webp">
+              <img src="__ASSET_PATH__/clip-hotcue.webp" width="800" height="300" loading="lazy" alt="Deck display showing HOT CUE ON, then the waveform jumping between two hot cues">
+            </picture>
+            <figcaption><strong>Hot cues.</strong> Arm the pads, then jump to the drop and back. Development build only.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/clip-slip-still.webp">
+              <img src="__ASSET_PATH__/clip-slip.webp" width="800" height="300" loading="lazy" alt="Deck display showing SLIP ON, then a short loop roll and a stretch in reverse, each ending further along in the track">
+            </picture>
+            <figcaption><strong>Slip mode.</strong> A loop roll, then REV. Each time, the track lands where it would have been. Development build only.</figcaption>
+          </figure>
+        </div>
+        <p class="hint">Recorded in the <a href="https://github.com/FruityLemonade/cdj-850-emulator">emulator</a> with a demo track.</p>
       </div>
     </section>
 
@@ -175,8 +206,11 @@
           <p>The bridge also works over LAN with Pro DJ Link players such as the CDJ-2000 or XDJ-1000. Add <code>--lan</code> to the command, and the USB sticks and SD cards in those players show up in your CDJ-850's drive list, ready to browse and play. This part is new and has only been tested with a simulated player so far. <a href="https://github.com/FruityLemonade/USBdjLink#browse-a-lan-players-stick">Set up LAN</a>.</p>
         </div>
         <figure>
-          <img src="__ASSET_PATH__/phase.webp" width="1280" height="480" loading="lazy" alt="Deck display with the phase meter comparing this deck's beats with a linked deck's">
-          <figcaption>Two decks on one bridge share cues, the Tag List and History, and show each other's beats. <strong>BEAT SELECT + TEMPO</strong> matches tempo and beats, <strong>BEAT SELECT + MASTER TEMPO</strong> picks the master. <a href="https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md">How it works</a>.</figcaption>
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="__ASSET_PATH__/phase-still.webp">
+            <img src="__ASSET_PATH__/phase.webp" width="800" height="300" loading="lazy" alt="Deck display with the phase meter: this deck's beats scroll along the bottom row, the linked deck's beats on the red strip below it">
+          </picture>
+          <figcaption>Two decks on one bridge share cues, the Tag List and History, and show each other's beats. <strong>BEAT SELECT + TEMPO</strong> turns Beat Sync on and off, and it stays on for the next track. Nudge the jog to match only the tempo. <strong>BEAT SELECT + MASTER TEMPO</strong> makes a playing deck the master, and its <strong>PC</strong> button lights up. Put the same build on both decks, and use USBdjLink 0.2.0 or later. <a href="https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md">How it works</a>.</figcaption>
         </figure>
       </div>
     </section>
@@ -193,6 +227,10 @@
           <p>Make a new file here and install it the same way. You don't need to go back to stock first.</p>
         </details>
         <details>
+          <summary>Which BEAT GRID setting fits my deck?</summary>
+          <p>BEAT GRID in UTILITY sets how the waveform shows the beats. OFF puts them on the red strip. DECK A and DECK B draw them as tall bars in the waveform. Displays differ between decks, so try DECK A first, and use DECK B if the bars have gaps. The deck remembers this setting, not your USB stick.</p>
+        </details>
+        <details>
           <summary>The deck said COMPLETE! but nothing changed</summary>
           <p>The deck skips an update with the version number it's already running, and still says COMPLETE!. Look at VERSION No. in the UTILITY menu: if it shows the number of the build you picked, that build is already on the deck. To install the same number again, go <a href="#stock">back to stock</a> first.</p>
         </details>
@@ -207,7 +245,7 @@
       <div class="wrap split">
         <h2 id="feedback-title">Help make it better</h2>
         <div>
-          <p>Found a bug, missing a feature, or tried a mod that has only run in the emulator? Tell us on GitHub, even if it's just "works on my deck". You need a free GitHub account.</p>
+          <p>Found a bug or missing a feature? Tell us on GitHub. A "works on my deck" helps too. You need a free GitHub account.</p>
           <p class="actions">
             <a class="button go" href="https://github.com/FruityLemonade/cdj-850-mods/issues/new?body=%2A%2AWhat%20happened%2A%2A%0A%0A%0A%2A%2AWhat%20I%20expected%2A%2A%0A%0A%0A%2A%2ASteps%20to%20make%20it%20happen%20again%2A%2A%0A%0A%0A%2A%2AVersion%2A%2A%20%28VERSION%20No.%20in%20the%20UTILITY%20menu%29%0A%0A%0A%2A%2AFile%20type%20and%20USB%20stick%2A%2A%0A%0A" target="_blank" rel="noopener">Report a problem</a>
             <a class="button" href="https://github.com/FruityLemonade/cdj-850-mods/issues/new?title=Feature%20request%3A%20&amp;body=%2A%2AWhat%20I%27d%20like%20the%20deck%20to%20do%2A%2A%0A%0A%0A%2A%2AWhen%20I%27d%20use%20it%2A%2A%0A%0A" target="_blank" rel="noopener">Request a feature</a>

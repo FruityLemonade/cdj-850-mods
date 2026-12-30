@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Compile the two mod payloads and prepare a static site. No firmware input is needed."""
+"""Compile the two mod payloads and prepare a static site. No firmware input is needed.
+
+    python3 build.py             the real site, needs the SH toolchain
+    python3 build.py --preview   the page only: patching fails and nothing is counted
+"""
 import hashlib
 import json
 import os
@@ -23,7 +27,7 @@ from launcher.model import load  # noqa: E402
 from sync_vendor import wanted  # noqa: E402
 
 
-def package_engine(path, sources):
+def package_engine(path, sources, preview=False):
     payload_mods = set(payloadbuild.payload_mods(patcher.MODEL))
     groups = sorted({
         tuple(sorted(set(spec["mods"]) & payload_mods))
@@ -32,6 +36,9 @@ def package_engine(path, sources):
     with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
         for source, name in sources:
             archive.writestr(ZipInfo(name), source.read_bytes(), compress_type=ZIP_DEFLATED)
+        if preview:
+            print("Preview: no payloads, patching will fail", flush=True)
+            return
         with ProcessPoolExecutor(max_workers=2) as pool:
             for group, payload in zip(groups, pool.map(payloadbuild.build, groups)):
                 if tuple(payload.mods) != group:
@@ -43,7 +50,7 @@ def package_engine(path, sources):
     print(f"Packaged {len(groups)} payload builds", flush=True)
 
 
-def main():
+def main(preview=False):
     web = ROOT / "web"
     sources = [(ROOT / "patcher.py", "patcher.py")]
     mod_dirs = patcher.MODS.keys() | {"loader", "payload", "players"}
@@ -63,7 +70,7 @@ def main():
     config = {
         "stockVersion": model.fw_version,
         "stockHash": model.upd_sha256[0],
-        "counterUrl": os.environ.get("PATCH_COUNTER_URL", "").strip(),
+        "counterUrl": "" if preview else os.environ.get("PATCH_COUNTER_URL", "").strip(),
         "builds": [
             {"id": build_id, **{key: spec[key] for key in ("title", "version", "badge", "description")}}
             for build_id, spec in patcher.BUILDS.items()
@@ -73,7 +80,7 @@ def main():
     stock_module = f"export default {json.dumps(config)};\n".encode("utf-8")
     DIST.mkdir(exist_ok=True)
     bundle = DIST / "patcher.zip"
-    package_engine(bundle, sources)
+    package_engine(bundle, sources, preview)
     assets = sorted(path for path in web.iterdir() if path.name != "index.html")
     fingerprint = hashlib.sha256(bundle.read_bytes())
     fingerprint.update(stock_module)
@@ -94,4 +101,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] not in ([], ["--preview"]):
+        sys.exit(__doc__)
+    main(preview=bool(sys.argv[1:]))

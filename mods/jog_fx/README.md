@@ -1,6 +1,6 @@
 # jog_fx (CDJ-850 MAIN 1.13): the CDJ-400's jog effects
 
-Prototype, emulator tested only. It's in the patcher's development build (always on, armed on
+Prototype. Works on a real CDJ-850. It's in the patcher's development build (always on, armed on
 the deck with BEAT SELECT + VINYL); elsewhere it's off by default. The CDJ-850's DSP program already has the CDJ-400's jog effects
 ([design](../../docs/cdj850-jog-fx-design.md)). This mod adds the controls and lets the jog set
 the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, with **HOLD**.
@@ -173,5 +173,4 @@ transparent).
 ## Not yet
 ROLL's forward DSP rate past 1.25× in the full emulator (its DSP feed keeps up to about that only;
 the deck's SSI feeds about 1.8×, and the bench plays `0x40`), ROLL with `quant_loops` built (the patches compose, not run
-live), the jog scale on hardware, and the sound on
-a real deck.
+live), and measurements of the jog scale and the sound on a real deck.

@@ -121,3 +121,20 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -m "Publish patcher ${MODS_SHA:0:7} with cdj-850-emulator@${UPSTREAM_SHA:0:7}"
           git push origin HEAD:gh-pages
+
+  # A GitHub release for every version the site now offers and that has none
+  # yet, with its notes from CHANGELOG.md. No firmware is attached.
+  release:
+    needs: [sync, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release.py publish --target "${{ needs.sync.outputs.sha }}"
