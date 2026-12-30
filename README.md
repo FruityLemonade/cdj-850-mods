@@ -3,11 +3,20 @@
 [Open the patcher](https://fruitylemonade.github.io/cdj-850-mods/)
 
 <p align="center">
-  <a href="docs/img/decks/cdj850-face.png"><img src="docs/img/decks/cdj850-face.png" alt="CDJ-850 virtual deck with the display and illuminated controls" width="300"></a>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/deck.webp">
+    <img src="web/deck-playing.webp" alt="CDJ-850 playing a track, with a loop active, the zoomed waveform on the display and the jog display turning" width="340">
+  </picture>
 </p>
 <p align="center">
-  <a href="docs/img/decks/cdj850-phase.png"><img src="docs/img/decks/cdj850-phase.png" alt="INFO Page 2 phase meter reading YOU / PEER: the deck's own beat grid on the bottom row and a linked peer's beats on the red strip above the progress bar" width="420"></a>
-  <a href="docs/img/decks/cdj850-waveform.png"><img src="docs/img/decks/cdj850-waveform.png" alt="INFO Page 1 with the zoomed waveform at close zoom: a snare roll, a one-beat gap and the drop coming in, with the beats as ticks on the red strip" width="420"></a>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/phase-still.webp">
+    <img src="web/phase.webp" alt="Deck display with the phase meter: this deck's beats scroll along the bottom row, the linked deck's beats on the red strip below it" width="400">
+  </picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-zoom-still.webp">
+    <img src="web/clip-zoom.webp" alt="Deck display with the waveform zooming out from 4 to 8 and 16 seconds and back in, past a break in the track" width="400">
+  </picture>
 </p>
 
 CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed waveform.
@@ -15,7 +24,7 @@ CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). L
 Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser. See the [changelog](CHANGELOG.md) for what changed in 1.61 / 1.60.
 
 > [!WARNING]
-> Custom firmware can cause playback problems or leave the deck unable to boot. Every mod in the normal build, including the USB link, has been tested on a CDJ-850 (with [USBdjLink 0.2.0](https://github.com/FruityLemonade/USBdjLink)). The mods the development build adds still have kinks to iron out. Keep the original Pioneer v1.13 update for recovery.
+> The main risk of custom firmware is a crash during playback. If anything goes wrong, you can install Pioneer's original update again. Overall, the risk is similar to any firmware update. Every mod in the normal build, including the USB link, has been tested on a CDJ-850 (with [USBdjLink 0.2.0](https://github.com/FruityLemonade/USBdjLink)). The mods the development build adds still have kinks to iron out. Keep the original Pioneer v1.13 update for recovery.
 
 ## How to use it
 
@@ -67,7 +76,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Quantized loops** | **QUANTIZE**, **QUANTIZE SIZE** | Makes auto beat loops, LOOP IN and LOOP OUT snap to the nearest quantize point of the rekordbox grid, behind or ahead. Loops wrap on the deck's 1.9 ms audio blocks taken straight from the grid, so every pass is within a block of the grid length and loops never drift, however many times they repeat. RELOOP, memory and hot-cue loops get the same. Needs USB tracks analysed in rekordbox. | Enable or disable **QUANTIZE** (`ON`/`OFF`, saved) and choose **1 BEAT**, **1/2 BEAT** or **1/4 BEAT** in **UTILITY > QUANTIZE SIZE**. Temporarily arm or disarm quantize in RAM with **BEAT SELECT + LOOP IN** (`QUANTIZE ON`/`OFF`). |
 | **BPM decimals** | **BPM DECIMALS** | Shows the actual BPM to two decimal places, for example `132.25`, in place of the rekordbox BPM. | Open the **INFO** view on a track with a beat grid. |
 | **INFO screen order** | **INFO ORDER** | Shows the playing BPM, Camelot key and rekordbox rating under the USB track title, for example `128.23 12A *****` (one asterisk per star). With **MASTER TEMPO** off, the key follows the pitch to the nearest semitone. | Press **INFO** on a USB track. The first page shows the title, the combined row and the waveform. Turn the jog for Artist, Rating and Key, then Album and Comment. |
-| **Browse history &amp; sort** | **BROWSE MODS** | Marks rekordbox USB tracks played for more than 20 seconds with `*` in **BROWSE** (up to 1,024 tracks per stick, cleared when the stick is stopped or removed, or the deck is switched off), and sorts the **TRACK** list by BPM or key. | Tap **MENU** in **BROWSE** to cycle **BPM**, **Key** and **Default**, then open the **TRACK** category. |
+| **Browse history &amp; sort** | **BROWSE MODS** | Marks rekordbox USB tracks played for more than a minute with `*` in **BROWSE** (up to 1,024 tracks per stick, cleared when the stick is stopped or removed, or the deck is switched off), and sorts the **TRACK** list by BPM or key. | Tap **MENU** in **BROWSE** to cycle **BPM**, **Key** and **Default**, then open the **TRACK** category. |
 | **Waveform** | **WAVEFORM**, **WAVE PLAYHEAD**, **BEAT GRID** | Replaces the **INFO** page 1 waveform strip with a live zoomed waveform drawn from rekordbox's own analysis where the stick has it. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: 4 s, 8 s, 16 s, whole track. Turn clockwise to zoom back in, down to 2.7 s. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. **BEAT GRID** draws the beats as ticks on the red strip (**OFF**, the default), or the beats and the playhead as the tallest bars in the waveform. Displays differ between decks: try **DECK A** first, and **DECK B** if its bars show gaps. The deck remembers **BEAT GRID** itself, not the stick. **WAVEFORM** set to **OFF** brings back the stock waveform. |
 
 ### Development only: switchable, kinks left to iron out
@@ -84,6 +93,59 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Beat Jump (prototype)** | **BEAT SELECT + TRACK SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **TRACK SEARCH**. |
 | **Jog effects (prototype)** | The CDJ-400's jog effects, played by the CDJ-850's own DSP program: **JET** or **BUBBLE**, **WAH**, and **TRANS** or **ROLL** (USB), with **HOLD**. Full range takes about two turns of the jog wheel. In CDJ jog mode a touch engages JET or WAH and the jog sets the depth, which fades after you let go; the pitch bend still works when no effect is engaged. In VINYL jog mode BUBBLE, WAH and TRANS sound while the platter is held (or on HOLD), and the platter scratches as usual. ROLL loops a quarter beat while you touch the jog, faster or slower as you turn it, and slips back on release. The BEAT LEDs show the effect and HOLD. FX mode and hot-cue mode switch each other off. See the [mod README](mods/jog_fx/README.md). | Press **BEAT SELECT + VINYL** to arm FX mode (`JOG FX ON`). Then **BEAT 1** is JET (CDJ mode) or BUBBLE (VINYL mode), **BEAT 2** WAH, **BEAT 4** ROLL (CDJ mode) or TRANS (VINYL mode), **BEAT 8** HOLD; press the lit key again to turn the effect off. |
 | **Loop cleared on track load** | Stock fix: loading a track clears the previous track's loop, so RELOOP/EXIT and the BEAT LEDs start clean. See the [mod README](mods/loop_load_reset/README.md). | Nothing to do. |
+
+### See them on the display
+
+<table>
+  <tr>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-loop-still.webp">
+        <img src="web/clip-loop.webp" alt="Deck display with a four beat loop as a red bar above the progress bar, first doubled and then halved three times" width="280">
+      </picture><br>
+      <b>Loop resize.</b> The red bar is the loop. CUE/LOOP CALL ▶ doubles it, ◀ halves it.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-hotcue-still.webp">
+        <img src="web/clip-hotcue.webp" alt="Deck display showing HOT CUE ON, then the waveform jumping between two hot cues" width="280">
+      </picture><br>
+      <b>Hot cues.</b> Arm the pads, then jump to the drop and back. Development build only.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-slip-still.webp">
+        <img src="web/clip-slip.webp" alt="Deck display showing SLIP ON, then a short loop roll and a stretch in reverse, each ending further along in the track" width="280">
+      </picture><br>
+      <b>Slip mode.</b> A loop roll, then REV. Each time, the track lands where it would have been. Development build only.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-link-still.webp">
+        <img src="web/clip-link.webp" alt="Deck display listing three drives on the computer, then opening one, picking a track and playing it" width="280">
+      </picture><br>
+      <b>Your computer's library.</b> Pick a drive over USBdjLink, then browse and play.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-sort-still.webp">
+        <img src="web/clip-sort.webp" alt="Deck display with the track list, first sorted by BPM and then by key, and a star in front of the track that was played" width="280">
+      </picture><br>
+      <b>Sorted tracks.</b> By BPM or key. The star marks what you've played.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-jump-still.webp">
+        <img src="web/clip-jump.webp" alt="Deck display showing BEAT JUMP +8 and BEAT JUMP -8 while the waveform jumps ahead and back" width="280">
+      </picture><br>
+      <b>Beat Jump.</b> Skip ahead or back on the beat. Development build only.
+    </td>
+  </tr>
+</table>
+
+Recorded in the emulator with demo tracks.
 
 ## Play from a computer: USBdjLink
 

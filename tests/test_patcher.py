@@ -38,20 +38,19 @@ def test_every_feature_is_in_the_right_builds():
 
 
 # What docs/site-guide.md asks of an entry, as far as a test can tell.
-LIMITS = {"name": 40, "card": 60, "what": 130, "use": 90, "note": 80, "danger": 80}
+LIMITS = {"name": 40, "card": 60, "what": 130, "note": 80, "danger": 80}
 
 
 @pytest.mark.parametrize("feature", patcher.FEATURES, ids=lambda feature: feature["name"])
 def test_a_feature_follows_the_site_guide(feature):
-    required = {"group", "name", "mods", "what", "use"}
-    assert required <= feature.keys() <= required | {"card", "switch", "emulatorOnly", "note", "danger"}
+    required = {"group", "name", "mods", "what"}
+    assert required <= feature.keys() <= required | {"card", "emulatorOnly", "note", "danger"}
     assert not {"emulatorOnly", "danger"} <= feature.keys(), "danger already says more"
     for key, limit in LIMITS.items():
-        text = feature.get(key, "x." if key in ("what", "use") else "x")
+        text = feature.get(key, "x." if key == "what" else "x")
         assert text == text.strip() and len(text) <= limit, f"{key}: at most {limit} characters"
-        assert text.endswith(".") == (key in ("what", "use")), f"{key}: full stop only after what and use"
-        assert not re.search("[\u2014!;]" if key in ("what", "use") else "[\u2014!]", text), f"{key}: plain sentences"
-    assert feature.get("switch", "X").isupper(), "switch: as the UTILITY menu shows it"
+        assert text.endswith(".") == (key == "what"), f"{key}: full stop only after what"
+        assert not re.search("[\u2014!;]" if key == "what" else "[\u2014!]", text), f"{key}: plain sentences"
 
 
 def test_the_build_cards_stay_short_and_miss_nothing_big():

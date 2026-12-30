@@ -10,7 +10,7 @@ The site is for DJs who own a CDJ-850. Most of them don't program. They want to 
 
 1. **Check the facts in the code.** READMEs in this repository can be out of date. Take button combos, times, limits and menu names from the mod's source.
 2. **Put the mod in a build.** Add its folder name to a list in [`patcher.py`](../patcher.py). [Which list](#which-build) is below.
-3. **Describe it for the site.** Add an entry to `FEATURES` in the same file. The site makes the build cards, the feature table and the warnings from it, so there is no HTML to write. See [the entry](#the-entry).
+3. **Describe it for the site.** Add an entry to `FEATURES` in the same file. The site makes the build cards, the feature table and the warnings from it, so there is no HTML to write. See [the entry](#the-entry). The buttons and UTILITY items go in the cheat sheet, see [Look](#look).
 4. **Say how well it's tested**, with the right [status](#status).
 5. **Update the text that is written by hand**, if your change makes it wrong. See [the list](#text-written-by-hand).
 6. **Give the build a new number.** `python3 tools/release.py bump`, then write the notes in [`CHANGELOG.md`](../CHANGELOG.md). Text-only changes to the site don't need one. See [Releasing a build](../README.md#releasing-a-build).
@@ -48,7 +48,6 @@ There are two builds and no more. Visitors can't pick single mods or type their 
     "name": "No leftover loops",
     "mods": ("loop_load_reset",),
     "what": "Fixes RELOOP starting the previous track's loop on a new track.",
-    "use": "Works by itself.",
 },
 ```
 
@@ -58,9 +57,7 @@ There are two builds and no more. Visitors can't pick single mods or type their 
 | `name` | What the DJ gets, in their words. Not the folder name, no full stop | 40 |
 | `mods` | The folder names in `mods/`. Several mods that give one benefit share an entry; one mod that gives two benefits gets two | |
 | `what` | What it does, in one or two short sentences. Include a limit that people would trip over | 130 |
-| `use` | The buttons to press, in order. `Works by itself.` if there is nothing to do | 90 |
 | `card` | Its line in the build selection. Lead with what makes people want the build. Related entries share one line, word for word, so the list stays short. Small fixes can leave it out | 60 |
-| `switch` | Optional. Its UTILITY items, exactly as the deck shows them | |
 | `emulatorOnly`, `note`, `danger` | Optional. The [status](#status) | 80 |
 
 **Order.** The list runs from the biggest upgrade over a stock deck to the smallest, and the site keeps that order. Put a new entry where it belongs, not at the end.
@@ -130,7 +127,8 @@ The owner decided these. Don't change them without asking.
 - The original firmware is never uploaded, renamed or offered for download. Going back to stock is copying the original file, with nothing to patch.
 - The page has four steps: choose a build, add the firmware, patch, install.
 - The counter shows the CDJ-350 and CDJ-850 patches added together, labeled as combined, and collects nothing else.
-- One call to follow `@dj_sittenlos` on Instagram, after a finished patch, plus the link in the footer.
+- Two calls to follow `@dj_sittenlos` on Instagram after a finished patch, one under the download and one below the cheat sheet, plus the link in the footer. They say that a follow helps, and don't promise new builds there: the owner doesn't post them on Instagram.
+- The animations come after the four steps, right above the feature table. The feature table says what each mod does, not how to use it: that's in the cheat sheet.
 - The header has four links. Links to other projects go in the footer.
 - Visitors are invited to report problems and ask for features on GitHub.
 
@@ -143,5 +141,6 @@ Most changes need no new design. If yours does, build it from what is in [`web/s
 - **Font:** Archivo, from the file in `web/`. No fonts, scripts or trackers from other sites; the patching engine is the one exception.
 - **Pictures** of the display are WebP, 1280 × 480, from the emulator, and the caption says so. Give each an `alt` text that says what it shows.
 - **Animations** of the display (`web/clip-*.webp`, `web/phase.webp`) are WebP, 800 × 300, under about 300 KB each. Each shows one feature, loads only when scrolled to, and has a `-still.webp` for visitors who prefer reduced motion. Only add one if the change is easy to see on the display, and say in the caption if the feature is only in the development build.
+- **The cheat sheet** after the download draws every shortcut with the deck's own keys. A new shortcut or UTILITY item needs a row in `cheatSheetGroups` or `cheatSheetUtility` in [`web/app.mjs`](../web/app.mjs), and a key that isn't there yet goes in `KEYS`. The printed sheet has to fit on one page.
 - **Phones:** everything has to work at 390 pixels wide, with no sideways scrolling.
 - **Icons and boxes:** none added for looks. If a section needs a box to stand out, shorten the text first.
