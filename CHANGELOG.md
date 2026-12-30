@@ -2,6 +2,18 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.71 Development build, 2026-12-30
+
+- Track lists now fit the display's real width (85 dots, or 74 in numbered playlists) so rows no longer end in `...` and scroll as a whole.
+- Removed the note icon in front of track titles in track lists.
+- Track lists now show the key you would hear (shifted by tempo when MASTER TEMPO is off, or by sync on the USB link), and the `!` mark follows that key.
+- Playing a track for a minute now also puts its star on the open row in numbered playlists.
+- This has only been tried in the emulator so far.
+
+## 1.70 Normal build, 2026-12-30
+
+- Playing a track for a minute now also puts `*` on the open row in numbered playlists. Also updates the shared browse code used by development build 1.71.
+
 ## 1.69 Development build, 2026-12-30
 
 - Track lists show titles and the letter of the key in the display's small capitals, so about 14 characters of a title fit instead of 9. Digits, punctuation and accented letters stay large, because the display has no small ones.

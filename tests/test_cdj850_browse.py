@@ -412,7 +412,7 @@ def test_the_list_is_made_again_when_the_master_deck_plays_another_key():
     mem, sym, call, state, title, titles, show = list_rig()
     mem.add(0x0C1E108C, b"\0")
     mem.add(0x0C9D0AF8, b"\0\0\0\1")
-    mem.write(MATRIX, b"\x25\x04" + bytes(3 * 0x105 - 2))
+    mem.write(MATRIX, b"\x25\x5a\0\0\x09|128|8A|T" + bytes(3 * 0x105 - 14))
     def after(ms):
         mem.put32(0x0CE49F54, mem.u32(0x0CE49F54) + ms)
         mem.put32(sym("master_key_at"), mem.u32(0x0CE49F54))
@@ -426,6 +426,7 @@ def test_the_list_is_made_again_when_the_master_deck_plays_another_key():
     assert after(0) == 1 and after(600) == 2 and after(600) == 2
     state["pitch"] = 280                                # not a semitone yet
     call("browse_playback_tick", REGS, 0)
+    assert mem.read(MATRIX + 1, 1)[0] == 0              # note symbol cleared, still a track
     assert after(10) == 2 and after(600) == 2
     state["pitch"] = 600
     call("browse_playback_tick", REGS, 0)
@@ -460,10 +461,10 @@ def test_marks_go_by_the_key_you_would_hear():
     mem.add(0x0C1E108C, b"\0")
     mem.add(0x0C9D0AF8, b"\0\0\0\1")
     peer(mem, sym, 6)                                   # the master sounds in 3A
-    assert marked() == set()
+    assert marked() == set() and title(20) == "|128|8A|T"
     state["pitch"] = 600                                # and so does 8A here at + 6 %
     call("browse_playback_tick", REGS, 0)
-    assert marked() == {20, 21, 22}
+    assert marked() == {20, 21, 22} and title(20) == "|=128|3A|T"
     state["pitch"] = 0
     call("browse_playback_tick", REGS, 0)
     # sync on, MASTER TEMPO off: a track plays at the master's 128 BPM
@@ -471,11 +472,11 @@ def test_marks_go_by_the_key_you_would_hear():
     mem.put32(sym("usbb_tempo_state"), 2)
     mem.put32(sym("sync_bpm"), 3200)
     mem.write(TEMPO_RANGE, b"\4")
-    assert marked() == {20}                             # 21 goes down a semitone, 22 up four
+    assert marked() == {20} and title(21) == "|135|2A|T"  # 21 goes down a semitone, 22 up four
     mem.write(TEMPO_RANGE, b"\1")                       # 100 BPM can't follow within 6 %
     assert marked() == {20, 22}
     mem.write(MASTER_TEMPO, b"\1")
-    assert marked() == {20, 21, 22}
+    assert marked() == {20, 21, 22} and title(21) == "|=135|9A|T"
 
 
 @pytest.mark.parametrize("text, rank", [(b"Am", 16), (b"12B", 25), (b"", 0), (b"?", 0)])
@@ -561,21 +562,28 @@ def test_bpm_and_key_stand_in_columns_at_the_right_edge():
     fill(1, "\x04|=98|12B|Icicle", True)
     fill(2, "|||T")
     tick(0)
-    assert read(row(0)).startswith("billie jean (s") and read(row(1)).startswith("\x04icicle")
-    assert [bars(row(r)) for r in range(3)] == [[55, 75, 93]] * 3   # 92 dots and the last blank one
+    assert read(row(0)).startswith("billie jean (") and read(row(1)).startswith("\x04icicle")
+    assert [bars(row(r)) for r in range(3)] == [[47, 67, 85]] * 3
+    assert [mem.read(MATRIX + r * 0x105 + 1, 1)[0] for r in range(3)] == [0, 0, 0]  # no note symbol
     assert read(row(0)).endswith("|128|  8a") and read(row(1)).endswith("|  98|12b")
     tick(20)
-    assert bars(row()) == [55, 75, 93]
-    peer(mem, sym, 16, at=20)                           # a master deck: the keys get room for the mark
+    assert bars(row()) == [47, 67, 85]
+    mem.write(0x0C9D0AF8, b"\0\0\0\4")                  # numbered playlist (display mode 4)
+    tick(30)
+    assert [bars(row(r)) for r in range(3)] == [[36, 56, 74]] * 3
+    peer(mem, sym, 16, at=30)                           # a master deck: the keys get room for the mark
     tick(40)
-    assert [bars(row(r)) for r in range(3)] == [[53, 73, 93]] * 3
+    assert [bars(row(r)) for r in range(3)] == [[34, 54, 74]] * 3
+    mem.write(0x0C9D0AF8, b"\0\0\0\1")
+    tick(50)
+    assert [bars(row(r)) for r in range(3)] == [[45, 65, 85]] * 3
     assert read(row(1)).endswith("|  98|!12b") and read(row(0)).endswith("|128|\xad\xad  8a")
     fill(0, "FOLDER")
     tick(60)
-    assert row() == "FOLDER"
-    fill(0, "|128|8A|Für Ænima [7] é")                  # no small digits and accents
+    assert row() == "FOLDER" and mem.read(MATRIX + 1, 1)[0] == 0x5A
+    fill(0, "|128|8A|Für Æn [7] é")                     # no small digits and accents
     tick(80)
-    assert read(row()).startswith("fÜr Ænima [7]") and "\x9b7\x9c" in row()
+    assert read(row()).startswith("fÜr Æn [7]") and "\x9b7\x9c" in row()
 
 
 def test_a_long_title_moves_under_the_resting_cursor():
@@ -589,12 +597,12 @@ def test_a_long_title_moves_under_the_resting_cursor():
     seen = []
     for ms in range(5000, 14000, 20):
         tick(ms)
-        assert bars(row()) == [55, 75, 93]
+        assert bars(row()) == [47, 67, 85]
         name = read(row()).split("|")[0].rstrip(" \xad")
         if not seen or seen[-1] != name:
             seen.append(name)
-    assert seen[:3] == ["billie jean live", "illie jean live", "llie jean live"]
-    assert "live 1983" in "|".join(seen) and seen.count("billie jean live") > 1
+    assert seen[:3] == ["billie jean l", "illie jean li", "llie jean liv"]
+    assert "live 1983" in "|".join(seen) and seen.count("billie jean l") > 1
     mem.write(0x0C9D0B14, b"\0")
     fill(0, text)
     tick(14000)
@@ -612,7 +620,7 @@ def test_the_open_row_gets_its_star(row_text, starred):
     assert row()[0] != "\x04"
     tick(60000)
     tick(60010)
-    assert (row()[0] == "\x04") == starred and bars(row()) == [55, 75, 93]
+    assert (row()[0] == "\x04") == starred and bars(row()) == [47, 67, 85]
 
 
 def test_nothing_of_this_without_the_track_list_mod():
