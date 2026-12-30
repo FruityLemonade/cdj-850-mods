@@ -130,7 +130,7 @@ The owner decided these. Don't change them without asking.
 - The original firmware is never uploaded, renamed or offered for download. Going back to stock is copying the original file, with nothing to patch.
 - The page has four steps: choose a build, add the firmware, patch, install.
 - The counter shows the CDJ-350 and CDJ-850 patches added together, labeled as combined, and collects nothing else.
-- One call to follow `@dj_sittenlos` on Instagram, after a finished patch, plus the link in the footer.
+- Two calls to follow `@dj_sittenlos` on Instagram after a finished patch, one under the download and one below the cheat sheet, plus the link in the footer. They say that a follow helps.
 - The header has four links. Links to other projects go in the footer.
 - Visitors are invited to report problems and ask for features on GitHub.
 
