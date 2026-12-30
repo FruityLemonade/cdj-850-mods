@@ -13,7 +13,7 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 - After you change the order of a track list, the deck plays the track you pick. It could play the one that was in that row before.
 - Loops you set by hand with LOOP IN and LOOP OUT stay on the beat from the first pass. They could be off by up to 54 ms.
 - Loops you halve or double with CALL stay on the beat. Halving could put the track off by up to 42 ms.
-- These fixes have only been tried in the emulator so far. The sorting bug was found by [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod) on the CDJ-350, as were most of the loop fixes.
+- The sorting bug was found by [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod) on the CDJ-350, as were most of the loop fixes.
 
 ## 1.61 Normal build, 2026-12-29
 
