@@ -3,11 +3,20 @@
 [Open the patcher](https://fruitylemonade.github.io/cdj-850-mods/)
 
 <p align="center">
-  <a href="docs/img/decks/cdj850-face.png"><img src="docs/img/decks/cdj850-face.png" alt="CDJ-850 virtual deck with the display and illuminated controls" width="300"></a>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/deck.webp">
+    <img src="web/deck-playing.webp" alt="CDJ-850 playing a track, with a loop active, the zoomed waveform on the display and the jog display turning" width="340">
+  </picture>
 </p>
 <p align="center">
-  <a href="docs/img/decks/cdj850-phase.png"><img src="docs/img/decks/cdj850-phase.png" alt="INFO Page 2 phase meter reading YOU / PEER: the deck's own beat grid on the bottom row and a linked peer's beats on the red strip above the progress bar" width="420"></a>
-  <a href="docs/img/decks/cdj850-waveform.png"><img src="docs/img/decks/cdj850-waveform.png" alt="INFO Page 1 with the zoomed waveform at close zoom: a snare roll, a one-beat gap and the drop coming in, with the beats as ticks on the red strip" width="420"></a>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/phase-still.webp">
+    <img src="web/phase.webp" alt="Deck display with the phase meter: this deck's beats scroll along the bottom row, the linked deck's beats on the red strip below it" width="400">
+  </picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-zoom-still.webp">
+    <img src="web/clip-zoom.webp" alt="Deck display with the waveform zooming out from 4 to 8 and 16 seconds and back in, past a break in the track" width="400">
+  </picture>
 </p>
 
 CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed waveform.
@@ -84,6 +93,36 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 | **Beat Jump (prototype)** | **BEAT SELECT + TRACK SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **TRACK SEARCH**. |
 | **Jog effects (prototype)** | The CDJ-400's jog effects, played by the CDJ-850's own DSP program: **JET** or **BUBBLE**, **WAH**, and **TRANS** or **ROLL** (USB), with **HOLD**. Full range takes about two turns of the jog wheel. In CDJ jog mode a touch engages JET or WAH and the jog sets the depth, which fades after you let go; the pitch bend still works when no effect is engaged. In VINYL jog mode BUBBLE, WAH and TRANS sound while the platter is held (or on HOLD), and the platter scratches as usual. ROLL loops a quarter beat while you touch the jog, faster or slower as you turn it, and slips back on release. The BEAT LEDs show the effect and HOLD. FX mode and hot-cue mode switch each other off. See the [mod README](mods/jog_fx/README.md). | Press **BEAT SELECT + VINYL** to arm FX mode (`JOG FX ON`). Then **BEAT 1** is JET (CDJ mode) or BUBBLE (VINYL mode), **BEAT 2** WAH, **BEAT 4** ROLL (CDJ mode) or TRANS (VINYL mode), **BEAT 8** HOLD; press the lit key again to turn the effect off. |
 | **Loop cleared on track load** | Stock fix: loading a track clears the previous track's loop, so RELOOP/EXIT and the BEAT LEDs start clean. See the [mod README](mods/loop_load_reset/README.md). | Nothing to do. |
+
+### See them on the display
+
+<table>
+  <tr>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-loop-still.webp">
+        <img src="web/clip-loop.webp" alt="Deck display with a four beat loop as a red bar above the progress bar, first doubled and then halved three times" width="280">
+      </picture><br>
+      <b>Loop resize.</b> The red bar is the loop. CUE/LOOP CALL ▶ doubles it, ◀ halves it.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-hotcue-still.webp">
+        <img src="web/clip-hotcue.webp" alt="Deck display showing HOT CUE ON, then the waveform jumping between two hot cues" width="280">
+      </picture><br>
+      <b>Hot cues.</b> Arm the pads, then jump to the drop and back. Development build only.
+    </td>
+    <td valign="top" width="33%">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-slip-still.webp">
+        <img src="web/clip-slip.webp" alt="Deck display showing SLIP ON, then a short loop roll and a stretch in reverse, each ending further along in the track" width="280">
+      </picture><br>
+      <b>Slip mode.</b> A loop roll, then REV. Each time, the track lands where it would have been. Development build only.
+    </td>
+  </tr>
+</table>
+
+Recorded in the emulator with a demo track.
 
 ## Play from a computer: USBdjLink
 
