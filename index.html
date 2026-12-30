@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#0b0c0e">
   <title>CDJ-850 firmware patcher</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0c0e'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23c9ccd2' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%239be22d'/%3E%3C/svg%3E">
-  <link rel="preload" href="./assets/6cf21414b0f5/archivo.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./assets/6cf21414b0f5/style.css">
-  <script type="module" src="./assets/6cf21414b0f5/app.mjs"></script>
+  <link rel="preload" href="./assets/7920e9544e9f/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./assets/7920e9544e9f/style.css">
+  <script type="module" src="./assets/7920e9544e9f/app.mjs"></script>
 </head>
 <body>
   <header class="hero band">
@@ -30,8 +30,8 @@
         <p class="counter" id="patch-count" hidden><strong id="patch-total"></strong> <span id="patch-unit"></span></p>
       </div>
       <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="./assets/6cf21414b0f5/deck.webp">
-        <img class="hero-deck" src="./assets/6cf21414b0f5/deck-playing.webp" width="960" height="1212" alt="CDJ-850 seen from above, playing a loop in Never Gonna Give You Up by Rick Astley, with the zoomed waveform and the red loop bar on its display">
+        <source media="(prefers-reduced-motion: reduce)" srcset="./assets/7920e9544e9f/deck.webp">
+        <img class="hero-deck" src="./assets/7920e9544e9f/deck-playing.webp" width="960" height="1212" alt="CDJ-850 seen from above, playing a loop in Never Gonna Give You Up by Rick Astley, with the zoomed waveform and the red loop bar on its display">
       </picture>
     </div>
   </header>
@@ -115,7 +115,7 @@
                 <li><strong>Copy the file to a USB stick.</strong> The stick must be FAT32. Put <code>C850MAIN.UPD</code> at the top level, not in a folder. If your browser saved it as <code>C850MAIN (1).UPD</code>, rename it to <code>C850MAIN.UPD</code>.</li>
                 <li><strong>Turn the deck on while holding USB and RELOOP/EXIT.</strong> Start with the deck off and the stick out.
                   <span class="deck-top">
-                    <img src="./assets/6cf21414b0f5/deck-top.webp" width="1200" height="525" loading="lazy" alt="Top of the deck: USB is the middle key left of the display, RELOOP/EXIT is right of the two loop buttons, and the USB port is in the top left corner">
+                    <img src="./assets/7920e9544e9f/deck-top.webp" width="1200" height="525" loading="lazy" alt="Top of the deck: USB is the middle key left of the display, RELOOP/EXIT is right of the two loop buttons, and the USB port is in the top left corner">
                     <b class="ring key" style="left:22.45%;top:29%"></b>
                     <b class="ring knob" style="left:36.66%;top:83.2%"></b>
                     <b class="tag" style="left:22.45%;top:7%">Hold USB</b>
@@ -127,6 +127,17 @@
                 <li><strong>Check it.</strong> Hold MENU/UTILITY and turn to VERSION No. It should read <code id="version-check"></code>.</li>
               </ol>
               <p class="hint">Optional mods are in the same UTILITY menu, after VERSION No. They start switched on.</p>
+              <section class="cheatsheet" id="cheatsheet" aria-labelledby="cheatsheet-title" hidden>
+                <div class="cheatsheet-head">
+                  <h4 id="cheatsheet-title">Button cheat-sheet</h4>
+                  <p class="hint" id="cheatsheet-meta"></p>
+                </div>
+                <div class="cheatsheet-content" id="cheatsheet-content"></div>
+                <div class="cheatsheet-actions">
+                  <button type="button" class="button" id="cheatsheet-print">Print / Save PDF</button>
+                  <a class="button" id="cheatsheet-download">Download cheat-sheet</a>
+                </div>
+              </section>
               <div class="follow">
                 <p><strong>Enjoying the mods?</strong> Follow me on Instagram for new builds and what's coming next.</p>
                 <a class="button" href="https://www.instagram.com/dj_sittenlos/" target="_blank" rel="noopener">Follow @dj_sittenlos</a>
@@ -146,29 +157,29 @@
         <div class="clips">
           <figure>
             <picture>
-              <source media="(prefers-reduced-motion: reduce)" srcset="./assets/6cf21414b0f5/clip-zoom-still.webp">
-              <img src="./assets/6cf21414b0f5/clip-zoom.webp" width="800" height="300" loading="lazy" alt="Deck display with the waveform zooming out from 4 to 8 and 16 seconds and back in, past a break in the track">
+              <source media="(prefers-reduced-motion: reduce)" srcset="./assets/7920e9544e9f/clip-zoom-still.webp">
+              <img src="./assets/7920e9544e9f/clip-zoom.webp" width="800" height="300" loading="lazy" alt="Deck display with the waveform zooming out from 4 to 8 and 16 seconds and back in, past a break in the track">
             </picture>
             <figcaption><strong>Waveform.</strong> Turn the rotary selector to zoom. With BEAT GRID on, the tall bars are the beats.</figcaption>
           </figure>
           <figure>
             <picture>
-              <source media="(prefers-reduced-motion: reduce)" srcset="./assets/6cf21414b0f5/clip-loop-still.webp">
-              <img src="./assets/6cf21414b0f5/clip-loop.webp" width="800" height="300" loading="lazy" alt="Deck display with a four beat loop as a red bar above the progress bar, first doubled and then halved three times">
+              <source media="(prefers-reduced-motion: reduce)" srcset="./assets/7920e9544e9f/clip-loop-still.webp">
+              <img src="./assets/7920e9544e9f/clip-loop.webp" width="800" height="300" loading="lazy" alt="Deck display with a four beat loop as a red bar above the progress bar, first doubled and then halved three times">
             </picture>
             <figcaption><strong>Loop resize.</strong> The red bar is the loop. CUE/LOOP CALL ▶ doubles it, ◀ halves it.</figcaption>
           </figure>
           <figure>
             <picture>
-              <source media="(prefers-reduced-motion: reduce)" srcset="./assets/6cf21414b0f5/clip-hotcue-still.webp">
-              <img src="./assets/6cf21414b0f5/clip-hotcue.webp" width="800" height="300" loading="lazy" alt="Deck display showing HOT CUE ON, then the waveform jumping between two hot cues">
+              <source media="(prefers-reduced-motion: reduce)" srcset="./assets/7920e9544e9f/clip-hotcue-still.webp">
+              <img src="./assets/7920e9544e9f/clip-hotcue.webp" width="800" height="300" loading="lazy" alt="Deck display showing HOT CUE ON, then the waveform jumping between two hot cues">
             </picture>
             <figcaption><strong>Hot cues.</strong> Arm the pads, then jump to the drop and back. Development build only.</figcaption>
           </figure>
           <figure>
             <picture>
-              <source media="(prefers-reduced-motion: reduce)" srcset="./assets/6cf21414b0f5/clip-slip-still.webp">
-              <img src="./assets/6cf21414b0f5/clip-slip.webp" width="800" height="300" loading="lazy" alt="Deck display showing SLIP ON, then a short loop roll and a stretch in reverse, each ending further along in the track">
+              <source media="(prefers-reduced-motion: reduce)" srcset="./assets/7920e9544e9f/clip-slip-still.webp">
+              <img src="./assets/7920e9544e9f/clip-slip.webp" width="800" height="300" loading="lazy" alt="Deck display showing SLIP ON, then a short loop roll and a stretch in reverse, each ending further along in the track">
             </picture>
             <figcaption><strong>Slip mode.</strong> A loop roll, then REV. Each time, the track lands where it would have been. Development build only.</figcaption>
           </figure>
@@ -207,8 +218,8 @@
         </div>
         <figure>
           <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcset="./assets/6cf21414b0f5/phase-still.webp">
-            <img src="./assets/6cf21414b0f5/phase.webp" width="800" height="300" loading="lazy" alt="Deck display with the phase meter: this deck's beats scroll along the bottom row, the linked deck's beats on the red strip below it">
+            <source media="(prefers-reduced-motion: reduce)" srcset="./assets/7920e9544e9f/phase-still.webp">
+            <img src="./assets/7920e9544e9f/phase.webp" width="800" height="300" loading="lazy" alt="Deck display with the phase meter: this deck's beats scroll along the bottom row, the linked deck's beats on the red strip below it">
           </picture>
           <figcaption>Two decks on one bridge share cues, the Tag List and History, and show each other's beats. <strong>BEAT SELECT + TEMPO</strong> turns Beat Sync on and off, and it stays on for the next track. Nudge the jog to match only the tempo. <strong>BEAT SELECT + MASTER TEMPO</strong> makes a playing deck the master, and its <strong>PC</strong> button lights up. Put the same build on both decks, and use USBdjLink 0.2.0 or later. <a href="https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md">How it works</a>.</figcaption>
         </figure>
