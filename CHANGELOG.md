@@ -2,6 +2,11 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.75 Development build, 2026-12-30
+
+- Shorter pause at the start and end of scrolling track titles (0.6 s instead of 1.5 s).
+- This has only been tried in the emulator so far.
+
 ## 1.74 Development build, 2026-12-30
 
 - Long track titles in track lists scroll faster under the cursor (160 ms per character instead of 250 ms).

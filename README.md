@@ -21,7 +21,7 @@
 
 CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed waveform.
 
-Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser. See the [changelog](CHANGELOG.md) for what changed in 1.70 / 1.74.
+Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser. See the [changelog](CHANGELOG.md) for what changed in 1.70 / 1.75.
 
 > [!WARNING]
 > The main risk of custom firmware is a crash during playback. If anything goes wrong, you can install Pioneer's original update again. Overall, the risk is similar to any firmware update. Every mod in the normal build, including the USB link, has been tested on a CDJ-850 (with [USBdjLink 0.2.0](https://github.com/FruityLemonade/USBdjLink)). The mods the development build adds still have kinks to iron out. Keep the original Pioneer v1.13 update for recovery.
@@ -32,7 +32,7 @@ The [patcher](https://fruitylemonade.github.io/cdj-850-mods/) guides you through
 
 1. **Choose a build**, normal or development (see below).
 2. **Add the original firmware**: Pioneer's CDJ-850 **v1.13** update file, `C850MAIN.UPD`. The patcher checks that it is the unmodified v1.13 update.
-3. **Patch it.** The update carries the version number of its build, now `1.70` for normal and `1.74` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
+3. **Patch it.** The update carries the version number of its build, now `1.70` for normal and `1.75` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
 4. **Install it.** Copy the downloaded `C850MAIN.UPD` to the root of a FAT32 USB stick. Power on the deck while holding **USB SELECT + RELOOP**. Insert the stick when prompted. Once the display shows **COMPLETE!**, turn the deck off and back on.
 
 Your firmware file never leaves your computer. All the patching happens in the browser.
@@ -42,7 +42,7 @@ Your firmware file never leaves your computer. All the patching happens in the b
 | Build | What you get |
 |---|---|
 | **Normal** (1.70) | The mods that are ready to play out with, all tested on a CDJ-850: FLAC, exFAT sticks, 96/88.2 kHz files, the zoomed waveform, quantized loops and more, plus the USB link (USBdjLink). Two small limits are known: with the highest sample rates, such as 96 kHz at 24 bit, the buffer can run short, and the USB link's phase meter sometimes [flickers for a moment](https://github.com/FruityLemonade/cdj-850-mods/issues/56). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Development** (1.74) | Everything in the normal build, plus Hot cues, Slip mode, Beat Jump, the CDJ-400's jog effects and a loop-on-load fix, all tested on a CDJ-850 but with kinks to iron out, and the BPM and key in track lists, with key matches marked on the USB link, which have only run in the emulator so far. What changed in each version is in the [changelog](CHANGELOG.md). |
+| **Development** (1.75) | Everything in the normal build, plus Hot cues, Slip mode, Beat Jump, the CDJ-400's jog effects and a loop-on-load fix, all tested on a CDJ-850 but with kinks to iron out, and the BPM and key in track lists, with key matches marked on the USB link, which have only run in the emulator so far. What changed in each version is in the [changelog](CHANGELOG.md). |
 
 ### Switching mods on the deck
 

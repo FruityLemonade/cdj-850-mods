@@ -40,7 +40,7 @@
 #define STAR 0x04u
 #define ROW_FLAGS C850_U8(0x0C9D0B14)   /* bits 5..7: that row's cursor has rested for a second */
 #define STEP_MS 160u
-#define END_MS 1500u
+#define END_MS 600u
 
 int track_list_on(void);
 void track_list_star(const volatile u8 *title);
