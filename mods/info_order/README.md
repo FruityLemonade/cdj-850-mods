@@ -4,7 +4,7 @@ Default off. USB tracks only; CD and tracks without a BPM entry stay stock.
 
 | Screen (jog) | Stock | With info_order |
 |---|---|---|
-| 1 (title view, the playing track's screen) | Track, Artist, waveform | Scrolling title and **BPM**, then **rating, key, countdown to the next cue** and sync status, waveform |
+| 1 (title view, the playing track's screen) | Track, Artist, waveform | Scrolling title and **BPM**, then **rating, key, countdown to the next memory cue** and sync status, waveform |
 | 2 | Album, BPM, Comment | Artist, Rating, Key |
 | 3 | Key, Rating | Album, Comment, then any other item the track has |
 
@@ -16,7 +16,7 @@ Title that scrolls |128.23
 ```
 
 - Left: the title on row 1; on row 2 the rating, the key, the bars and beats to the next memory
-  or hot cue, and the nudge meter. Each part of row 2 is left out when the track has nothing for it.
+  cue (hot cues don't count yet), and the nudge meter. Each part of row 2 is left out when the track has nothing for it.
 - Right: the BPM on row 1. On the USB link, row 2 shows `SYNC`, `MASTR` (this deck is the
   master) or `OFF` there.
 - `!`: the key mixes with the track on the master deck (USB link, going by the Camelot wheel).

@@ -7,6 +7,7 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 - Everything in normal build 1.65, plus the three mods that still have rough edges: hot cues, slip mode and Beat Jump.
 - Several Beat Jumps in a row stay on the beat. Each one could be up to 1 ms off, and that added up.
 - Moving a loop with Beat Jump no longer pulls it off the beat. It was off by about 6 ms per move.
+- Thanks to [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod), whose CDJ-350 mods led to the Beat Jump fixes and to much of what's new in 1.65.
 - The features have been tested on real CDJ-850s together with USBdjLink 0.4.1.
 
 ## 1.65 Normal build, 2026-12-31
@@ -25,7 +26,7 @@ Track lists:
 
 INFO screen and phase meter:
 
-- New layout: the title scrolls, with the exact BPM beside it. Below are the rating, the key (with a `!` when it mixes with the master's track), and a countdown to the next cue in bars and beats.
+- New layout: the title scrolls, with the exact BPM beside it. Below are the rating, the key (with a `!` when it mixes with the master's track), and a countdown to the next memory cue in bars and beats.
 - In USB link mode, the space below the BPM shows SYNC, MASTR or OFF, and a small meter shows which way you're off the other deck. The sync messages that covered the screen are gone.
 - Press the rotary selector in the waveform view to open the phase meter, and press it again to go back. Turning it only changes the zoom.
 - New phase meter: the master's beats above yours, with a center mark through all rows.
@@ -43,7 +44,7 @@ Fixes:
 - After you change the order of a track list, the deck plays the track you pick. It could play the one that was in that row before.
 - Loops you set by hand with LOOP IN and LOOP OUT stay on the beat from the first pass. They could be off by up to 54 ms.
 - Loops you halve or double with CALL stay on the beat. Halving could put the track off by up to 42 ms.
-- The sorting bug was found by [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod) on the CDJ-350, as were most of the loop fixes. The track list is based on ideas and code from the same project.
+Thanks to [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod), whose CDJ-350 mods gave this release a head start: the sorting bug and most of the loop bugs were found and fixed there first, and the BPM, key and key matches in the track lists build on code from that project.
 
 The features have been tested on real CDJ-850s together with USBdjLink 0.4.1.
 

@@ -158,7 +158,7 @@ FEATURES = (
         "name": "New INFO screen",
         "card": "INFO screen with exact BPM, key and a cue countdown",
         "mods": ("bpm_decimals", "info_order"),
-        "what": "Exact BPM, such as 128.23, the key you hear, the rating and a countdown to the next cue, under a title that scrolls.",
+        "what": "Exact BPM, such as 128.23, the key you hear, the rating and a countdown to the next memory cue. The title scrolls.",
     },
     {
         "group": "Better every day",
