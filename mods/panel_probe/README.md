@@ -115,9 +115,10 @@ values opens a larger waveform.
 - **`0x70` byte 2 is a position marker** (600–613): one extra dot under the strip at that column.
 - **No display mode moves or enlarges the strip** (700–731). They only change the text margins, a
   scroll bar at the left, a tree line (4, 5) and an item count (3, 13). Modes from 14 up look like mode 1.
-- **Display mode 10 without the icon column centers each text row** (photo of the INFO screen, build 1.79, 2026-12-31): a row
-  of 32 dots starts at column 34. A row that should line up with the strip has to fill all 100 dots, for example with
-  spaces and a last `AD`.
+- **Text in display mode 10 without the icon column** (photos of the INFO screen, build 1.79, 2026-12-31): with a track loaded,
+  a row starts at column 1 and has 99 dots; a character that doesn't fit with its gap is left out. After a track failed to load,
+  the panel centered the rows instead: 32 dots started at column 34, 100 dots at 0. What switches between the two is a guess:
+  byte 13 of the `0x80` frame (track ready). A row filled to 99 dots works in both.
 - **Row attributes 1 and 2 and header byte 14 change nothing visible** (800–839) in display mode 10.
 
 - **Frame types stock never sends change nothing visible** (group 9, 900–968), as reported by the user

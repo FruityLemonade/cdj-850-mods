@@ -9,8 +9,8 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 
 ## 1.80 Normal build, 2026-12-31
 
-- The phase meter's top row was still off center: the display centers a row that doesn't fill it, and this one didn't. It is now always full, so its beats and center mark stand above those of the row below. This replaces the attempt in 1.78.
-- The second row of the INFO screen starts at the left edge again. While a track without `SYNC` or `MASTR` was loaded, it sat in the middle.
+- The BPM on the INFO screen shows both decimals again. The row was one dot too wide with a track loaded, so the display left out the last digit.
+- After a track fails to load, the second row of the INFO screen stays at the left edge instead of sliding to the middle.
 - Tracks that would not load over the USB link with `E-8306` need a newer USBdjLink, not this build.
 - This has only been tried in the emulator so far.
 

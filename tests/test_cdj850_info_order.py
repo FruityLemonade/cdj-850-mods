@@ -291,10 +291,10 @@ def _screen_mem(p, items, mode=10, key="Am", bpm100=12823, bpm_ok=1, pitch=0,
 
 
 def _filled(text):
-    """A row without the blanks that fill it up. They must fill all 100 dots:
-    the panel centers a shorter row."""
+    """A row without the blanks that fill it up. They must fill the 99 dots
+    a row has: the panel centers a shorter one while no track is ready."""
     if text.endswith("\xad"):
-        assert _dots(text) == 100, repr(text)
+        assert _dots(text) == 99, repr(text)
         return text.rstrip(" \xad")
     return text
 
@@ -347,9 +347,9 @@ def test_pass_reorders_and_writes_the_title_row():
     assert list(mem.read(RECORDS + 0x852, 7)) == [0x04, 0x0D, 0x07, 0x0A, 0x0F, 0x02, 0x23]
     attr0, r0 = _row(mem, 0)
     assert attr0 == 0x00 and r0.startswith("GRID128") and r0.endswith("|132.08")
-    assert _dots_before_last_pipe(r0) == 65
+    assert _dots_before_last_pipe(r0) == 64
     assert _row(mem, 1) == (0x00, "3\x81") and _src(mem, 1) == "3\x81"   # Am + 1
-    assert _dots(r0) == 100 and mem.read(ROWS + 0x105 + 4, 1)[0] > 2       # both rows fill the panel
+    assert _dots(r0) == 99 and mem.read(ROWS + 0x105 + 4, 1)[0] > 2       # both rows fill the panel
     assert _row(mem, 2) == (0x00, "")
     assert mem.read(0x0C9D0AFD, 1)[0] == 0
     assert (mem.u32(rows), mem.u32(lists)) == (1, 1)
@@ -450,30 +450,30 @@ def test_flush_dividers_scrolling_key_match_nudge_and_sync_badge():
         _, r0 = _row(mem, 0)
         _, r1 = _row(mem, 1)
         assert r0.startswith("ABC") and r0.endswith("|128.00")
-        assert _dots_before_last_pipe(r0) == 65
+        assert _dots_before_last_pipe(r0) == 64
         assert r1 == f"5\x04|!12\x81|4:0|{expect_meter}".rstrip("\xad")
 
-    # Big-font SYNC in the right box under BPM, nudge meter stays on the left, divider flush at col 65
+    # Big-font SYNC in the right box under BPM, nudge meter stays on the left, divider flush at col 64
     mem.write(payloadbuild.lookup(p.symbols, "usbb_tempo_state"), struct.pack(">I", 2))
     mem.write(payloadbuild.lookup(p.symbols, "phase_peer"), struct.pack(">I", (200 << 16) | 500))
     _call(p, mem, "info_order_pass")
     _, r1_sync = _row(mem, 1)
-    assert _dots_before_last_pipe(r1_sync) == 65
+    assert _dots_before_last_pipe(r1_sync) == 64
     assert r1_sync.startswith("5\x04|!12\x81|4:0|>\xad") and r1_sync.endswith("SYNC")
 
-    # Big-font MASTR in the right box under BPM, divider flush at col 65
+    # Big-font MASTR in the right box under BPM, divider flush at col 64
     mem.write(payloadbuild.lookup(p.symbols, "usbb_sync_master"), struct.pack(">I", 1))
     _call(p, mem, "info_order_pass")
     _, r1_mastr = _row(mem, 1)
-    assert _dots_before_last_pipe(r1_mastr) == 65
+    assert _dots_before_last_pipe(r1_mastr) == 64
     assert r1_mastr.startswith("5\x04|!12\x81|4:0|>\xad") and r1_mastr.endswith("MASTR")
 
-    # After 1 s pause, title scrolls while BPM divider stays pinned at col 65
+    # After 1 s pause, title scrolls while BPM divider stays pinned at col 64
     mem.put32(0x0CE49F54, 1100)
     mem.write(payloadbuild.lookup(p.symbols, "phase_peer_at"), struct.pack(">I", 1100))
     _call(p, mem, "info_order_pass")
     _, r0_scroll = _row(mem, 0)
-    assert r0_scroll.startswith("BCD") and _dots_before_last_pipe(r0_scroll) == 65
+    assert r0_scroll.startswith("BCD") and _dots_before_last_pipe(r0_scroll) == 64
 
 
 # ---- live ----

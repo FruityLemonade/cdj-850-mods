@@ -364,7 +364,9 @@ extern u32 usbb_grid_clock(void) __attribute__((weak));
 extern u32 usbb_phase_peer(void) __attribute__((weak));
 extern const char *usbb_tempo_status(void) __attribute__((weak));
 
-#define IO_ROW_DOTS         100u
+/* With a track loaded the panel starts text at column 1 and drops a character that
+ * does not fit in the remaining 99 dots, its gap included (photo of a CDJ-850). */
+#define IO_ROW_DOTS         99u
 #define IO_BLANK1           0xADu
 #define IO_SCROLL_STEP_MS   160u
 #define IO_SCROLL_END_MS    1000u
@@ -412,7 +414,7 @@ static int io_pad_dots(u8 *out, int pos, u32 dots, int limit)
     return pos;
 }
 
-/* Fill a row up to its 100 dots: the panel centers a shorter one. The last blank
+/* Fill a row up: while no track is ready the panel centers a shorter one. The last blank
  * is a character of its own, in case the panel drops spaces at the end. */
 static int io_fill_row(u8 *out, int pos, u32 used)
 {
@@ -480,9 +482,9 @@ static int io_title_fits(const u8 *title, int tlen, int from, u32 max_dots)
 }
 
 #define IO_RIGHT_COL_DOTS   33u                 /* width of "128.00" */
-#define IO_LEFT_COL_DOTS    (IO_ROW_DOTS - 2u - IO_RIGHT_COL_DOTS) /* 65 dots; '|' sits at col 65 */
+#define IO_LEFT_COL_DOTS    (IO_ROW_DOTS - 2u - IO_RIGHT_COL_DOTS) /* 64 dots; '|' follows them */
 
-/* Build row 0: scrolling title on the left (65 dots), "|128.00" pinned on the right (33 dots). */
+/* Build row 0: scrolling title on the left (64 dots), "|128.00" pinned on the right (33 dots). */
 static int io_build_row0(u8 *out, u32 rec, u32 x100, int bpm_ok)
 {
     static s16 scroll_track = -1;
@@ -673,7 +675,7 @@ static int io_sync_badge(u8 *out, u32 *dots)
     return 4;
 }
 
-/* Build row 1: "[5*]|[!12A]|[88:3]|[>/<|x]" in 65 dots, then flush "|SYNC/MASTR" in 33 dots. */
+/* Build row 1: "[5*]|[!12A]|[88:3]|[>/<|x]" in 64 dots, then flush "|SYNC/MASTR" in 33 dots. */
 static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, int stars, u32 beats)
 {
     u8 key_cell[12], badge[6], pm[2];
@@ -726,7 +728,7 @@ static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, 
 }
 
 /* Title view: row 0 = "Scrolling title | 128.00",
- * row 1 = "[!12A] | [88:8] | [5*] | >>", with both right dividers flush at col 63. */
+ * row 1 = "[!12A] | [88:8] | [5*] | >>", with both right dividers after 64 dots. */
 static void io_title_row(void)
 {
     volatile u8 *row0 = (volatile u8 *)C850_MATRIX_ROW(0);

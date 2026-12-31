@@ -198,9 +198,11 @@ u32 usbb_beat_clock(void)
 
 enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8, CENTER_COL = 50 };
 #define PM_BLANK1      0xADu
-/* Without the icon column the panel centers a text row of the title view: a row
- * of 32 dots starts at column 34 (photo of a CDJ-850). Only one that fills all
- * 100 dots starts at column 0, where the strips below start. */
+/* With a track loaded, the panel starts a text row at column 8 of the title view,
+ * and at 1 without the icon column, which leaves it 99 dots. The strips below
+ * start at 0. While no track is ready it centers the rows instead, so a row is
+ * filled to its 99 dots (photos and video of a CDJ-850). */
+#define TEXT_START     1u
 #define TX_FRAME(i) ((volatile u8 *)(0x0C9D07D0u + (i) * 16u))
 #define TX_LAST        C850_U32(0x0C9D0AC0)
 #define TX_TEXT_LAST   C850_U8(0x0C9D0B15)
@@ -267,7 +269,7 @@ static void pm_row(int r, u8 type, const char *text)
 static void pm_row_beats(int r, u32 clock)
 {
     u8 m_left[DISPLAY_BEATS + 1], m_ch[DISPLAY_BEATS + 1], m_width[DISPLAY_BEATS + 1];
-    unsigned count = 0, i, j, x = 0, n = 0;
+    unsigned count = 0, i, j, x = TEXT_START, n = 0;
     int center_covered = 0;
     char buf[96];
 
@@ -277,11 +279,11 @@ static void pm_row_beats(int r, u32 clock)
             int downbeat = i % (PHASE_BAR / PHASE_BEAT) == 0;
             u8 left, ch, width;
 
-            if (downbeat && col >= 2u && col <= 96u) {
+            if (downbeat && col >= TEXT_START + 2u && col <= 96u) {
                 left = (u8)(col - 2u);
                 ch = 'T';
                 width = 6u;
-            } else if (col <= 98u) {
+            } else if (col >= TEXT_START && col <= 98u) {
                 left = (u8)col;
                 ch = '|';
                 width = 2u;

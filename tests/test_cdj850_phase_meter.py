@@ -93,10 +93,10 @@ def _row_text(mem, r):
 
 def _advance_positions(text):
     """Return list of (x, byte) for non-space glyphs using CDJ-850 font advances.
-    x is the strips' column, as long as the row fills all 100 dots: the panel
-    centers a shorter one."""
+    x is the strips' column: without the icon column the panel starts text at 1,
+    and centers a row that does not fill it while no track is ready."""
     widths = {ord(" "): 3, 0xAD: 1, ord("|"): 2, ord("T"): 6}
-    x = 0
+    x = 1
     marks = []
     for b in text:
         if b not in (ord(" "), 0xAD):
