@@ -4,14 +4,15 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 
 ## 1.77 Development build, 2026-12-31
 
-- Everything in normal build 1.76: master jog nudge drops playing Beat Sync followers to Tempo Sync (needs USBdjLink 0.4.1 on both decks), rearranged flush-left INFO screen with scrolling title + BPM on row 1 and rating, key (`!` match on link), next-cue `bars:beats`, mini nudge meter, and `SYNC`/`MASTR` under the BPM on row 2 with aligned dividers, single rotary click from closest waveform zoom to the Phase Meter, and the Type 2 Phase Meter layout.
+- Everything in normal build 1.76: master jog nudge drops playing Beat Sync followers to Tempo Sync (needs USBdjLink 0.4.1 on both decks), no more sync status flash banners, rearranged flush-left INFO screen with scrolling title + BPM on row 1 and rating, key (`!` match on link), next-cue `bars:beats`, mini nudge meter (`<`/`x`/`>`), and `SYNC`/`MASTR` under the BPM on row 2, rotary knob press in waveform view toggles the Type 2 Phase Meter (preserving zoom), and scrolling down on Phase Meter opens additional track details.
 - This has only been tried in the emulator so far.
 
 ## 1.76 Normal build, 2026-12-31
 
 - Nudging the jog on the sync master now switches playing Beat Sync followers to Tempo Sync instead of pulling their phase along with the master. Needs USBdjLink 0.4.1 and this build (or development 1.77) on both decks.
+- Silenced on-screen sync status flash messages now that sync status is shown permanently on INFO page 1.
 - INFO screen page 1 removes the left note icon and gap so both rows start flush left, puts the scrolling title and BPM on row 1, and shows rating (`5★`), Camelot key in small capitals (with `!` when it mixes with the master on link), next-cue `bars:beats` countdown, and the link mini nudge meter (`<`/`x`/`>`) on the left of row 2, with `SYNC` or `MASTR` in its own box directly under the BPM.
-- Turning the rotary selector one click past the closest waveform zoom now opens the Phase Meter directly instead of stepping through the second row first.
+- Pressing the rotary knob in waveform view now opens the Type 2 Phase Meter, and pressing it again returns to the waveform at the previous zoom level. Turning the knob on the waveform only changes zoom; scrolling down from the Phase Meter opens the additional INFO details.
 - Phase Meter now uses a Type 2 layout: sync status on row 1, master beats (`T` downbeat, `|` beat) on row 2, mirrored local beats on row 3 with no horizontal line, and a center marker aligned across all three strips.
 - This has only been tried in the emulator so far.
 
