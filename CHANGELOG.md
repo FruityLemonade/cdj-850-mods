@@ -4,13 +4,13 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 
 ## 1.77 Development build, 2026-12-31
 
-- Everything in normal build 1.76: master jog nudge drops playing Beat Sync followers to Tempo Sync (needs USBdjLink 0.4.1 on both decks), flush-left INFO screen with small key letter, star+digit rating and next-cue bars.beats countdown, single rotary click from closest waveform zoom to the Phase Meter, and the Type 2 Phase Meter layout.
+- Everything in normal build 1.76: master jog nudge drops playing Beat Sync followers to Tempo Sync (needs USBdjLink 0.4.1 on both decks), rearranged flush-left INFO screen with scrolling title + BPM on row 1 and rating, key (`!` match on link), next-cue `bars:beats` countdown and mini nudge phase meter on row 2 with aligned dividers, single rotary click from closest waveform zoom to the Phase Meter, and the Type 2 Phase Meter layout.
 - This has only been tried in the emulator so far.
 
 ## 1.76 Normal build, 2026-12-31
 
 - Nudging the jog on the sync master now switches playing Beat Sync followers to Tempo Sync instead of pulling their phase along with the master. Needs USBdjLink 0.4.1 and this build (or development 1.77) on both decks.
-- INFO screen page 1 removes the left note icon and gap so both rows start flush left, shows the key letter in small capitals, displays ratings as a single star plus digit, and shows a `bars.beats` countdown to the next memory or hot cue when space permits.
+- INFO screen page 1 removes the left note icon and gap so both rows start flush left, puts the scrolling title and BPM on row 1, and shows rating (`5★`), Camelot key in small capitals (with `!` when it mixes with the master on link), next-cue `bars:beats` countdown, and a link mini nudge phase meter (`<<`/`<`/`><`/`>`/`>>`) on row 2 with aligned dividers.
 - Turning the rotary selector one click past the closest waveform zoom now opens the Phase Meter directly instead of stepping through the second row first.
 - Phase Meter now uses a Type 2 layout: sync status on row 1, master beats (`T` downbeat, `|` beat) on row 2, mirrored local beats on row 3 with no horizontal line, and a center marker aligned across all three strips.
 - This has only been tried in the emulator so far.
