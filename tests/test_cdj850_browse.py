@@ -51,6 +51,8 @@ def test_played_threshold_pause_track_identity_and_remount():
     mem.add(RECORD, bytes(0x864))
     mem.add(0x0C0750D8, bytes.fromhex("006b"))  # stock mount callback returns
     mem.add(0x0C073F7C, bytes.fromhex("d000006b") + RECORD.to_bytes(4, "big"))
+    mem.add(0x0C0E4CF4, (0x0C0D1F14).to_bytes(4, "big"))
+    mem.add(0x0C0D1F14, bytes.fromhex("000be000"))  # command 9: no pitch
     mem.write(0x0CE6D252, b"\x02")            # USB source
     mem.write(0x0CE6D25A, b"\x01")            # USB mode
     mem.write(0x0CE6D0FD, b"\x01")            # BROWSE
@@ -128,8 +130,9 @@ VALUE = 0x0DDE0F00
 CONTENT = {1: (17400, 5), 2: (10000, 9), 3: (12800, 1)}
 
 
-def sort_rig(row_ids, row_type=0x04, extra_stubs=None):
-    payload = payloadbuild.build(["browse"], "cdj850")
+def sort_rig(row_ids, row_type=0x04, extra_stubs=None, mods=("browse",), content=None):
+    content = content or CONTENT
+    payload = payloadbuild.build(list(mods), "cdj850")
     sym = lambda name: payloadbuild.lookup(payload.symbols, name)
     mem = Memory()
     mem.add(payloadbuild.BASE, payload.blob)
@@ -144,7 +147,7 @@ def sort_rig(row_ids, row_type=0x04, extra_stubs=None):
 
     def query(cpu):
         state["calls"].append(("query", cpu.r[4], cpu.r[5]))
-        state["rows"] = sorted(CONTENT)
+        state["rows"] = sorted(content)
         return 0x5000
 
     def next_row(cpu):
@@ -152,7 +155,7 @@ def sort_rig(row_ids, row_type=0x04, extra_stubs=None):
 
     def column(cpu):
         row, col = cpu.r[4], cpu.r[5]
-        value = {0: row, 8: CONTENT[row][0], 0x14: CONTENT[row][1]}[col]
+        value = {0: row, 8: content[row][0], 0x14: content[row][1]}[col]
         mem.put32(VALUE + col * 4, value)
         mem.write(cpu.r[6], b"\0")
         return VALUE + col * 4
@@ -273,3 +276,358 @@ def test_short_menu_press_refreshes_the_open_usb_playlist():
     assert call("browse_sort_refresh", 12, 0) == 0
     assert calls == [("queue", 12, 0), ("stock", 0, 1),
                      ("refresh", 0x709, b"\0\1\0\3\0\4" + bytes(34))]
+
+
+def test_a_pick_after_a_new_order_asks_for_the_list_anew():
+    """The rows the player kept from the old order are dropped once; TRACK SEARCH keeps its order until then."""
+    copy, cache, args, known = 0x0DDE2000, 0x0DDE3000, 0x0DDE5000, 0x0DDE5100
+    asked = []
+    mem, sym, _, _ = sort_rig([1, 2, 3])
+    mem.add(0x0C9B0A80, bytes(0x40))
+    mem.put32(cache + 4180 + 4, copy)          # player 1's copy
+
+    def call(name, *values, pr=Sh2a.RET):
+        cpu = StubCpu(mem, {
+            0x0C11008C: lambda cpu: 0,         # memcmp: the same list
+            0x0C0BBABE: lambda cpu: asked.append(mem.u32(args + 7 * 4)) or 0,
+        })
+        cpu.r[15] = 0x0DDF0F00
+        cpu.pr = pr
+        cpu.r[4:4 + len(values)] = values
+        cpu.run(sym(name), pr)
+        return cpu.r[0]
+
+    pick = lambda pr=0x0C038B1C: call("browse_pick", known, known, 16, pr=pr)
+
+    def next_tracks():                         # -> was the copy emptied, were the known rows dropped
+        mem.write(copy + 0xA, b"\x10\x04")
+        call("browse_track_cache", cache, 0x01030301, 0x1004, args)
+        return mem.read(copy + 0xA, 2) == b"\0\0", bool(call("browse_known_tracks", known, known, 16))
+
+    assert next_tracks() == (False, False) and asked == [0]
+    mem.put32(0x0C9B0AA0, known)               # a track is loaded
+    assert pick() == 0
+    mem.write(sym("selected_sort"), b"\x01")
+    assert next_tracks() == (False, False) and asked == [0, 0]
+    assert pick(pr=0x0C038B80) == 0            # the other reader of the pool
+    assert pick() == 1
+    assert pick() == 0
+    assert next_tracks() == (True, True) and asked[-1] == 1
+    assert next_tracks() == (False, False) and asked[-1] == 1
+
+
+# ---- track_list: BPM, key and match marks ----
+
+TRACK_LIST = ("browse", "info_order", "track_list", "usbb_link")
+KEY_NAMES = {1: "9A", 2: "Am", 3: "2B", 4: "?"}       # Am = 8A
+# the master deck plays in 8A: 20, 21 and 22 fit, 23 and 24 do not, 25 has no values
+MIXED = {20: (12800, 2), 21: (13500, 1), 22: (10000, 1), 23: (12100, 3), 24: (10000, 3), 25: (0, 0), 26: (12800, 4)}
+KEY_TEXT = 0x0DDE0E00
+
+
+MASTER_TEMPO, TEMPO_RANGE = 0x0CE6D0E0, 0x0CE6D0E1
+
+
+def peer(mem, sym, key, at=0):
+    """The USB link hears the key of the track on the master deck."""
+    mem.put32(sym("usbb_link_status"), 0)            # MOUNTED
+    mem.put32(sym("host_ready"), 1)
+    mem.put32(sym("lost_host"), 0)
+    mem.put32(sym("master_key"), key)
+    mem.put32(sym("master_key_at"), at)
+
+
+def list_rig(mods=TRACK_LIST):
+    state = {"refresh": []}
+
+    def refresh(cpu):
+        state["refresh"].append(cpu.r[4])
+        return 0
+
+    def key_name(cpu):
+        text = KEY_NAMES.get(cpu.r[4])
+        if text:
+            cpu.mem.write(KEY_TEXT, (text + "\0").encode("utf-16-be"))
+        cpu.mem.put32(cpu.r[5], KEY_TEXT if text else 0)
+        return 0 if text else 1
+
+    mem, sym, call, rig = sort_rig(list(MIXED), mods=mods, content=MIXED, extra_stubs={
+        0x0C0D1F14: lambda cpu: state.get("pitch", 0),  # command 9, the pitch the deck plays at
+        0x0C039C4C: refresh, 0x0C085BE0: key_name, 0x0C073F7C: lambda cpu: RECORD,
+        0x0C0C688A: lambda cpu: 0, 0x0C0C6894: lambda cpu: None})
+    mem.add(0x0CE6C900, bytes(0xA00))
+    mem.add(0x0C9D0B14, bytes(4 + 3 * 0x105))          # the panel's row flags, then the rows
+    state["calls"] = rig["calls"]
+    mem.add(0x0C0E4CF4, (0x0C0D1F14).to_bytes(4, "big"))
+    mem.add(0x0CE49F54, bytes(4))
+    mem.add(0x0C9D1D96, b"\0\1")
+    mem.add(RECORD, bytes(0x864))
+    mem.write(0x0CE6D252, b"\x02")                     # USB source
+    mem.write(0x0CE6D0FD, b"\x01")                     # BROWSE
+    mem.put32(RECORD + 0x10, 20)
+    mem.write(RECORD + 0x730, b"Am\0")
+    mem.put32(sym("history_generation"), mem.u32(sym("mount_generation")))
+
+    def title(track, text="T"):
+        mem.put32(ROW, track)
+        mem.write(ROW + 0x14, (text + "\0").encode("utf-16-be"))
+        mem.put32(REGS, 0x04)
+        mem.put32(REGS + 7 * 4, ROW + 0x14)
+        call("browse_mark_title", REGS, 0)
+        return mem.read(mem.u32(REGS + 7 * 4), 24).decode("utf-16-be").split("\0", 1)[0]
+
+    def titles():
+        return [title(track) for track in MIXED]
+
+    def show(order):
+        mem.write(sym("selected_sort"), bytes([order]))
+        call("browse_track_cache", 0x0CE4A3B4, 0x00010301, 0x1105, 0x0DDF0800)
+        for i in range(len(MIXED)):
+            mem.write(INDEX + i * 2, i.to_bytes(2, "big"))
+        call("browse_sort_results", RESULTS)
+        return [list(MIXED)[i] for i in index_of(mem, len(MIXED))]
+
+    return mem, sym, call, state, title, titles, show
+
+
+def test_titles_carry_bpm_key_and_what_fits_the_master_deck():
+    mem, sym, call, state, title, titles, show = list_rig()
+    show(0)
+    # no link: the loaded track (8A) marks nothing
+    assert titles() == ["|128|8A|T", "|135|9A|T", "|100|9A|T", "|121|2B|T", "|100|2B|T", "|||T", "|128||T"]
+    peer(mem, sym, 16)                                  # 8A
+    marked = ["|=128|8A|T", "|=135|9A|T", "|=100|9A|T", "|121|2B|T", "|100|2B|T", "|||T", "|128||T"]
+    assert titles() == marked
+    # around the wheel, then keys with other names, then tracks without a key
+    assert show(2) == [23, 24, 20, 21, 22, 26, 25]
+    assert titles() == marked                           # in any order
+    mem.put32(0x0CE49F54, 3001)                         # the master stopped
+    assert title(21) == "|135|9A|T"
+    peer(mem, sym, 16, at=3001)
+    mem.put32(sym("lost_host"), 1)               # the cable is out
+    assert title(21) == "|135|9A|T"
+
+
+def test_the_list_is_made_again_when_the_master_deck_plays_another_key():
+    mem, sym, call, state, title, titles, show = list_rig()
+    mem.add(0x0C1E108C, b"\0")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1\0\1")
+    mem.write(MATRIX, b"\x25\x5a\0\0\x09|128|8A|T" + bytes(3 * 0x105 - 14))
+    def after(ms):
+        mem.put32(0x0CE49F54, mem.u32(0x0CE49F54) + ms)
+        mem.put32(sym("master_key_at"), mem.u32(0x0CE49F54))
+        call("browse_sort_menu")
+        return len(state["refresh"])
+
+    assert after(0) == after(600) == 0
+    peer(mem, sym, 16)
+    assert after(10) == 0 and after(600) == 1 and after(600) == 1
+    peer(mem, sym, 18)
+    assert after(0) == 1 and after(600) == 2 and after(600) == 2
+    state["pitch"] = 280                                # not a semitone yet
+    call("browse_playback_tick", REGS, 0)
+    assert mem.read(MATRIX + 1, 1)[0] == 0              # note symbol cleared, still a track
+    assert after(10) == 2 and after(600) == 2
+    state["pitch"] = 600
+    call("browse_playback_tick", REGS, 0)
+    assert after(10) == 2 and after(600) == 3 and after(10) == 3
+    mem.write(MASTER_TEMPO, b"\1")
+    assert after(10) == 3 and after(600) == 4
+
+
+@pytest.mark.parametrize("key, master, fits", [
+    (16, 16, 1), (18, 16, 1), (14, 16, 1), (17, 16, 1), (19, 16, 0), (20, 16, 0), (24, 2, 1), (0, 0, 0)])
+def test_keys_that_fit(key, master, fits):
+    _, _, call, _ = sort_rig([1])
+    assert call("browse_keys_fit", key, master) == fits
+
+
+@pytest.mark.parametrize("pitch, key", [(0, 16), (290, 16), (600, 6), (-600, 2), (10000, 16)])
+def test_the_link_reports_the_key_you_hear(pitch, key):
+    mem, sym, call, state, title, titles, show = list_rig()      # 8A is loaded
+    mem.add(0x0C1E108C, b"\0")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1\0\1")
+    state["pitch"] = pitch & 0xFFFFFFFF
+    call("browse_playback_tick", REGS, 0)
+    assert call("browse_track_key", 5) == key
+    mem.write(MASTER_TEMPO, b"\1")
+    assert call("browse_track_key", 5) == 16
+
+
+def test_marks_go_by_the_key_you_would_hear():
+    mem, sym, call, state, title, titles, show = list_rig()
+    marked = lambda: {track for track in MIXED if title(track).startswith("|=")}
+    show(0)
+    mem.add(0x0C1E108C, b"\0")
+    mem.add(0x0C9D0AF8, b"\0\0\0\1\0\1")
+    peer(mem, sym, 6)                                   # the master sounds in 3A
+    assert marked() == set() and title(20) == "|128|8A|T"
+    state["pitch"] = 600                                # and so does 8A here at + 6 %
+    call("browse_playback_tick", REGS, 0)
+    assert marked() == {20, 21, 22} and title(20) == "|=128|3A|T"
+    state["pitch"] = 0
+    call("browse_playback_tick", REGS, 0)
+    # sync on, MASTER TEMPO off: a track plays at the master's 128 BPM
+    peer(mem, sym, 16)
+    mem.put32(sym("usbb_tempo_state"), 2)
+    mem.put32(sym("sync_bpm"), 3200)
+    mem.write(TEMPO_RANGE, b"\4")
+    assert marked() == {20} and title(21) == "|135|2A|T"  # 21 goes down a semitone, 22 up four
+    mem.write(TEMPO_RANGE, b"\1")                       # sync picks the range, so today's doesn't count
+    assert marked() == {20}
+    mem.write(MASTER_TEMPO, b"\1")
+    assert marked() == {20, 21, 22} and title(21) == "|=135|9A|T"
+
+
+@pytest.mark.parametrize("text, rank", [(b"Am", 16), (b"12B", 25), (b"", 0), (b"?", 0)])
+def test_the_key_the_link_reports(text, rank):
+    mem, sym, call, state, title, titles, show = list_rig()
+    mem.write(RECORD + 0x730, text + b"\0")
+    assert call("browse_track_key", 5) == rank
+
+
+def test_the_stick_is_read_once_per_mount():
+    mem, sym, call, state, title, titles, show = list_rig()
+    show(0)
+    show(0)
+    assert len(state["calls"]) == 1
+    call("browse_mount_export", 3)
+    mem.put32(sym("history_generation"), mem.u32(sym("mount_generation")))
+    peer(mem, sym, 16)
+    assert title(21) == "T"                             # nothing of the stick before
+    show(0)
+    assert len(state["calls"]) == 2 and title(21) == "|=135|9A|T"
+
+
+def test_a_played_track_gets_the_panel_star():
+    mem, sym, call, state, title, titles, show = list_rig()
+    show(1)
+    slot = sym("played") + (21 & 1023) * 8
+    mem.put32(slot, 21)
+    mem.put32(slot + 4, 60000)
+    peer(mem, sym, 16)
+    assert title(21) == "\u0526|=135|9A|T"
+
+
+SMALL = dict(zip(range(0x81, 0x9B), "ABCDEFGHIJKLMNOPQRSTUVWXYZ")) | {0x9B: "[", 0x9C: "]"}
+
+
+def advance(c):
+    """The panel's character widths, measured from the panel_probe video."""
+    if ord(c) in SMALL:
+        return {"E": 3, "F": 3, "I": 2, "J": 5, "N": 5, "Q": 5, "S": 3, "[": 3, "]": 3}.get(SMALL[ord(c)], 4)
+    return {" ": 3, "|": 2, "!": 2, "\xad": 1, "I": 4, "i": 4, "l": 4, "c": 5, "j": 5, "k": 5,
+            ".": 3, "'": 3, "(": 4, ")": 4, "[": 4, "]": 4}.get(c, 6)
+
+
+def read(text):
+    """Small capitals as lower case, large ones as they are."""
+    return "".join(SMALL[ord(c)].lower() if ord(c) in SMALL else c for c in text)
+
+
+def row_rig():
+    mem, sym, call, state, title, titles, show = list_rig()
+    mem.add(0x0C9D0AF8, b"\0\0\0\1\0\1")
+    mem.add(0x0C1E108C, b"\0")
+    mem.write(0x0CE6D25A, b"\x01")
+    mem.put32(0x0CE6C940, 0x80000)
+    mem.write(0x0CE6D25F, b"\x03")
+
+    def fill(r, text, cursor=False):
+        mem.write(MATRIX + r * 0x105, bytes([r + 1 | (0x24 if cursor else 0), 0x5A, 0, 0, len(text)]) + text.encode("latin-1"))
+
+    def tick(ms):
+        mem.put32(0x0CE49F54, ms)
+        call("browse_playback_tick", REGS, 0)
+
+    def row(r=0):
+        n = mem.read(MATRIX + r * 0x105 + 4, 1)[0]
+        return mem.read(MATRIX + r * 0x105 + 5, n).decode("latin-1")
+
+    return mem, sym, fill, tick, row
+
+
+def bars(text):
+    """Where the pen is at each '|', and at the end."""
+    at, out = 0, []
+    for c in text:
+        if c == "|":
+            out.append(at)
+        at += advance(c)
+    return out + [at]
+
+
+def test_bpm_and_key_stand_in_columns_at_the_right_edge():
+    mem, sym, fill, tick, row = row_rig()
+    fill(0, "|128|8A|Billie Jean (Single Version)")
+    fill(1, "\x04|=98|12B|Icicle", True)
+    fill(2, "|||T")
+    tick(0)
+    assert row(0).startswith("Billie Jea") and row(1).startswith("\x04Icicle")
+    assert mem.read(0x0C9D0AFD, 1)[0] == 0              # no icon column: text starts at col 7 (92 dots)
+    assert [bars(row(r)) for r in range(3)] == [[54, 74, 92]] * 3
+    assert [mem.read(MATRIX + r * 0x105 + 1, 1)[0] for r in range(3)] == [0, 0, 0]  # no note symbol
+    assert read(row(0)).endswith("|128|  8a") and read(row(1)).endswith("|  98|12b")
+    tick(20)
+    assert bars(row()) == [54, 74, 92]
+    mem.write(0x0C9D0AF8, b"\0\0\0\4\0\1")              # numbered playlist (display mode 4)
+    tick(30)
+    assert mem.read(0x0C9D0AFD, 1)[0] == 0 and [bars(row(r)) for r in range(3)] == [[43, 63, 81]] * 3
+    peer(mem, sym, 16, at=30)                           # a master deck: the keys get room for the mark
+    tick(40)
+    assert [bars(row(r)) for r in range(3)] == [[41, 61, 81]] * 3
+    mem.write(0x0C9D0AF8, b"\0\0\0\1")
+    tick(50)
+    assert [bars(row(r)) for r in range(3)] == [[52, 72, 92]] * 3
+    assert read(row(1)).endswith("|  98|!12b") and read(row(0)).endswith("|128|\xad\xad  8a")
+    fill(0, "FOLDER")
+    tick(60)
+    assert row() == "FOLDER" and mem.read(MATRIX + 1, 1)[0] == 0x5A
+    assert mem.read(0x0C9D0AFD, 1)[0] == 1 and bars(row(1)) == [45, 65, 85]
+    fill(0, "|128|8A|Für [7] é")
+    tick(80)
+    assert mem.read(0x0C9D0AFD, 1)[0] == 0 and row().startswith("Für [7] é") and bars(row()) == [52, 72, 92]
+
+
+def test_a_long_title_moves_under_the_resting_cursor():
+    mem, sym, fill, tick, row = row_rig()
+    text = "|128|8A|Billie Jean Live 1983"
+    fill(0, text, True)
+    tick(0)
+    tick(5000)
+    assert row().startswith("Billie Jea")
+    mem.write(0x0C9D0B14, b"\x20")                      # the panel may scroll row 1 now
+    seen = []
+    for ms in range(5000, 14000, 20):
+        tick(ms)
+        assert bars(row()) == [54, 74, 92]
+        name = row().split("|")[0].rstrip(" \xad")
+        if not seen or seen[-1] != name:
+            seen.append(name)
+    assert seen[:3] == ["Billie Jea", "illie Jean", "llie Jean L"]
+    assert "Live 1983" in "|".join(seen) and seen.count("Billie Jea") > 1
+    mem.write(0x0C9D0B14, b"\0")
+    fill(0, text)
+    tick(14000)
+    assert row().startswith("Billie Jea")
+
+
+@pytest.mark.parametrize("row_text, starred", [
+    ("|||SAME", True), ("|=128|12A|SAME", True), ("|128||OTHER", False), ("|128||SAM", False), ("|||SAMEN", False)])
+def test_the_open_row_gets_its_star(row_text, starred):
+    mem, sym, fill, tick, row = row_rig()
+    mem.write(RECORD + 0x38, b"SAME\0")
+    fill(0, row_text)
+    for ms in (0, 30000, 59000):
+        tick(ms)
+    assert row()[0] != "\x04"
+    tick(60000)
+    tick(60010)
+    assert (row()[0] == "\x04") == starred and bars(row()) == [54, 74, 92]
+
+
+def test_nothing_of_this_without_the_track_list_mod():
+    mem, sym, call, state, title, titles, show = list_rig(("browse", "info_order"))
+    show(0)
+    assert not state["calls"] and set(titles()) == {"T"}
+    assert show(2) == [25, 21, 22, 20, 23, 24, 26]      # by key ID, as before

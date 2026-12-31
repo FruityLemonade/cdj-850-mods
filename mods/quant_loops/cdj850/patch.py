@@ -200,4 +200,13 @@ MODS = {
         'quant loops: block-precise loop wraps on the grid (IRQ7 loop-out test)',
         [0x6471, 0xE600, 0xDD6B, 0x4D0B, 0x55F4, 0x6E0C], 2,
         0x0C0158D4, 'c850_loop_out_isr'),
+    # 0x0C0766AA (feeder ISR, every block): mov.l @(0x0C07675C),r11; mov.b @r11,r0; mov #0,r2;
+    # mov.l @(0x0C076760),r6; cmp/eq #2,r0; bf/s. The branch reads T, which quant_loops_feed_hook
+    # sets again (feed_hook.s).
+    'quant_loops_feed': Mod(
+        what='quant loops: a loop set by hand or made shorter stays on the beat (feeder, before the block)',
+        target='main', fw_versions=('1.13',), args=[], literal=False,
+        hook=True, routine='payload:quant_loops_feed_hook',
+        sig=[0xDB2C, 0x60B0, 0xE200, 0xD62B, 0x8802, 0x8F26],
+        start=0, end=5),
 }

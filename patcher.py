@@ -31,6 +31,9 @@ ALWAYS_ON = (
     "cached_decode_buf",
     "pcm_zero_copy",
     "fast_prefill",
+    "jog_fx",
+    "loop_load_reset",
+    "track_list",
 )
 SWITCHABLE = (
     "quant_loops",
@@ -50,8 +53,6 @@ KNOWN_ISSUES = (
 # Development only, always on, no UTILITY item. Still being refined.
 UNTESTED = (
     "beat_jump",
-    "jog_fx",
-    "loop_load_reset",
 )
 
 # What the site shows about each mod, biggest upgrade over stock first. How to
@@ -68,7 +69,7 @@ FEATURES = (
         "name": "Link support",
         "card": "Play from your computer, and link two decks with Beat Sync",
         "mods": ("usbb_link",),
-        "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Tempo Sync, Beat Sync and a phase meter.",
+        "what": "Play your computer's rekordbox library over one USB cable, and link two decks with Beat Sync, Tempo Sync and a phase meter.",
     },
     {
         "group": "The big upgrades",
@@ -120,7 +121,7 @@ FEATURES = (
         "name": "CDJ-400 jog effects",
         "card": "CDJ-400 jog effects",
         "mods": ("jog_fx",),
-        "what": "JET, BUBBLE, WAH, TRANS and ROLL on the jog wheel, with HOLD. Prototype.",
+        "what": "JET, BUBBLE, WAH, TRANS and ROLL on the jog wheel, with HOLD to keep one running.",
     },
     {
         "group": "Better every day",
@@ -154,24 +155,31 @@ FEATURES = (
     },
     {
         "group": "Better every day",
-        "name": "2-decimal BPM display",
-        "card": "Exact BPM, key and rating under the title",
+        "name": "New INFO screen",
+        "card": "INFO screen with exact BPM, key and a cue countdown",
         "mods": ("bpm_decimals", "info_order"),
-        "what": "Shows the exact BPM, such as 128.23, under the track title, with the key and rating beside it.",
+        "what": "Exact BPM, such as 128.23, the key you hear, the rating and a countdown to the next memory cue. The title scrolls.",
     },
     {
         "group": "Better every day",
         "name": "Played track marks",
         "card": "Sort by key or BPM, played track marks",
         "mods": ("browse",),
-        "what": "Puts a * in front of tracks you've already played.",
+        "what": "Puts a star in front of tracks you've already played.",
     },
     {
         "group": "Better every day",
         "name": "Sort by key or BPM",
         "card": "Sort by key or BPM, played track marks",
         "mods": ("browse",),
-        "what": "Puts the TRACK list in key or BPM order.",
+        "what": "Puts the TRACK list in BPM order, or in key order around the Camelot wheel.",
+    },
+    {
+        "group": "Better every day",
+        "name": "BPM and key in track lists",
+        "card": "BPM and key in track lists, with key matches marked",
+        "mods": ("track_list",),
+        "what": "BPM and key at the right edge, and long titles scroll. With decks linked, keys that mix with the master are marked.",
     },
     {
         "group": "Better every day",
@@ -208,17 +216,17 @@ FEATURES = (
 BUILDS = {
     "normal": {
         "title": "Normal build",
-        "version": "1.61",
+        "version": "1.65",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-850. One small issue is open: the phase meter can flicker.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
         "title": "Development build",
-        "version": "1.60",
+        "version": "1.66",
         "badge": "Work in progress",
         "description": (
-            "For trying what's next. Everything in the normal build plus newer mods that still have rough edges. "
+            "For trying what's next. Everything in the normal build plus hot cues, slip mode and Beat Jump, which still have rough edges. "
             "Beat Jump still runs out of buffer on bigger jumps."
         ),
         "mods": ALWAYS_ON + SWITCHABLE + KNOWN_ISSUES + UNTESTED + LINK,

@@ -7,6 +7,27 @@
 #define DB_ID_COL 0u
 #define DB_BPM_COL 8u
 #define DB_KEY_COL 0x14u
+#define TITLE_STAR 0x0526u  /* the panel's filled star as a UTF-16 title has it */
+
+/* track_list.c: 1 when that mod is in the build. Without it the titles only
+ * get the '*' and KEY sorts by key ID. It draws the open list's rows (1: one
+ * is a title without columns), and the star of the loaded track in them. */
+int track_list_on(void) __attribute__((weak, noinline));
+int track_list_on(void) { return 0; }
+int track_list_rows(int link) __attribute__((weak, noinline));
+int track_list_rows(int link) { (void)link; return 0; }
+int track_list_item(unsigned row) __attribute__((weak, noinline));
+int track_list_item(unsigned row) { (void)row; return 0; }
+void track_list_star(const volatile u8 *title) __attribute__((weak, noinline));
+void track_list_star(const volatile u8 *title) { (void)title; }
+
+/* info_order.c; without that mod no key shows. */
+int info_order_camelot(const volatile u8 *text, int *minor) __attribute__((weak, noinline));
+int info_order_camelot(const volatile u8 *text, int *minor) { (void)text; (void)minor; return 0; }
+int info_order_camelot_shift(int number, int semitones) __attribute__((weak, noinline));
+int info_order_camelot_shift(int number, int semitones) { (void)semitones; return number; }
+int info_order_semitones(s32 pitch) __attribute__((weak, noinline));
+int info_order_semitones(s32 pitch) { (void)pitch; return 0; }
 
 struct played_track {
     u32 id;
@@ -23,10 +44,15 @@ static u32 previous_id;
 static u32 previous_tick;
 static volatile u32 displayed_shared_revision;
 static u32 pending_played;
+static u8 plain_titles;             /* display task: a row has no columns */
+static volatile s32 shown_pitch;    /* 1/100 %, BPM LOCK and sync included; read in the display pass as info_order does */
 
 extern int usbb_shared_mark_played(u32 id) __attribute__((weak));
 extern int usbb_shared_was_played(u32 id) __attribute__((weak));
 extern u32 usbb_shared_played_revision(void) __attribute__((weak));
+extern u32 usbb_master_key(void) __attribute__((weak));
+extern u32 usbb_sync_bpm(void) __attribute__((weak));
+extern int usbb_sync_pitch(u32 bpm100, s32 *pitch) __attribute__((weak));
 
 void browse_mount_export(u32 drive)
 {
@@ -60,15 +86,19 @@ static volatile struct played_track *history_slot(u32 id)
 
 /* A browse reply only runs when the list changes. Mark a visible loaded
  * row in the display pass as well, once its original title matches the
- * loaded record. A prefixed row then differs from that original title. */
+ * loaded record. A marked row then differs from that original title. */
 static void mark_loaded_row(u32 record)
 {
     const volatile u8 *title = (const volatile u8 *)C850_DB_RECORD_TITLE(record);
     unsigned r;
 
-    if (C850_NAV_VIEW != C850_NAV_BROWSE || C850_DISPLAY_MODE != 1 ||
+    if (C850_NAV_VIEW != C850_NAV_BROWSE || (C850_DISPLAY_MODE != 1 && C850_DISPLAY_MODE != 4) ||
         C850_BROWSE_MENU_LEVEL >= 2)
         return;
+    if (track_list_on()) {
+        track_list_star(title);
+        return;
+    }
     for (r = 0; r < 3; r++) {
         volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(r);
         unsigned i, length = row[4];
@@ -77,7 +107,7 @@ static void mark_loaded_row(u32 record)
             continue;
         for (i = 0; i < length && title[i] && row[5 + i] == title[i]; i++)
             ;
-        if (i != length || title[length])
+        if (i != length || title[i])
             continue;
         for (i = length; i > 0; i--)
             row[5 + i] = row[5 + i - 1];
@@ -99,6 +129,8 @@ void browse_playback_tick(u32 *regs, u32 *sp)
     (void)regs;
     (void)sp;
     previous_tick = now;
+    shown_pitch = c850_effective_pitch();
+    plain_titles = (u8)track_list_rows(usbb_master_key && usbb_master_key());
     if (c850_ui_flag(C850_UI_FLAG_BROWSE_OFF)) {
         previous_id = 0;
         return;
@@ -144,6 +176,19 @@ void browse_playback_tick(u32 *regs, u32 *sp)
     previous_id = id;
 }
 
+static int title_label(u16 *out, int n, u32 id);
+
+/* What the marks of a list go by. */
+struct key_marks {
+    u32 key;            /* the key heard on the master deck, 0: no marks */
+    s32 semitones;      /* this deck's tempo moves a key by */
+    u32 sync_bpm;       /* the tempo sync would give a track, x 25; 0 without */
+};
+
+static struct key_marks shown_marks;        /* what the open list is marked for */
+static struct key_marks marks_now(void);
+static int marks_outdated(const struct key_marks *shown, const struct key_marks *now);
+
 /* Replace only the title pointer handed to the stock browse reply builder.
  * The cached title and ID are also used by selection and track navigation. */
 void browse_mark_title(u32 *regs, u32 *sp)
@@ -153,7 +198,7 @@ void browse_mark_title(u32 *regs, u32 *sp)
     volatile struct played_track *slot;
     u32 type = regs[0] & 0xFFu;  /* stock JSR delay slot moves r0 to r5 */
     u32 id;
-    int n;
+    int n = 0, i;
 
     (void)sp;
     if (c850_ui_flag(C850_UI_FLAG_BROWSE_OFF) ||
@@ -165,13 +210,14 @@ void browse_mark_title(u32 *regs, u32 *sp)
     if (!id || id == 0xFFFFFFFFu || !title[0])
         return;
     slot = history_slot(id);
-    if ((!slot || slot->id != id || slot->elapsed < PLAYED_MS) &&
-        !(usbb_shared_was_played && usbb_shared_was_played(id)))
+    if ((slot && slot->id == id && slot->elapsed >= PLAYED_MS) ||
+        (usbb_shared_was_played && usbb_shared_was_played(id)))
+        marked_title[n++] = track_list_on() ? TITLE_STAR : '*';
+    n = title_label(marked_title, n, id);
+    if (!n)
         return;
-
-    marked_title[0] = '*';
-    for (n = 1; n < TITLE_WORDS - 1 && title[n - 1]; n++)
-        marked_title[n] = title[n - 1];
+    for (i = 0; n < TITLE_WORDS - 1 && title[i]; i++)
+        marked_title[n++] = title[i];
     if (marked_title[n - 1] >= 0xD800 && marked_title[n - 1] <= 0xDBFF)
         n--;
     marked_title[n] = 0;
@@ -194,13 +240,14 @@ static u8 highlighted_item(void)
         const volatile u8 *row = (const volatile u8 *)C850_MATRIX_ROW(r);
 
         if (row[0] & C850_MATRIX_ROW_CURSOR)
-            return row[1];
+            return row[1] ? row[1] : (u8)track_list_item(r);
     }
     return 0;
 }
 
 static void browse_sort_menu(void)
 {
+    static u8 came_back;
     u32 held = C850_K2 & C850_K2_MENU;
     u32 now = C850_TICK_MS;
     u32 display = C850_DISPLAY_MODE;
@@ -212,6 +259,8 @@ static void browse_sort_menu(void)
         (display != 1 && display != 4) || C850_BROWSE_MENU_LEVEL >= 2 || C850_UI_LOCK ||
         (!track && item != C850_ITEM_MENU_CATEGORY)) {
         menu_held = 0;
+        if (C850_NAV_VIEW != C850_NAV_BROWSE)
+            came_back = 1;
         return;
     }
     if (held) {
@@ -232,12 +281,19 @@ static void browse_sort_menu(void)
             else
                 c850_ui_flash("SORT DEFAULT");
         }
-    } else if (track && usbb_shared_played_revision) {
-        u32 revision = usbb_shared_played_revision();
+    } else if (track) {
+        u32 revision = usbb_shared_played_revision ? usbb_shared_played_revision() : 0;
+        struct key_marks marks = marks_now();
 
-        if (revision && revision != displayed_shared_revision &&
-            C850_FN(0x0C039C4C, int, (u32, u32))(BROWSE_REFRESH_SORT, 0) == 0)
+        /* While a track loads the player fetches the rows around it outside
+         * BROWSE, where the titles stay as they are. */
+        if (((revision && revision != displayed_shared_revision) || marks_outdated(&shown_marks, &marks) ||
+             (came_back && plain_titles)) &&
+            C850_FN(0x0C039C4C, int, (u32, u32))(BROWSE_REFRESH_SORT, 0) == 0) {
+            came_back = 0;
             displayed_shared_revision = revision;
+            shown_marks = marks;
+        }
     }
 }
 C850_UI_TICK_HOOK(browse_sort_menu);
@@ -261,6 +317,79 @@ static int usb_request(u32 selection)
            (selection & 0xFFFFu) == C850_DB_USB_SELECTION;
 }
 
+/* ---- the list a track was loaded from ----
+ *
+ * The player remembers that list twice, and neither memory knows of the order
+ * in word 7: after a sort change the picked row was looked up in the old order,
+ * so the display showed the picked title and the deck played the track that
+ * stood on that row before.
+ *
+ *   the known tracks  the browser client's tracks around the loaded one, by row
+ *                     number. A pick (0x0C038AF8) takes the track from there
+ *                     when the list is the same (16 bytes: type, IDs). They are
+ *                     dropped when a track of another list comes in (0x0C037B62).
+ *   the player's copy the database's results (selection byte 2 = 3 or 4, one
+ *                     per player number), with a compare of its own (0x0C0BC456)
+ *                     that stops at argument word 5.
+ *
+ * player_order is the order of the list at the last pick. A pick in another
+ * order counts as another list, asks the database with the new order, and the
+ * copy and the known tracks of the old order go. Until then TRACK SEARCH stays
+ * in the order the track was loaded from.
+ *
+ * Found by irvingjrrr-debug on the CDJ-350 (cdjs-350-mod,
+ * src/library/right-song); the CDJ-850 also takes the pick from the known
+ * tracks, which browse_pick covers. */
+#define PLAYER_LIST(selection) (((selection) >> 16 & 0xFFu) == 3u || ((selection) >> 16 & 0xFFu) == 4u)
+#define PLAYER_COPIES 5u
+#define STOCK_MEMCMP  C850_FN(C850_MEMCMP, int, (const void *, const void *, u32))
+
+static volatile u8 player_order;
+static volatile u32 copies_renewed;  /* +1 per copy made in a new order */
+
+static void renew_copy(u32 cache, u32 selection, u8 order)
+{
+    static u8 copy_order[PLAYER_COPIES];
+    u32 player = selection >> 24;
+    u32 copy;
+
+    if (player >= PLAYER_COPIES || copy_order[player] == order)
+        return;
+    copy_order[player] = order;
+    copies_renewed++;
+    copy = C850_DB_PLAYER_COPY(cache, player);
+    if (copy && !(copy & 3u))
+        C850_DB_COPY_REQUEST(copy) = 0;  /* empty: stock makes it anew */
+}
+
+/* Pool 0x0C038CF0 (read at 0x0C038B16, a track picked in the browser, and at
+ * 0x0C038B7A before it for one list type). Is the list the known one? */
+int browse_pick(const void *known, const void *list, u32 size)
+{
+    u32 pr = (u32)__builtin_return_address(0);
+    int changed;
+
+    if (pr != C850_BROWSE_PICK_RETURN)
+        return STOCK_MEMCMP(known, list, size);
+    changed = player_order != selected_sort;
+    player_order = selected_sort;
+    return changed ? 1 : STOCK_MEMCMP(known, list, size);
+}
+
+/* Pool 0x0C037C50 (read at 0x0C037B7C, a track of the player's list comes in):
+ * a difference once after a copy was made in a new order. */
+int browse_known_tracks(const void *known, const void *list, u32 size)
+{
+    static u32 seen;
+    u32 now = copies_renewed;
+
+    if (now != seen) {
+        seen = now;
+        return 1;
+    }
+    return STOCK_MEMCMP(known, list, size);
+}
+
 /* Every database request passes the menu cache, which compares the request,
  * the selection's media byte and argument words 1..7. Word 7 is zero in
  * every USB browse request, so it carries the order: a list cached in one
@@ -270,7 +399,14 @@ int browse_track_cache(u32 cache, u32 selection, u32 request, volatile u32 *argu
 {
     request_sort = SORT_DEFAULT;
     if (usb_request(selection)) {
-        request_sort = selected_sort;
+        if (PLAYER_LIST(selection)) {
+            if (!C850_BROWSE_KNOWN_TRACKS)
+                player_order = selected_sort;   /* the first pick has nothing to compare */
+            request_sort = player_order;
+            renew_copy(cache, selection, request_sort);
+        } else {
+            request_sort = selected_sort;
+        }
         arguments[C850_DB_REQUEST_SPARE_ARG] = request_sort;
     }
     return C850_FN(C850_DB_MENU_CACHE, int, (u32, u32, u32, volatile u32 *))
@@ -359,6 +495,282 @@ static int content_values(u32 selection, const struct id_row *ids, u32 count, u3
     return 1;
 }
 
+/* ---- keys ---- */
+
+/* Camelot order: 2 * number, + 1 for major ("8A" 16, "8B" 17). 0: no key. */
+#define KEY_RANK_MAX 25u
+#define KEY_IDS 40u
+
+static u32 key_rank(const volatile u8 *text)
+{
+    int minor = 0, n = info_order_camelot(text, &minor);
+
+    return n ? (u32)n * 2u + (minor ? 0u : 1u) : 0u;
+}
+
+static u32 key_id_rank(u32 id)
+{
+    u32 text = 0, i = 0;
+    u8 name[8];
+
+    if (!id || id == 0xFFFFFFFFu ||
+        C850_FN(C850_DB_KEY_NAME, int, (u32, u32 *))(id, &text) != 0 || !text)
+        return 0;
+    for (; i < sizeof name - 1 && C850_U16(text + 2 * i) >= 0x20 && C850_U16(text + 2 * i) < 0x7F; i++)
+        name[i] = (u8)C850_U16(text + 2 * i);
+    name[i] = 0;
+    return key_rank(name);
+}
+
+/* Key IDs to Camelot ranks, so KEY sorts around the wheel. A key that is no
+ * Camelot key comes after those, by its ID; a track without one last. */
+static void rank_keys(u32 *key, u32 count)
+{
+    static struct { u32 id, rank; } seen[KEY_IDS];
+    u32 used = 0, i, k;
+
+    for (i = 0; i < count; i++) {
+        u32 id = key[i], rank;
+
+        if (!id || id == 0xFFFFFFFFu) {
+            key[i] = 0xFFFFFFFFu;
+            continue;
+        }
+        for (k = 0; k < used && seen[k].id != id; k++)
+            ;
+        rank = k < used ? seen[k].rank : key_id_rank(id);
+        if (k == used && used < KEY_IDS) {
+            seen[used].id = id;
+            seen[used++].rank = rank;
+        }
+        key[i] = rank ? rank : (id & 0x7FFFFFFFu) + KEY_RANK_MAX + 1u;
+    }
+}
+
+/* ---- the BPM and key of every track on the stick, for the titles ----
+ *
+ * Read once per mounted export, when the first track list is made, in one
+ * pass over djdbContent like the one each sorted list takes. The database
+ * task makes it, the browse reply reads it. Without the memory for it the
+ * titles just have no labels. */
+struct tag {
+    u32 id;
+    u16 bpm;    /* x 100, 0 unknown or above 655 */
+    u8 key;     /* index into the pass's key IDs, then the Camelot rank */
+};
+#define TAG_STEP 1024u
+#define TAG_LIMIT 32768u
+
+static struct tag *tags;            /* sorted by id */
+static volatile u32 tag_count;
+static u32 tag_generation;          /* the mount they were tried for */
+
+static void sort_tags(struct tag *v, u32 n)
+{
+    u32 gap, i, j;
+
+    for (gap = n / 2; gap; gap /= 2)
+        for (i = gap; i < n; i++) {
+            struct tag t = v[i];
+
+            for (j = i; j >= gap && t.id < v[j - gap].id; j -= gap)
+                v[j] = v[j - gap];
+            v[j] = t;
+        }
+}
+
+static void read_tags(u32 selection)
+{
+    static u32 key_ids[KEY_IDS];
+    void *(*alloc)(u32) = C850_FN(C850_DB_MALLOC, void *, (u32));
+    void (*release)(void *) = C850_FN(C850_DB_FREE, void, (void *));
+    u32 cursor, row, error = 0, n = 0, room = 0, keys = 1, i, k;
+    struct tag *v = 0, *old = tags;
+
+    tag_generation = mount_generation;
+    tag_count = 0;
+    tags = 0;
+    release(old);
+    cursor = C850_FN(C850_DB_TRACK_QUERY, u32, (u32, u32, u32, u32, u32, u32))
+        (0, 4, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, selection);
+    if (!cursor)
+        return;
+    while (n < TAG_LIMIT &&
+           (row = C850_FN(C850_DB_CURSOR_NEXT, u32, (u32, u32 *))(cursor, &error)) != 0) {
+        u32 bpm, key;
+
+        if (n == room) {
+            struct tag *more = alloc((room + TAG_STEP) * sizeof *more);
+
+            for (i = 0; more && i < n; i++)
+                more[i] = v[i];
+            release(v);
+            v = more;
+            room += TAG_STEP;
+            if (!v)
+                break;
+        }
+        bpm = column_u32(row, DB_BPM_COL);
+        key = column_u32(row, DB_KEY_COL);
+        for (k = 1; k < keys && key_ids[k] != key; k++)
+            ;
+        if (k == keys) {
+            if (keys < KEY_IDS)
+                key_ids[keys++] = key;
+            else
+                k = 0;
+        }
+        v[n].id = column_u32(row, DB_ID_COL);
+        v[n].bpm = bpm > 0xFFFFu ? 0 : (u16)bpm;
+        v[n++].key = (u8)k;
+    }
+    C850_FN(C850_DB_CURSOR_CLOSE, int, (u32))(cursor);
+    if (!v)
+        return;
+    for (k = 1; k < keys; k++)
+        key_ids[k] = key_id_rank(key_ids[k]);
+    for (i = 0; i < n; i++)
+        v[i].key = (u8)key_ids[v[i].key];
+    sort_tags(v, n);
+    tags = v;
+    tag_count = n;
+}
+
+/* The reply task asks while the database task may drop the table: interrupts
+ * are off for the few steps of the search. */
+static int track_tag(u32 id, struct tag *out)
+{
+    u32 sr = c850_irq_save();
+    u32 lo = 0, hi = tag_generation == mount_generation ? tag_count : 0, n = hi;
+    int hit;
+
+    while (lo < hi) {
+        u32 mid = (lo + hi) / 2;
+
+        if (tags[mid].id < id)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    hit = lo < n && tags[lo].id == id;
+    if (hit)
+        *out = tags[lo];
+    c850_irq_restore(sr);
+    return hit;
+}
+
+/* ---- what a title shows in front ---- */
+
+/* The key you hear, by info_order's rule for the INFO screen, so both agree:
+ * with MASTER TEMPO off the pitch moves it by whole semitones. */
+static u32 heard_key(u32 key, s32 pitch)
+{
+    if (key < 2u || key > KEY_RANK_MAX || C850_MASTER_TEMPO == 1)
+        return key;
+    return (u32)info_order_camelot_shift((int)(key / 2u), info_order_semitones(pitch)) * 2u + (key & 1u);
+}
+
+/* Keys that mix on the Camelot wheel: the same, one step around it, or the
+ * same number's other letter. */
+int browse_keys_fit(u32 a, u32 b)
+{
+    u32 d;
+
+    if (a < 2u || b < 2u || a > KEY_RANK_MAX || b > KEY_RANK_MAX)
+        return 0;
+    if (a / 2u == b / 2u)
+        return 1;
+    d = (a / 2u + 12u - b / 2u) % 12u;
+    return (a & 1u) == (b & 1u) && (d == 1u || d == 11u);
+}
+
+static struct key_marks marks_now(void)
+{
+    struct key_marks m = { 0, 0, 0 };
+
+    if (!track_list_on())
+        return m;
+    if (usbb_master_key)
+        m.key = usbb_master_key();
+    if (C850_MASTER_TEMPO != 1) {
+        m.semitones = info_order_semitones(shown_pitch);
+        if (usbb_sync_bpm)
+            m.sync_bpm = usbb_sync_bpm();
+    }
+    return m;
+}
+
+/* The key you would hear a track with this key and BPM (x 100) in, on this deck.
+ * With sync on it would play at the master's tempo, if the tempo range reaches
+ * that, else at this deck's. */
+static u32 track_heard_key(u32 key, u32 bpm)
+{
+    s32 pitch;
+
+    if (!usbb_sync_pitch || !usbb_sync_pitch(bpm, &pitch))
+        pitch = shown_pitch;
+    return heard_key(key, pitch);
+}
+
+/* The open list's marks no longer hold: another key, or a tempo that moves
+ * some of them, for half a second. */
+#define MARKS_SETTLE_MS 500u
+static int marks_outdated(const struct key_marks *shown, const struct key_marks *now)
+{
+    static u32 since;
+    s32 bpm = (s32)(now->sync_bpm - shown->sync_bpm);
+
+    if (now->key == shown->key && now->semitones == shown->semitones &&
+        (u32)(bpm < 0 ? -bpm : bpm) * 200u <= now->sync_bpm) {
+        since = C850_TICK_MS;
+        return 0;
+    }
+    return C850_TICK_MS - since >= MARKS_SETTLE_MS;
+}
+
+static int put_number(u16 *out, int n, u32 v)
+{
+    if (v >= 100u)
+        out[n++] = (u16)('0' + v / 100u % 10u);
+    if (v >= 10u)
+        out[n++] = (u16)('0' + v / 10u % 10u);
+    out[n++] = (u16)('0' + v % 10u);
+    return n;
+}
+
+/* The USB link sends this to the other deck (usbb_link's link.c). */
+u32 browse_track_key(int track)
+{
+    u32 record = c850_db_record_of_track(track);
+
+    return record ? heard_key(key_rank((const volatile u8 *)C850_DB_RECORD_KEY(record)), shown_pitch) : 0;
+}
+
+/* With track_list a title goes to the display as "|128|8A|Title", which
+ * track_list_rows draws as columns. The key is the one you would hear. On the USB link a '=' after the first bar
+ * marks a key that mixes with the track on the master deck. */
+static int title_label(u16 *out, int n, u32 id)
+{
+    struct tag t;
+    u32 key;
+
+    if (!track_list_on() || !track_tag(id, &t))
+        return n;
+    key = track_heard_key(t.key, t.bpm);
+    out[n++] = '|';
+    if (usbb_master_key && browse_keys_fit(key, usbb_master_key()))
+        out[n++] = '=';
+    if (t.bpm)
+        n = put_number(out, n, (t.bpm + 50u) / 100u);
+    out[n++] = '|';
+    if (key) {
+        n = put_number(out, n, key / 2u);
+        out[n++] = key & 1u ? 'B' : 'A';
+    }
+    out[n++] = '|';
+    return n;
+}
+
 /* Reorder the published index by value, keeping the stock order (title,
  * playlist position, ...) among equal values. */
 static void order_index(volatile u16 *index, u32 count, const u32 *values, struct id_row *work)
@@ -380,6 +792,13 @@ static void order_index(volatile u16 *index, u32 count, const u32 *values, struc
         }
     for (i = 0; i < count; i++)
         index[i] = (u16)work[i].row;
+}
+
+static int is_track_list(u32 results)
+{
+    u32 rows = C850_DB_RESULTS_ROWS(results);
+
+    return rows && C850_DB_RESULTS_COUNT(results) && C850_DB_ROW_TYPE(rows) == C850_DB_ITEM_TRACK;
 }
 
 static void sort_results(u32 results)
@@ -407,6 +826,8 @@ static void sort_results(u32 results)
         }
         sort_id_rows(ids, count);
         if (content_values(C850_DB_RESULTS_SELECTION(results), ids, count, values)) {
+            if (request_sort == SORT_KEY && track_list_on())
+                rank_keys(values, count);
             order_index(index, count, values, ids);
             if (C850_DB_RESULTS_NUMBERED(results))
                 for (i = 0; i < count; i++)
@@ -424,9 +845,12 @@ int browse_sort_results(u32 results)
 {
     int status = C850_FN(C850_DB_FINISH_RESULTS, int, (u32))(results);
 
-    if (status == 0 && results && request_sort != SORT_DEFAULT &&
-        usb_request(C850_DB_RESULTS_SELECTION(results)))
-        sort_results(results);
+    if (status == 0 && results && usb_request(C850_DB_RESULTS_SELECTION(results))) {
+        if (track_list_on() && tag_generation != mount_generation && is_track_list(results))
+            read_tags(C850_DB_RESULTS_SELECTION(results));
+        if (request_sort != SORT_DEFAULT)
+            sort_results(results);
+    }
     return status;
 }
 

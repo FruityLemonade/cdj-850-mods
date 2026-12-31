@@ -314,7 +314,7 @@ int info_order_title_text(u8 *out, u32 x100, int bpm_ok, const volatile u8 *key,
     if (stars < 0 || stars > C850_INFO_RATING_MAX)
         stars = 0;
     if (stars)
-        key_limit = IO_RATED_ROW_MAX - 1 - stars;
+        key_limit = IO_RATED_ROW_MAX - 3;
 
     if (bpm_ok) {
         len += io_put_u(out + len, x100 / 100u);
@@ -330,7 +330,7 @@ int info_order_title_text(u8 *out, u32 x100, int bpm_ok, const volatile u8 *key,
             if (!mt_on)
                 n = info_order_camelot_shift(n, info_order_semitones(pitch));
             len += io_put_u(out + len, (u32)n);
-            out[len++] = minor ? 'A' : 'B';
+            out[len++] = minor ? 0x81u : 0x82u; /* small capital A / B */
         } else {                               /* not a key we know: as it is */
             for (i = 0; i < IO_KEY_MAX && len < key_limit && key[i]; i++)
                 out[len++] = key[i];
@@ -339,8 +339,8 @@ int info_order_title_text(u8 *out, u32 x100, int bpm_ok, const volatile u8 *key,
     if (stars) {
         if (len)
             out[len++] = ' ';
-        for (i = 0; i < stars; i++)
-            out[len++] = '*';
+        out[len++] = 0x04u;                    /* filled star */
+        out[len++] = (u8)('0' + stars);
     }
     out[len] = 0;
     return len;
@@ -358,17 +358,395 @@ static u32 io_shown_record(void)
     return 0;
 }
 
-/* Title view: row 1 shows the BPM, key and rating. */
+extern int usbb_phase_active(void) __attribute__((weak));
+extern u32 usbb_master_key(void) __attribute__((weak));
+extern u32 usbb_grid_clock(void) __attribute__((weak));
+extern u32 usbb_phase_peer(void) __attribute__((weak));
+extern const char *usbb_tempo_status(void) __attribute__((weak));
+extern int usbb_link_mode(void) __attribute__((weak));
+
+/* With a track loaded the panel starts text at column 1 and drops a character that
+ * does not fit in the remaining 99 dots, its gap included (photo of a CDJ-850). */
+#define IO_ROW_DOTS         99u
+#define IO_BLANK1           0xADu
+#define IO_SCROLL_STEP_MS   160u
+#define IO_SCROLL_END_MS    1000u
+#define IO_LINE_MAX         112
+
+/* Panel glyph advance in dots (matches track_list.c). */
+static u32 io_advance(u8 c)
+{
+    static const u8 capitals[] = {      /* 0x80..0x9F, small capitals */
+        6, 4, 4, 4, 4, 3, 3, 4, 4, 2, 5, 4, 4, 4, 5, 4,
+        4, 5, 4, 3, 4, 4, 4, 4, 4, 4, 4, 3, 3, 0, 0, 0,
+    };
+
+    if (c >= 0x80u && c < 0xA0u)
+        return capitals[c - 0x80u];
+    if (c >= 0xE0u && c < 0xF0u)
+        c = (u8)(c - 0x20u);
+    switch (c) {
+    case 0xA9: case 0xAD: case 0xAE: case 0xB6: case 0xBC: case 0xBE:
+        return 1;
+    case '!': case '|': case 0xA1: case 0xA6:
+        return 2;
+    case ' ': case '\'': case ',': case '.': case ':': case ';': case 0xB7: case 0xCC: case 0xCD:
+        return 3;
+    case '"': case '(': case ')': case 'I': case '[': case ']': case '`': case 'i': case 'l':
+    case '{': case '}': case 0xB0: case 0xB2: case 0xB3: case 0xB4: case 0xB8: case 0xB9:
+    case 0xCE: case 0xCF:
+        return 4;
+    case 0x06: case 0x07: case '<': case '>': case 'c': case 'j': case 'k': case '~':
+        return 5;
+    }
+    return c >= 0x0Fu && c < 0x20u ? 0 : 6;
+}
+
+static int io_pad_dots(u8 *out, int pos, u32 dots, int limit)
+{
+    while (dots >= 3u && pos < limit) {
+        out[pos++] = ' ';
+        dots -= 3u;
+    }
+    while (dots > 0u && pos < limit) {
+        out[pos++] = IO_BLANK1;
+        dots--;
+    }
+    return pos;
+}
+
+/* Fill a row up: while no track is ready the panel centers a shorter one. The last blank
+ * is a character of its own, in case the panel drops spaces at the end. */
+static int io_fill_row(u8 *out, int pos, u32 used)
+{
+    if (!pos || used >= IO_ROW_DOTS)
+        return pos;
+    pos = io_pad_dots(out, pos, IO_ROW_DOTS - 1u - used, IO_LINE_MAX - 2);
+    out[pos++] = IO_BLANK1;
+    return pos;
+}
+
+static int io_keys_fit(u32 a, u32 b)
+{
+    u32 d;
+
+    if (a < 2u || b < 2u || a > 25u || b > 25u)
+        return 0;
+    if (a / 2u == b / 2u)
+        return 1;
+    d = (a / 2u + 12u - b / 2u) % 12u;
+    return (a & 1u) == (b & 1u) && (d == 1u || d == 11u);
+}
+
+/* Format key for row 1: "[!]12A" with small A/B (max 18 dots). */
+static int io_format_key(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, u32 *dots)
+{
+    int len = 0, minor = 0, n, i;
+    u32 d = 0;
+
+    if (!key[0]) {
+        *dots = 0;
+        return 0;
+    }
+    n = info_order_camelot(key, &minor);
+    if (n) {
+        u32 rank;
+
+        if (!mt_on)
+            n = info_order_camelot_shift(n, info_order_semitones(pitch));
+        rank = (u32)n * 2u + (minor ? 0u : 1u);
+        if (usbb_master_key && io_keys_fit(rank, usbb_master_key()))
+            out[len++] = '!';
+        len += io_put_u(out + len, (u32)n);
+        out[len++] = minor ? 0x81u : 0x82u;
+    } else {
+        for (i = 0; i < 3 && key[i]; i++)
+            out[len++] = key[i];
+    }
+    for (i = 0; i < len; i++)
+        d += io_advance(out[i]);
+    *dots = d;
+    return len;
+}
+
+static int io_title_fits(const u8 *title, int tlen, int from, u32 max_dots)
+{
+    u32 used = 0;
+    int i;
+
+    for (i = from; i < tlen; i++) {
+        used += io_advance(title[i]);
+        if (used > max_dots)
+            return 0;
+    }
+    return 1;
+}
+
+#define IO_RIGHT_COL_DOTS   33u                 /* width of "128.00" */
+#define IO_LEFT_COL_DOTS    (IO_ROW_DOTS - 2u - IO_RIGHT_COL_DOTS) /* 64 dots; '|' follows them */
+
+/* Build row 0: scrolling title on the left (64 dots), "|128.00" pinned on the right (33 dots). */
+static int io_build_row0(u8 *out, u32 rec, u32 x100, int bpm_ok)
+{
+    static s16 scroll_track = -1;
+    static u32 scroll_from, scroll_since;
+    static u8 scroll_at_end;
+    const volatile u8 *src = (const volatile u8 *)C850_DB_RECORD_TITLE(rec);
+    u8 title[96], bpm_cell[12];
+    int tlen = 0, blen = 0, len = 0, i;
+    u32 bdots = 0, title_dots, used = 0, now = C850_TICK_MS;
+
+    if (!src[0])
+        src = (const volatile u8 *)IO_ROW_SOURCE(0);
+    while (tlen < (int)sizeof(title) - 1 && src[tlen]) {
+        title[tlen] = src[tlen];
+        tlen++;
+    }
+    title[tlen] = 0;
+
+    if (bpm_ok) {
+        blen += io_put_u(bpm_cell + blen, x100 / 100u);
+        bpm_cell[blen++] = '.';
+        bpm_cell[blen++] = (u8)('0' + x100 / 10u % 10u);
+        bpm_cell[blen++] = (u8)('0' + x100 % 10u);
+        for (i = 0; i < blen; i++)
+            bdots += io_advance(bpm_cell[i]);
+    }
+    title_dots = blen ? IO_LEFT_COL_DOTS : IO_ROW_DOTS;
+
+    if (IO_TRACK != scroll_track || io_title_fits(title, tlen, 0, title_dots)) {
+        scroll_track = IO_TRACK;
+        scroll_from = 0;
+        scroll_since = now;
+        scroll_at_end = 0;
+    } else if (scroll_from == 0 && !scroll_at_end) {
+        if (now - scroll_since >= IO_SCROLL_END_MS) {
+            scroll_from = 1u;
+            scroll_since = now;
+            if (io_title_fits(title, tlen, (int)scroll_from, title_dots))
+                scroll_at_end = 1;
+        }
+    } else if (scroll_at_end) {
+        if (now - scroll_since >= IO_SCROLL_END_MS) {
+            scroll_from = 0;
+            scroll_since = now;
+            scroll_at_end = 0;
+        }
+    } else if (now - scroll_since >= IO_SCROLL_STEP_MS) {
+        scroll_since = now;
+        if ((int)scroll_from + 1 < tlen)
+            scroll_from++;
+        if (io_title_fits(title, tlen, (int)scroll_from, title_dots))
+            scroll_at_end = 1;
+    }
+
+    for (i = (int)scroll_from; i < tlen && len < IO_LINE_MAX - 16; i++) {
+        u32 w = io_advance(title[i]);
+        if (used + w > title_dots)
+            break;
+        out[len++] = title[i];
+        used += w;
+    }
+    if (blen) {
+        len = io_pad_dots(out, len, title_dots - used, IO_LINE_MAX - blen - 12);
+        out[len++] = '|';
+        if (bdots < IO_RIGHT_COL_DOTS)
+            len = io_pad_dots(out, len, IO_RIGHT_COL_DOTS - bdots, IO_LINE_MAX - blen - 1);
+        for (i = 0; i < blen && len < IO_LINE_MAX - 1; i++)
+            out[len++] = bpm_cell[i];
+    } else {
+        len = io_fill_row(out, len, used);
+    }
+    out[len] = 0;
+    return len;
+}
+
+/* Beats remaining until the nearest upcoming memory cue or hot cue (1..399),
+ * or 0 when none is ahead or BPM is unknown. */
+static u32 io_next_cue_beats(u32 base_bpm100)
+{
+    u32 now_ms, best_ms = 0, ctx, beat_ms, beats;
+    int found = 0;
+    unsigned i, count;
+
+    if (base_bpm100 < 2000u)
+        return 0;
+    now_ms = C850_PLAY_FRAME * 40u / 3u;
+    count = C850_MEMCUE_COUNT;
+    if (count > 10u)
+        count = 10u;
+    for (i = 0; i < count; i++) {
+        const volatile u32 *e = (const volatile u32 *)(C850_MEMCUE_LIST + i * 0x24u);
+        u32 ms;
+
+        if (e[0] == 0xFFFFFFFFu)
+            break;
+        ms = e[3] * 40u / 3u;
+        if (ms > now_ms && (!found || ms < best_ms)) {
+            best_ms = ms;
+            found = 1;
+        }
+    }
+    ctx = C850_ANLZ_CTX;
+    if (ctx >= 0x0C000000u && ctx < 0x0E000000u) {
+        static const u32 hc_off[3] = { 0xF90u, 0xFC8u, 0x1000u };
+        for (i = 0; i < 3u; i++) {
+            u32 rec = ctx + hc_off[i];
+            u32 type = C850_U32(rec + 0x1Cu);
+            u32 ms = C850_U32(rec + 0x20u);
+
+            if ((type == 1u || type == 2u) && ms > now_ms && (!found || ms < best_ms)) {
+                best_ms = ms;
+                found = 1;
+            }
+        }
+    }
+    if (!found)
+        return 0;
+    beat_ms = 6000000u / base_bpm100;
+    if (!beat_ms)
+        return 0;
+    beats = (best_ms - now_ms + beat_ms / 2u) / beat_ms;
+    if (!beats)
+        beats = 1u;
+    return beats > 399u ? 399u : beats;
+}
+
+/* Link mini nudge meter (fixed 6 dots): "<" (nudge back), "x" (on beat),
+ * ">" (nudge forward). Returns 0 when not linked or no peer/local grid. */
+static int io_mini_phase(u8 *out)
+{
+    u32 local, peer;
+    s32 delta;
+
+    if (!usbb_grid_clock || !usbb_phase_peer)
+        return 0;
+    local = usbb_grid_clock();
+    peer = usbb_phase_peer();
+    if (!local || !peer)
+        return 0;
+    delta = (s32)((peer >> 16) & 1023u) - (s32)((local >> 16) & 1023u);
+    if (delta >= 512)
+        delta -= 1024;
+    else if (delta < -512)
+        delta += 1024;
+
+    if (delta < -48) {
+        out[0] = '<';
+        out[1] = IO_BLANK1;
+        return 2;
+    }
+    if (delta <= 48) {
+        out[0] = 'x';
+        return 1;
+    }
+    out[0] = '>';
+    out[1] = IO_BLANK1;
+    return 2;
+}
+
+static int io_append_sep(u8 *out, int len, u32 *used)
+{
+    if (!len)
+        return 0;
+    out[len++] = '|';
+    *used += 2u;
+    return len;
+}
+
+/* Normal-font sync badge for row 1 right column (33-dot box under BPM):
+ * "MASTR" (30 dots), "SYNC" (24 dots) or "OFF" (18 dots), or 0 outside link mode. */
+static int io_sync_badge(u8 *out, u32 *dots)
+{
+    const char *st;
+
+    *dots = 0;
+    if (!usbb_tempo_status)
+        return 0;
+    st = usbb_tempo_status();
+    if (!st || st[0] == 'M') {          /* NULL or "MATCH FADER" */
+        if (!usbb_link_mode || !usbb_link_mode())
+            return 0;
+        out[0] = 'O'; out[1] = 'F'; out[2] = 'F';
+        *dots = 18u;
+        return 3;
+    }
+    if (st[0] == 'S' && st[5] == 'M') { /* "SYNC MASTER" */
+        out[0] = 'M'; out[1] = 'A'; out[2] = 'S'; out[3] = 'T'; out[4] = 'R';
+        *dots = 30u;
+        return 5;
+    }
+    out[0] = 'S'; out[1] = 'Y'; out[2] = 'N'; out[3] = 'C';
+    *dots = 24u;
+    return 4;
+}
+
+/* Build row 1: "[5*]|[!12A]|[88:3]|[>/<|x]" in 64 dots, then flush "|SYNC/MASTR/OFF" in 33 dots. */
+static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, int stars, u32 beats)
+{
+    u8 key_cell[12], badge[6], pm[2];
+    int len = 0, klen, blen, pmlen, i;
+    u32 kdots = 0, bdots = 0, used = 0;
+
+    if (stars > 0 && stars <= C850_INFO_RATING_MAX) {
+        out[len++] = (u8)('0' + stars);
+        out[len++] = 0x04u;             /* filled star */
+        used += 12u;
+    }
+    klen = io_format_key(key_cell, key, mt_on, pitch, &kdots);
+    if (klen) {
+        len = io_append_sep(out, len, &used);
+        for (i = 0; i < klen; i++)
+            out[len++] = key_cell[i];
+        used += kdots;
+    }
+    if (beats) {
+        int start;
+        len = io_append_sep(out, len, &used);
+        start = len;
+        len += io_put_u(out + len, beats / 4u);
+        out[len++] = ':';
+        out[len++] = (u8)('0' + beats % 4u);
+        for (i = start; i < len; i++)
+            used += io_advance(out[i]);
+    }
+    pmlen = io_mini_phase(pm);
+    if (pmlen && used + 6u <= IO_LEFT_COL_DOTS) {
+        if (len && used + 8u <= IO_LEFT_COL_DOTS)
+            len = io_append_sep(out, len, &used);
+        for (i = 0; i < pmlen; i++)
+            out[len++] = pm[i];
+        used += 6u;
+    }
+    blen = io_sync_badge(badge, &bdots);
+    if (blen) {
+        if (used < IO_LEFT_COL_DOTS)
+            len = io_pad_dots(out, len, IO_LEFT_COL_DOTS - used, IO_LINE_MAX - 20);
+        out[len++] = '|';
+        len = io_pad_dots(out, len, (IO_RIGHT_COL_DOTS - bdots) / 2u, IO_LINE_MAX - blen - 1);
+        for (i = 0; i < blen && len < IO_LINE_MAX - 1; i++)
+            out[len++] = badge[i];
+        used = IO_LEFT_COL_DOTS + 2u + (IO_RIGHT_COL_DOTS - bdots) / 2u + bdots;
+    }
+    len = io_fill_row(out, len, used);
+    out[len] = 0;
+    return len;
+}
+
+/* Title view: row 0 = "Scrolling title | 128.00",
+ * row 1 = "[!12A] | [88:8] | [5*] | >>", with both right dividers after 64 dots. */
 static void io_title_row(void)
 {
+    volatile u8 *row0 = (volatile u8 *)C850_MATRIX_ROW(0);
     volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(1);
     volatile u8 *src = (volatile u8 *)IO_ROW_SOURCE(1);
-    u8 text[IO_TEXT_MAX];
-    u32 rec, x100;
+    u8 line0[IO_LINE_MAX], text[IO_LINE_MAX];
+    u32 rec, x100, beats;
     s32 pitch = c850_effective_pitch();
-    int i, len, same, bpm_ok;
+    int i, len0, len, same, bpm_ok;
 
-    if (IO_DISPLAY_MODE != IO_MODE_TITLE || (row[1] != IO_CODE_ARTIST && row[1] != IO_CODE_BPM))
+    if (IO_DISPLAY_MODE != IO_MODE_TITLE || (usbb_phase_active && usbb_phase_active()) ||
+        (row[1] != IO_CODE_ARTIST && row[1] != IO_CODE_BPM && row[1] != 0))
         return;
     rec = io_shown_record();
     if (!rec || IO_REC_COUNT(rec) < 2 || IO_REC_ITEM(rec, 1) != IO_CODE_BPM)
@@ -379,16 +757,27 @@ static void io_title_row(void)
         x100 = info_order_x100(IO_REC_TENTHS(rec), pitch);
     else
         bpm_ok = 1;
-    len = info_order_title_text(text, x100, bpm_ok, (const volatile u8 *)IO_REC_KEY(rec),
-                                C850_MASTER_TEMPO == 1, pitch, io_rating(rec));
-    same = row[1] == IO_CODE_BPM && row[4] == (u8)len;
+    beats = bpm_ok ? io_next_cue_beats(IO_REC_TENTHS(rec)) : 0;
+    len0 = io_build_row0(line0, rec, x100, bpm_ok);
+    len = io_build_row1(text, (const volatile u8 *)IO_REC_KEY(rec),
+                        C850_MASTER_TEMPO == 1, pitch, io_rating(rec), beats);
+    same = row0[1] == 0 && row[1] == 0 && C850_U8(0x0C9D0AFD) == 0 &&
+           row0[4] == (u8)len0 && row[4] == (u8)len;
+    for (i = 0; i < len0; i++)
+        same &= row0[5 + i] == line0[i];
     for (i = 0; i <= len; i++) {
         same &= i == len || row[5 + i] == text[i];
         src[i] = text[i];               /* NUL included */
     }
     if (same)
         return;
-    row[1] = IO_CODE_BPM;
+    row0[1] = 0;
+    row[1] = 0;
+    C850_U8(0x0C9D0AFD) = 0;            /* no icon column: both rows flush left */
+    C850_U8(0x0C9D0B14) &= (u8)~0x60u;  /* keep rows 0 and 1 pinned */
+    for (i = 0; i < len0; i++)
+        row0[5 + i] = line0[i];
+    row0[4] = (u8)len0;
     for (i = 0; i < len; i++)
         row[5 + i] = text[i];
     row[4] = (u8)len;

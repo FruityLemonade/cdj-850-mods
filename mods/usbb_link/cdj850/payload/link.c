@@ -40,7 +40,7 @@
 
 enum {
     SECTOR = 512, LETTER = 'C', MODE_HOST = 1, MODE_FUNCTION = 2,
-    TIMEOUT_MS = 5000, CHORD_MS = 250, RELEASE_MS = 60,
+    TIMEOUT_MS = 5000, READ_TRIES = 3, READ_RETRY_MS = 20, CHORD_MS = 250, RELEASE_MS = 60,
     MAX_DRIVES = 8, NAME_UNITS = 32, MATRIX_ROWS = 3,
     DRIVE_BYTES = 4 + NAME_UNITS * 2, LIST_BYTES = 4 + MAX_DRIVES * DRIVE_BYTES,
     COMPUTER_DRIVE = 1, LIVE_LIST = 1, SHARE_METADATA = 2, CAN_EJECT = 4,
@@ -139,8 +139,10 @@ enum {
     REQ_HELLO = 0x5BC0, REQ_STATE = 0x5DC0, STATE_BYTES = 64, REQ_GET_DESCRIPTOR = 0x0680, REQ_GET_INTERFACE = 0x0A81,
     REQ_SET_INTERFACE = 0x0B01, REQ_CLEAR_EP_FEATURE = 0x0102,
     REQ_PHASE = 0x5EC0, PHASE_BYTES = 16, TEMPO_BYTES = 20, BEAT_CONTROL_BYTES = 24,
+    NUDGE_CONTROL_BYTES = 28,
     PHASE_CAPABILITY = 1, TEMPO_CAPABILITY = 2, BEAT_CONTROL_CAPABILITY = 4,
-    PERSIST_CAPABILITY = 8,
+    PERSIST_CAPABILITY = 8, KEY_CAPABILITY = 32, NUDGE_CAPABILITY = 64,
+    REQ_KEY = 0x60C0, KEY_BYTES = 16, KEY_HOLD_MS = 3000,
     HELLO_BYTES = 64, EP0_PACKET = 64,
     VALID = 0x0008, CTSQ_MASK = 7, DVSQ_MASK = 0x70, CONFIGURED = 0x30, VBUS_PRESENT = 0x80,
     BRDY = 0x0100, BEMP = 0x0400, CTRT = 0x0800,
@@ -205,6 +207,8 @@ static volatile unsigned lost_host;
 static u32 host_session;
 static volatile u32 phase_local, phase_local_at, phase_local_bpm;
 static volatile u32 phase_local_track, phase_local_flags;
+static volatile u32 local_key, local_key_at;    /* the loaded track: its number << 16 | its key */
+static volatile u32 master_key, master_key_at;  /* the master deck's key */
 static volatile u32 phase_peer, phase_peer_at, tempo_reference;
 static volatile unsigned want_exit;
 static volatile unsigned cursor;
@@ -660,11 +664,12 @@ static void serve_hello(u32 session)
     p[5] = IN_EP;
     p[6] = OUT_EP;
     p[7] = PHASE_CAPABILITY | TEMPO_CAPABILITY | BEAT_CONTROL_CAPABILITY |
-           PERSIST_CAPABILITY;
+           PERSIST_CAPABILITY | KEY_CAPABILITY | NUDGE_CAPABILITY;
     usbb_link_hellos++;
     if (host_ready && host_session != session) {
         lost_host = 1;
         phase_peer = 0;
+        master_key = 0;
         tempo_reference = 0;
         if (req.state == POSTED || req.state == PENDING)
             finish(-1);
@@ -716,7 +721,7 @@ static void ack(void)
 /* EP0 IN 0xC0/0x5D: the link's state for the computer's log, read when a
  * transfer stalls. Big-endian words; changes nothing. */
 static u8 state_pkt[STATE_BYTES] __attribute__((aligned(4)));
-static u8 phase_pkt[BEAT_CONTROL_BYTES] __attribute__((aligned(4)));
+static u8 phase_pkt[NUDGE_CONTROL_BYTES] __attribute__((aligned(4)));
 
 static void serve_phase(u32 value, u32 index, unsigned length)
 {
@@ -732,16 +737,20 @@ static void serve_phase(u32 value, u32 index, unsigned length)
         period = bpm ? (1500000u + bpm / 2u) / bpm : 0;
         if (mounted)
             tempo_reference = TEMPO_REF_SUPPORTED | index;
-        if (length == BEAT_CONTROL_BYTES) {
+        if (length >= BEAT_CONTROL_BYTES) {
             if (mounted) {
                 tempo_reference |= TEMPO_REF_BEAT_CONTROL;
                 if (value & 0x1000u)
                     tempo_reference |= TEMPO_REF_REVISION;
                 if (value & 0x8000u)
                     tempo_reference |= TEMPO_REF_OFFER_BEAT;
+                if (length == NUDGE_CONTROL_BYTES && (value & 0x4000u))
+                    tempo_reference |= TEMPO_REF_MASTER_NUDGE;
             }
             flags = phase_local_flags;
             put32(phase_pkt + 20, mounted ? phase_local_track : 0);
+            if (length == NUDGE_CONTROL_BYTES)
+                put32(phase_pkt + 24, 0);
         }
         put32(phase_pkt + 16, mounted ? flags << 16 | phase_local_bpm : 0);
     }
@@ -753,6 +762,37 @@ static void serve_phase(u32 value, u32 index, unsigned length)
     put32(phase_pkt + 8, mounted ? phase_local : 0);
     put32(phase_pkt + 12, now - phase_local_at);
     ep0_in(phase_pkt, length);
+}
+
+/* browse.c: the key of a track in the loaded list (Camelot number * 2, + 1 for
+ * major) as it sounds now, 0 if unknown. */
+u32 browse_track_key(int track) __attribute__((weak, noinline));
+u32 browse_track_key(int track) { (void)track; return 0; }
+
+/* EP0 IN 0xC0/0x60, about twice a second: the low byte of the value is the
+ * key you hear on the master deck (this one's own, if it is the master), 0
+ * while there is none. The reply is this deck's. A computer with an older USBdjLink never asks. */
+static void serve_key(u32 value, u32 index)
+{
+    if (value & 0xFFu) {
+        master_key = value & 0xFFu;
+        master_key_at = C850_TICK_MS;
+    }
+    put32(phase_pkt, 0x55444A4Bu); /* UDJK */
+    put32(phase_pkt + 4, value << 16 | index);
+    put32(phase_pkt + 8, usbb_link_status == MOUNTED && !lost_host ? local_key : 0);
+    put32(phase_pkt + 12, 0);
+    ep0_in(phase_pkt, KEY_BYTES);
+}
+
+/* The key you hear on the master deck, 0 without one. It outlasts a short
+ * stop there, so a cue press does not redraw the track list. */
+u32 usbb_master_key(void)
+{
+    if (usbb_link_status != MOUNTED || !host_ready || lost_host ||
+        C850_TICK_MS - master_key_at > KEY_HOLD_MS)
+        return 0;
+    return master_key;
 }
 
 u32 usbb_tempo_reference(u32 *peer_phase)
@@ -769,7 +809,8 @@ u32 usbb_tempo_reference(u32 *peer_phase)
     if (age > PHASE_MAX_AGE_MS)
         /* A missed poll invalidates timing. The role lasts until the next
          * control report or detach. Legacy replies used a single lease. */
-        return reference & TEMPO_REF_BEAT_CONTROL ? reference & ~TEMPO_REF_BPM_MASK : 0;
+        return reference & TEMPO_REF_BEAT_CONTROL ?
+               reference & ~(TEMPO_REF_BPM_MASK | TEMPO_REF_MASTER_NUDGE) : 0;
     if (clock) {
         u32 period = clock & 0xFFFFu;
         u32 phase = ((clock >> 16) + age * PHASE_BEAT / period) & PHASE_MASK;
@@ -859,8 +900,17 @@ static int link_setup(int configured)
     if (request == REQ_PHASE && link_active()) {
         INTSTS0 = (u16)~(CTRT | VALID);
         if (configured && host_ready &&
-            (length == PHASE_BYTES || length == TEMPO_BYTES || length == BEAT_CONTROL_BYTES))
+            (length == PHASE_BYTES || length == TEMPO_BYTES ||
+             length == BEAT_CONTROL_BYTES || length == NUDGE_CONTROL_BYTES))
             serve_phase(value, index, length);
+        else
+            DCPCTR = PID_STALL;
+        return 1;
+    }
+    if (request == REQ_KEY && link_active()) {
+        INTSTS0 = (u16)~(CTRT | VALID);
+        if (configured && host_ready && length == KEY_BYTES)
+            serve_key(value, index);
         else
             DCPCTR = PID_STALL;
         return 1;
@@ -1029,6 +1079,22 @@ static int media_check(u8 *vol)
     return 0;
 }
 
+/* The stock player gives up on a track after one failed read ("E-8305"). A read
+ * changes nothing, so ask again while the computer and the drive are there. */
+static int read_sectors(u8 *vol, u32 sector, u8 *buf, u32 count)
+{
+    unsigned tries;
+
+    for (tries = 0; tries < READ_TRIES; tries++) {
+        if (!xfer(NBD_READ, usbb_link_drive, V32(vol, 0x2C) + sector, buf, count * SECTOR))
+            return 0;
+        if (!usbb_link_drive || !host_ready || lost_host || want_exit)
+            break;
+        delay_ms(READ_RETRY_MS);
+    }
+    return -8;
+}
+
 int usbb_link_driver(u8 *vol, int cmd, u32 sector, u8 *buf, u32 count)
 {
     count &= 0xFFFF;
@@ -1036,7 +1102,7 @@ int usbb_link_driver(u8 *vol, int cmd, u32 sector, u8 *buf, u32 count)
     case 1:
         usbb_link_reads++;
         usbb_link_read_sectors += count;
-        return xfer(NBD_READ, usbb_link_drive, V32(vol, 0x2C) + sector, buf, count * SECTOR) ? -8 : 0;
+        return read_sectors(vol, sector, buf, count);
     case 2:
         usbb_link_writes++;
         usbb_link_write_sectors += count;
@@ -1591,6 +1657,12 @@ static void link_ui_tick(void)
             phase_local_at = now;
             irq_restore(sr);
         }
+        if (now - local_key_at >= 200u) {
+            u32 track = USBB_LOADED_TRACK;
+
+            local_key = track << 16 | browse_track_key((int)track);
+            local_key_at = now;
+        }
         /* A stick pulled during playback can leave the stock UI on its
          * now-empty playback screen. Open Browse once the next mount arrives. */
         if (reopen_browse && C850_USB_MOUNTED) {
@@ -1600,6 +1672,12 @@ static void link_ui_tick(void)
         if ((C850_K1 & ~C850_K1_PREV & C850_K1_BACK) && at_export_root()) {
             C850_K1 &= ~C850_K1_BACK;
             usbb_link_status = DETACHING;
+        }
+        if (usbb_phase_available() && C850_DISPLAY_MODE == 10u && C850_INFO_CURSOR < 2u) {
+            if (enter)
+                SELECT_KEYS &= ~0x100u;
+            if (enter_edge)
+                usbb_phase_toggle();
         }
         return;
     }

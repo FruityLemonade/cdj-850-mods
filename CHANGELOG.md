@@ -2,6 +2,52 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.66 Development build, 2026-12-31
+
+- Everything in normal build 1.65, plus the three mods that still have rough edges: hot cues, slip mode and Beat Jump.
+- Several Beat Jumps in a row stay on the beat. Each one could be up to 1 ms off, and that added up.
+- Moving a loop with Beat Jump no longer pulls it off the beat. It was off by about 6 ms per move.
+- Thanks to [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod), whose CDJ-350 mods led to the Beat Jump fixes and to much of what's new in 1.65.
+- The features have been tested on real CDJ-850s together with USBdjLink 0.4.1.
+
+## 1.65 Normal build, 2026-12-31
+
+New here, from the development build:
+
+- The CDJ-400's jog effects: BEAT SELECT + VINYL, then the BEAT keys.
+- Loading a track clears the previous track's loop, so RELOOP/EXIT no longer starts an old loop.
+
+Track lists:
+
+- USB track lists show the BPM and key of every track in columns at the right edge. A long title scrolls when the cursor rests on it, and the columns stay where they are. The note icon in front of the titles is gone.
+- With two decks on the USB link, a `!` in front of the key marks tracks whose key mixes with the track on the master deck, going by the Camelot wheel. While no deck is master, there are no marks.
+- The list shows the key you hear: with MASTER TEMPO off, the shift from the tempo counts.
+- Sorting by key goes around the Camelot wheel, and tracks you've already played get a star instead of `*`.
+
+INFO screen and phase meter:
+
+- New layout: the title scrolls, with the exact BPM beside it. Below are the rating, the key (with a `!` when it mixes with the master's track), and a countdown to the next memory cue in bars and beats.
+- In USB link mode, the space below the BPM shows SYNC, MASTR or OFF, and a small meter shows which way you're off the other deck. The sync messages that covered the screen are gone.
+- Press the rotary selector in the waveform view to open the phase meter, and press it again to go back. Turning it only changes the zoom.
+- New phase meter: the other deck's beats above yours, with a center mark through all rows.
+
+Two decks on the USB link, with USBdjLink 0.4.1 and this build (or development 1.66) on both:
+
+- Turning sync on picks the tempo range. The deck switches to the smallest range that reaches the master's tempo: ±6%, ±10%, ±16% or WIDE. If the master's tempo leaves that range later, the deck switches to a larger one.
+- Nudging the jog on the master switches decks in Beat Sync to Tempo Sync, instead of pulling them along.
+- The first deck that plays becomes the master.
+- HISTORY no longer shows the same tracks twice.
+- If reading from the computer fails once, the deck tries again before it gives up on the track.
+
+Fixes:
+
+- After you change the order of a track list, the deck plays the track you pick. It could play the one that was in that row before.
+- Loops you set by hand with LOOP IN and LOOP OUT stay on the beat from the first pass. They could be off by up to 54 ms.
+- Loops you halve or double with CALL stay on the beat. Halving could put the track off by up to 42 ms.
+Thanks to [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod), whose CDJ-350 mods gave this release a head start: the sorting bug and most of the loop bugs were found and fixed there first, and the BPM, key and key matches in the track lists build on code from that project.
+
+The features have been tested on real CDJ-850s together with USBdjLink 0.4.1.
+
 ## 1.61 Normal build, 2026-12-29
 
 - New here, from the development build: the waveform, exFAT sticks, and 96 and 88.2 kHz WAV, AIFF and FLAC files. With the highest combinations, such as 96 kHz at 24 bit, the buffer can run short.

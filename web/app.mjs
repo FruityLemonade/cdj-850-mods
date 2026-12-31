@@ -312,6 +312,7 @@ const KEYS = {
 // press the next, ">" is one after the other, "/" is either one. Other words are
 // printed as they are.
 function cheatSheetGroups(option) {
+  const isDev = option.id === "development";
   const groups = [
     ["Playback and browse", [
       ["tempo", "Wider tempo range", "Steps through ±6%, ±10%, ±16% and WIDE (±100%) on USB."],
@@ -322,13 +323,20 @@ function cheatSheetGroups(option) {
     ]],
     ["USBdjLink", [
       ["usb + pc", "Show the computer's drives", "Press USB or DISC to leave."],
-      ["beatSelect + tempo", "Beat Sync on or off", "Stays on for the next track. Nudge the jog to match only the tempo."],
+      ["beatSelect + tempo", "Beat Sync on or off", "Picks a tempo range that reaches the master and stays on for the next track. Nudge the jog to match only the tempo."],
       ["beatSelect + masterTempo", "Make this deck the master", "While it plays. On the master, it passes the role on. The master's PC key is lit."],
-      ["info", "See the phase meter", "On page 2, while linked."],
+      ["info > Press knob", "Phase meter on or off", "On page 1, while linked."],
       ["Hold usbStop 1.5\u00a0s", "Eject a drive", "If the bridge supports it (Linux)."],
     ]],
+    ["Jog effects", [
+      ["beatSelect + vinyl", "Jog effects on or off", isDev ? "Switches the hot cues off." : ""],
+      ["beat1", "JET", "BUBBLE in VINYL mode."],
+      ["beat2", "WAH", ""],
+      ["beat4", "ROLL on USB", "TRANS in VINYL mode."],
+      ["beat8", "HOLD on or off", ""],
+    ]],
   ];
-  if (option.id === "development") {
+  if (isDev) {
     groups.push(
       ["Hot cues", [
         ["beatSelect + reloop", "Hot cues on or off", "Switches the jog effects off."],
@@ -343,13 +351,6 @@ function cheatSheetGroups(option) {
       ["Beat Jump", [
         ["beatSelect + searchBack / searchNext", "Jump back or ahead", "In a loop, the whole loop moves."],
         ["beatSelect + beat1 / beat2 / beat4 / beat8", "Set the jump size in beats", "Press 8 again for 16 and 32."],
-      ]],
-      ["Jog effects", [
-        ["beatSelect + vinyl", "Jog effects on or off", "Switches the hot cues off."],
-        ["beat1", "JET", "BUBBLE in VINYL mode."],
-        ["beat2", "WAH", ""],
-        ["beat4", "ROLL on USB", "TRANS in VINYL mode."],
-        ["beat8", "HOLD on or off", ""],
       ]],
     );
   }

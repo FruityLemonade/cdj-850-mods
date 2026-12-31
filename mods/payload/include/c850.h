@@ -100,6 +100,7 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_RECORD_ID(rec)  C850_U32((rec) + 0x10)
 #define C850_DB_RECORD_TRACK_COUNT(rec) C850_U16((rec) + 0x16)  /* tracks in the list it loaded from [emu] */
 #define C850_DB_RECORD_TITLE(rec) ((rec) + 0x38u)
+#define C850_DB_RECORD_KEY(rec) ((rec) + 0x730u)               /* key text, ASCII */
 #define C850_DB_USB_DRIVE       3u
 #define C850_DB_LOAD_SORT_MENU  0x0C0750D8u
 #define C850_DB_UNMOUNT         0x0C04F2B0u
@@ -117,6 +118,11 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_FINISH_RESULTS  0x0C0BABACu
 #define C850_DB_USB_SELECTION   0x0301u              /* low half of a local USB request's selection */
 #define C850_DB_REQUEST_SPARE_ARG 7u                 /* argument word the menu cache compares, unused by browse requests [emu] */
+#define C850_DB_PLAYER_COPY(cache, player) C850_U32((cache) + 4180u + 4u * (player))  /* the player's copy of a list */
+#define C850_DB_COPY_REQUEST(copy)     C850_U16((copy) + 0xA)
+#define C850_MEMCMP             0x0C11008Cu
+#define C850_BROWSE_KNOWN_TRACKS C850_U32(0x0C9B0AA0)  /* the browser's tracks of the player's list, by row; 0 none */
+#define C850_BROWSE_PICK_RETURN 0x0C038B1Cu            /* after the list compare of a picked track */
 #define C850_DB_RESULTS_COUNT(results) C850_U16((results) + 2)
 #define C850_DB_RESULTS_SORT(results)  C850_U8((results) + 4)
 #define C850_DB_RESULTS_NUMBERED(results) C850_U8((results) + 7)  /* finalizer numbers rows (+0x0A) */
@@ -134,6 +140,7 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_CURSOR_NEXT     0x0C11D572u                  /* row = next(cursor, &error) */
 #define C850_DB_ROW_COLUMN      0x0C11D5E6u                  /* value = column(row, n, &converted) */
 #define C850_DB_CURSOR_CLOSE    0x0C11D39Cu
+#define C850_DB_KEY_NAME        0x0C085BE0u                  /* 0 = ok: (key ID, &UTF-16 name); the CDJ-350's 0x0C07D14C, word for word */
 
 /* ---- Keys (section 4b.1) ---- */
 #define C850_K0                 C850_U16(0x0CE6CA08) /* held keys, internal words */

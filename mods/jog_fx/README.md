@@ -1,6 +1,6 @@
 # jog_fx (CDJ-850 MAIN 1.13): the CDJ-400's jog effects
 
-Prototype. Works on a real CDJ-850. It's in the patcher's development build (always on, armed on
+Works on a real CDJ-850. It's in both patcher builds (always on, armed on
 the deck with BEAT SELECT + VINYL); elsewhere it's off by default. The CDJ-850's DSP program already has the CDJ-400's jog effects
 ([design](../../docs/cdj850-jog-fx-design.md)). This mod adds the controls and lets the jog set
 the effect depth. It has **JET**, **WAH**, **BUBBLE**, **TRANS** and **ROLL**, with **HOLD**.

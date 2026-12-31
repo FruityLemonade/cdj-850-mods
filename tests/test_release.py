@@ -42,7 +42,7 @@ def changed(tmp_path, current, path, edit):
     ("mods/flac/payload/decoder.c", lambda text: text + "\nint added;\n", ["normal", "development"]),
     ("mods/beat_jump/cdj850/payload/beat_jump.c", lambda text: text + "\nint added;\n", ["development"]),
     ("mods/sigpatch.py", lambda text: text + "\nADDED = 1\n", ["normal", "development"]),
-    ("patcher.py", lambda text: text.replace('    "fast_prefill",\n)', ")", 1), ["normal", "development"]),
+    ("patcher.py", lambda text: text.replace('    "track_list",\n)', ")", 1), ["normal", "development"]),
     ("mods/sigpatch.py", lambda text: text + "\n# only a comment\n", []),
     ("mods/flac/README.md", lambda text: text + "\nMore.\n", []),
     ("mods/panel_probe/cdj850/patch.py", lambda text: text + "\nADDED = 1\n", []),

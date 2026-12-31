@@ -4,111 +4,9 @@
 #include "phase_meter.h"
 #include "tempo_sync.h"
 
-#define PM_MAX_ITEMS    18
-#define PM_REC_COUNT(r) C850_U8((r) + 0x851u)
-#define PM_REC_TRACK(r) C850_S16((r) + 0x14u)
-#define PM_REC_VALID    3u
 #define PM_GRID_VALID   C850_U32(C850_GRID_CTX + 0x70u)
 #define DSP_SPEED_ONE  0x080000u
 #define DSP_SPEED_MASK 0x3FFFFFu /* SHI word 1 without Master Tempo */
-
-#define PM_CODE_0       0x13u
-#define PM_CODE_1       0x14u
-#define PM_CODE_2       0x15u
-
-static u8 pm_last_cursor;
-
-static int pm_page_index(const volatile u8 *list, int n)
-{
-    int i;
-
-    for (i = 2; i + 2 < n; i++) {
-        if (list[i] == PM_CODE_0 && list[i + 1] == PM_CODE_1 && list[i + 2] == PM_CODE_2)
-            return i;
-    }
-    return -1;
-}
-
-/* Insert {PM_CODE_0, PM_CODE_1, PM_CODE_2} at indices 2..4 of `list[0..n)`.
- * Returns the new count (<= PM_MAX_ITEMS), or 0 if unchanged. */
-static int pm_insert_items(volatile u8 *list, int n)
-{
-    int i, page, out_n;
-
-    if (n < 2 || n > PM_MAX_ITEMS)
-        return 0;
-    page = pm_page_index(list, n);
-    if (page == 2)
-        return 0;
-    /* INFO ORDER can move the placeholder run after the real metadata. */
-    if (page >= 0) {
-        for (i = page + 3; i < n; i++)
-            list[i - 3] = list[i];
-        n -= 3;
-    }
-
-    out_n = n + 3;
-    if (out_n > PM_MAX_ITEMS)
-        out_n = PM_MAX_ITEMS;
-    for (i = out_n - 1; i >= 5; i--)
-        list[i] = list[i - 3];
-    list[2] = PM_CODE_0;
-    list[3] = PM_CODE_1;
-    list[4] = PM_CODE_2;
-    return out_n;
-}
-
-static void pm_update_records(void)
-{
-    u32 rec = C850_DB_RECORDS;
-    int i;
-
-    for (i = 0; i < 3; i++, rec += C850_DB_RECORD_SIZE) {
-        int new_n;
-
-        if (C850_U32(rec) != PM_REC_VALID)
-            continue;
-        new_n = pm_insert_items((volatile u8 *)(rec + 0x852u), PM_REC_COUNT(rec));
-        if (new_n) {
-            PM_REC_COUNT(rec) = (u8)new_n;
-            if (PM_REC_TRACK(rec) == C850_INFO_TRACK)
-                C850_INFO_COUNT = (u8)new_n;
-        }
-    }
-}
-
-static void pm_strip_records(void)
-{
-    u32 rec = C850_DB_RECORDS;
-    int i;
-
-    for (i = 0; i < 3; i++, rec += C850_DB_RECORD_SIZE) {
-        volatile u8 *list = (volatile u8 *)(rec + 0x852u);
-        int n, k, page;
-
-        if (C850_U32(rec) != PM_REC_VALID)
-            continue;
-        n = (int)PM_REC_COUNT(rec);
-        if (n > PM_MAX_ITEMS)
-            continue;
-        page = pm_page_index(list, n);
-        if (page < 0)
-            continue;
-        for (k = page + 3; k < n; k++)
-            list[k - 3] = list[k];
-        n -= 3;
-        PM_REC_COUNT(rec) = (u8)n;
-        if (PM_REC_TRACK(rec) == C850_INFO_TRACK) {
-            C850_INFO_COUNT = (u8)n;
-            if (C850_INFO_CURSOR >= page + 3)     /* stay on the same item */
-                C850_INFO_CURSOR -= 3u;
-            else if (C850_INFO_CURSOR > page)
-                C850_INFO_CURSOR = (u8)page;
-            if (C850_INFO_CURSOR >= (u8)n)
-                C850_INFO_CURSOR = (u8)(n - 1);
-        }
-    }
-}
 
 /* Read the resident PQTZ window without paging it in from the USB volume. */
 static int pm_grid_position(u32 ms, u32 *window, u32 *count, u32 *index)
@@ -298,7 +196,13 @@ u32 usbb_beat_clock(void)
     return 0;
 }
 
-enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8 };
+enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8, CENTER_COL = 50 };
+#define PM_BLANK1      0xADu
+/* With a track loaded, the panel starts a text row at column 8 of the title view,
+ * and at 1 without the icon column, which leaves it 99 dots. The strips below
+ * start at 0. While no track is ready it centers the rows instead, so a row is
+ * filled to its 99 dots (photos and video of a CDJ-850). */
+#define TEXT_START     1u
 #define TX_FRAME(i) ((volatile u8 *)(0x0C9D07D0u + (i) * 16u))
 #define TX_LAST        C850_U32(0x0C9D0AC0)
 #define TX_TEXT_LAST   C850_U8(0x0C9D0B15)
@@ -306,11 +210,41 @@ enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8 };
 #define RED_DIRTY      C850_U32(0x0C9D1214)
 
 static u8 pm_open;
+static u8 pm_toggled;
 static u32 pm_local, pm_peer;
 
 int usbb_phase_active(void)
 {
     return pm_open;
+}
+
+int usbb_phase_available(void)
+{
+    return usbb_link_mode() && C850_IS_USB_MODE == 1 &&
+           !c850_ui_flag(C850_UI_FLAG_PHASE_METER_OFF);
+}
+
+void usbb_phase_toggle(void)
+{
+    if (!usbb_phase_available() || C850_DISPLAY_MODE != MODE_TITLE || C850_INFO_CURSOR >= 2u) {
+        pm_toggled = 0;
+        pm_open = 0;
+        return;
+    }
+    pm_toggled = !pm_toggled;
+    if (!pm_toggled) {
+        pm_open = 0;
+        C850_WAVEFORM_CHANGED = 1u;
+        RED_DIRTY = 1u;
+    }
+}
+
+static unsigned pm_column(u32 clock, unsigned beat)
+{
+    unsigned span = DISPLAY_BEATS * PHASE_BEAT;
+    unsigned distance = (span + beat * PHASE_BEAT - (clock >> 16)) % span;
+
+    return (CENTER_COL + distance * COLUMNS / span) % COLUMNS;
 }
 
 static void pm_row(int r, u8 type, const char *text)
@@ -328,6 +262,85 @@ static void pm_row(int r, u8 type, const char *text)
     }
     source[n] = 0;
     row[4] = (u8)n;
+}
+
+/* Draw master/peer beats on a text row, in the strips' columns: 'T' for downbeats (width 6, stem at +2),
+ * '|' for beats (width 2), plus a '|' center marker at CENTER_COL. */
+static void pm_row_beats(int r, u32 clock)
+{
+    u8 m_left[DISPLAY_BEATS + 1], m_ch[DISPLAY_BEATS + 1], m_width[DISPLAY_BEATS + 1];
+    unsigned count = 0, i, j, x = TEXT_START, n = 0;
+    int center_covered = 0;
+    char buf[96];
+
+    if (clock) {
+        for (i = 0; i < DISPLAY_BEATS; i++) {
+            unsigned col = pm_column(clock, i);
+            int downbeat = i % (PHASE_BAR / PHASE_BEAT) == 0;
+            u8 left, ch, width;
+
+            if (downbeat && col >= TEXT_START + 2u && col <= 96u) {
+                left = (u8)(col - 2u);
+                ch = 'T';
+                width = 6u;
+            } else if (col >= TEXT_START && col <= 98u) {
+                left = (u8)col;
+                ch = '|';
+                width = 2u;
+            } else {
+                continue;
+            }
+            if (left <= CENTER_COL && left + width > CENTER_COL)
+                center_covered = 1;
+            m_left[count] = left;
+            m_ch[count] = ch;
+            m_width[count] = width;
+            count++;
+        }
+    }
+    if (!center_covered) {
+        m_left[count] = CENTER_COL;
+        m_ch[count] = '|';
+        m_width[count] = 2u;
+        count++;
+    }
+    for (i = 1; i < count; i++) {
+        u8 left = m_left[i], ch = m_ch[i], width = m_width[i];
+        for (j = i; j > 0 && m_left[j - 1] > left; j--) {
+            m_left[j] = m_left[j - 1];
+            m_ch[j] = m_ch[j - 1];
+            m_width[j] = m_width[j - 1];
+        }
+        m_left[j] = left;
+        m_ch[j] = ch;
+        m_width[j] = width;
+    }
+    for (i = 0; i < count && n + 2u < sizeof(buf); i++) {
+        unsigned gap;
+
+        if (m_left[i] < x)
+            continue;
+        gap = m_left[i] - x;
+        while (gap >= 3u && n + 2u < sizeof(buf)) {
+            buf[n++] = ' ';
+            gap -= 3u;
+            x += 3u;
+        }
+        while (gap > 0u && n + 2u < sizeof(buf)) {
+            buf[n++] = (char)PM_BLANK1;
+            gap--;
+            x++;
+        }
+        buf[n++] = (char)m_ch[i];
+        x += m_width[i];
+    }
+    /* Fill the row, ending in a character of its own and not in a space. */
+    for (; x + 3u < COLUMNS && n + 2u < sizeof(buf); x += 3u)
+        buf[n++] = ' ';
+    for (; x < COLUMNS && n + 2u < sizeof(buf); x++)
+        buf[n++] = (char)PM_BLANK1;
+    buf[n] = 0;
+    pm_row(r, 0, buf);
 }
 
 static const char *pm_utility_value(void)
@@ -349,30 +362,16 @@ C850_UI_UTILITY_ITEM(pm_utility_item);
 void usbb_phase_display(u32 *regs, u32 *sp)
 {
     const char *status;
-    u8 cursor;
     int was_open = pm_open;
 
     (void)regs;
     (void)sp;
     pm_open = 0;
-    /* The page is there in link mode only: a stick's INFO pages are the stock ones. */
-    if (!usbb_link_mode() || c850_ui_flag(C850_UI_FLAG_PHASE_METER_OFF)) {
-        if (C850_IS_USB_MODE == 1)
-            pm_strip_records();
+    if (!usbb_phase_available() || C850_DISPLAY_MODE != MODE_TITLE || C850_INFO_CURSOR >= 2u) {
+        pm_toggled = 0;
         goto leave;
     }
-    if (C850_IS_USB_MODE != 1)
-        goto leave;
-
-    pm_update_records();
-    if (C850_DISPLAY_MODE != MODE_INFO)
-        goto leave;
-    cursor = C850_INFO_CURSOR;
-    if (cursor == 3u || cursor == 4u) {
-        cursor = pm_last_cursor == 2u && C850_INFO_COUNT > 5u ? 5u : 2u;
-        C850_INFO_CURSOR = cursor;
-    }
-    if (cursor != 2u)
+    if (!pm_toggled)
         goto leave;
 
     pm_local = usbb_grid_clock();
@@ -380,29 +379,20 @@ void usbb_phase_display(u32 *regs, u32 *sp)
     status = usbb_tempo_status();
     if (!status)
         status = !pm_local ? "NO BEAT GRID" : !pm_peer ? "NO PLAYING PEER" : "YOU / PEER";
-    pm_row(0, 0x02, "PHASE METER");
-    pm_row(1, 0x0D, status);
+    pm_row(0, 0, status);
+    pm_row_beats(1, pm_peer);
     pm_row(2, 0, "");
-    /* Title mode gives the bottom five matrix pixels to the overview packets. */
+    /* Title mode gives the bottom matrix row to the 100-column strip packets. */
     C850_DISPLAY_MODE = MODE_TITLE;
     C850_U8(0x0C9D0AFCu) = C850_U8(0x0C9D0AFDu) = 0;
     C850_U16(0x0C9D0AFEu) = C850_U16(0x0C9D0B00u) = 0;
     C850_U8(0x0C9D0B14u) &= 0x1Fu;
     pm_open = 1;
 leave:
-    pm_last_cursor = C850_INFO_CURSOR;
     if (was_open && !pm_open) {
         C850_WAVEFORM_CHANGED = 1u;
         RED_DIRTY = 1u;
     }
-}
-
-static unsigned pm_column(u32 clock, unsigned beat)
-{
-    unsigned span = DISPLAY_BEATS * PHASE_BEAT;
-    unsigned distance = (span + beat * PHASE_BEAT - (clock >> 16)) % span;
-
-    return (COLUMNS / 2 + distance * COLUMNS / span) % COLUMNS;
 }
 
 /* Emit the two auxiliary displays just before MAIN publishes the TX length.
@@ -417,18 +407,30 @@ void usbb_phase_tx(void)
         return;
 
     for (i = 0; i < COLUMNS; i++)
-        local[i] = pm_local ? 3u : 0;
+        local[i] = 0;
     if (pm_local) {
         for (beat = 0; beat < DISPLAY_BEATS; beat++) {
             unsigned col = pm_column(pm_local, beat);
             int downbeat = beat % (PHASE_BAR / PHASE_BEAT) == 0;
-            local[col] = downbeat ? 15u : 9u;
-            if (downbeat)
-                local[(col + 1u) % COLUMNS] = 15u;
+
+            if (downbeat) {
+                /* Inverted 'T' (bottom bar + tall stem) mirroring row 2's 'T'. */
+                if (col >= 2u && local[col - 2u] < 1u)
+                    local[col - 2u] = 1u;
+                if (col >= 1u && local[col - 1u] < 1u)
+                    local[col - 1u] = 1u;
+                local[col] = 15u;
+                if (col + 1u < COLUMNS && local[col + 1u] < 1u)
+                    local[col + 1u] = 1u;
+                if (col + 2u < COLUMNS && local[col + 2u] < 1u)
+                    local[col + 2u] = 1u;
+            } else if (local[col] < 14u) {
+                local[col] = 14u;
+            }
         }
-        if (local[COLUMNS / 2] < 6u)
-            local[COLUMNS / 2] = 6u;
     }
+    /* Center marker on row 3, aligned with row 2 and the red strip below. */
+    local[CENTER_COL] = 15u;
     i = 0;
     for (beat = 0; beat < 8; beat++) {
         unsigned b = beat == 0 ? 3u : 1u;
@@ -447,15 +449,7 @@ void usbb_phase_tx(void)
     frame[1] = ++RED_SEQUENCE;
     for (i = 2; i < 15; i++)
         frame[i] = 0;
-    if (pm_peer) {
-        for (beat = 0; beat < DISPLAY_BEATS; beat++) {
-            unsigned col = pm_column(pm_peer, beat);
-            frame[2 + col / 8] |= (u8)(0x80u >> (col % 8u));
-            if (beat % (PHASE_BAR / PHASE_BEAT) == 0) {
-                col = (col + 1u) % COLUMNS;
-                frame[2 + col / 8] |= (u8)(0x80u >> (col % 8u));
-            }
-        }
-    }
+    /* Center marker on the red strip. */
+    frame[2 + CENTER_COL / 8u] |= (u8)(0x80u >> (CENTER_COL % 8u));
     TX_LAST = last;
 }
