@@ -1,12 +1,15 @@
 # CDJ-850 Firmware Patcher
 
-[Open the patcher](https://fruitylemonade.github.io/cdj-850-mods/)
+
 
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="web/deck.webp">
     <img src="web/deck-playing.webp" alt="CDJ-850 playing a track, with a loop active, the zoomed waveform on the display and the jog display turning" width="340">
   </picture>
+</p>
+<p align="center">
+  [Open the patcher](https://fruitylemonade.github.io/cdj-850-mods/)
 </p>
 <p align="center">
   <picture>
