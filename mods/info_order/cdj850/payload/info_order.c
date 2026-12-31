@@ -360,9 +360,11 @@ static u32 io_shown_record(void)
 
 extern int usbb_phase_active(void) __attribute__((weak));
 extern u32 usbb_master_key(void) __attribute__((weak));
+extern u32 usbb_grid_clock(void) __attribute__((weak));
+extern u32 usbb_phase_peer(void) __attribute__((weak));
 extern const char *usbb_tempo_status(void) __attribute__((weak));
 
-#define IO_ROW_DOTS         99u
+#define IO_ROW_DOTS         100u
 #define IO_BLANK1           0xADu
 #define IO_SCROLL_STEP_MS   160u
 #define IO_SCROLL_END_MS    1000u
@@ -467,9 +469,9 @@ static int io_title_fits(const u8 *title, int tlen, int from, u32 max_dots)
 }
 
 #define IO_RIGHT_COL_DOTS   33u                 /* width of "128.00" */
-#define IO_LEFT_COL_DOTS    (IO_ROW_DOTS - 4u - IO_RIGHT_COL_DOTS) /* 62 dots; '|' sits at col 63 */
+#define IO_LEFT_COL_DOTS    (IO_ROW_DOTS - 2u - IO_RIGHT_COL_DOTS) /* 65 dots; '|' sits at col 65 */
 
-/* Build row 0: scrolling title on the left (62 dots), "| 128.00" pinned on the right (33 dots). */
+/* Build row 0: scrolling title on the left (65 dots), "|128.00" pinned on the right (33 dots). */
 static int io_build_row0(u8 *out, u32 rec, u32 x100, int bpm_ok)
 {
     static s16 scroll_track = -1;
@@ -533,9 +535,7 @@ static int io_build_row0(u8 *out, u32 rec, u32 x100, int bpm_ok)
     }
     if (blen) {
         len = io_pad_dots(out, len, title_dots - used, IO_LINE_MAX - blen - 12);
-        out[len++] = IO_BLANK1;
         out[len++] = '|';
-        out[len++] = IO_BLANK1;
         if (bdots < IO_RIGHT_COL_DOTS)
             len = io_pad_dots(out, len, IO_RIGHT_COL_DOTS - bdots, IO_LINE_MAX - blen - 1);
         for (i = 0; i < blen && len < IO_LINE_MAX - 1; i++)
@@ -596,14 +596,60 @@ static u32 io_next_cue_beats(u32 base_bpm100)
     return beats > 399u ? 399u : beats;
 }
 
+/* Link mini phase meter (fixed 10 dots): "<<" / " <" (nudge back), "><" (on beat),
+ * "> " / ">>" (nudge forward). Returns 0 when not linked or no peer/local grid. */
+static int io_mini_phase(u8 *out)
+{
+    u32 local, peer;
+    s32 delta;
+
+    if (!usbb_grid_clock || !usbb_phase_peer)
+        return 0;
+    local = usbb_grid_clock();
+    peer = usbb_phase_peer();
+    if (!local || !peer)
+        return 0;
+    delta = (s32)((peer >> 16) & 255u) - (s32)((local >> 16) & 255u);
+    if (delta >= 128)
+        delta -= 256;
+    else if (delta < -128)
+        delta += 256;
+
+    if (delta < -48) {
+        out[0] = '<';
+        out[1] = '<';
+        return 2;
+    }
+    if (delta < -12) {
+        out[0] = ' ';
+        out[1] = IO_BLANK1;
+        out[2] = IO_BLANK1;
+        out[3] = '<';
+        return 4;
+    }
+    if (delta <= 12) {
+        out[0] = '>';
+        out[1] = '<';
+        return 2;
+    }
+    if (delta <= 48) {
+        out[0] = '>';
+        out[1] = ' ';
+        out[2] = IO_BLANK1;
+        out[3] = IO_BLANK1;
+        return 4;
+    }
+    out[0] = '>';
+    out[1] = '>';
+    return 2;
+}
+
 static int io_append_sep(u8 *out, int len, u32 *used)
 {
     if (!len)
         return 0;
-    out[len++] = IO_BLANK1;
     out[len++] = '|';
-    out[len++] = IO_BLANK1;
-    *used += 4u;
+    *used += 2u;
     return len;
 }
 
@@ -629,11 +675,11 @@ static int io_sync_badge(u8 *out, u32 *dots)
     return 4;
 }
 
-/* Build row 1: "[5*] | [!12A] | [88:8]" in 62 dots, then flush "| SYNC/MASTR" in 33 dots. */
+/* Build row 1: "[5*]|[!12A]|[88:8]|[>>]" in 65 dots, then flush "|SYNC/MASTR" in 33 dots. */
 static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, int stars, u32 beats)
 {
-    u8 key_cell[12], badge[6];
-    int len = 0, klen, blen, i;
+    u8 key_cell[12], badge[6], pm[4];
+    int len = 0, klen, blen, pmlen, i;
     u32 kdots = 0, bdots = 0, used = 0;
 
     if (stars > 0 && stars <= C850_INFO_RATING_MAX) {
@@ -658,13 +704,19 @@ static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, 
         for (i = start; i < len; i++)
             used += io_advance(out[i]);
     }
+    pmlen = io_mini_phase(pm);
+    if (pmlen && used + 10u <= IO_LEFT_COL_DOTS) {
+        if (len && used + 12u <= IO_LEFT_COL_DOTS)
+            len = io_append_sep(out, len, &used);
+        for (i = 0; i < pmlen; i++)
+            out[len++] = pm[i];
+        used += 10u;
+    }
     blen = io_sync_badge(badge, &bdots);
     if (blen) {
         if (used < IO_LEFT_COL_DOTS)
             len = io_pad_dots(out, len, IO_LEFT_COL_DOTS - used, IO_LINE_MAX - 20);
-        out[len++] = IO_BLANK1;
         out[len++] = '|';
-        out[len++] = IO_BLANK1;
         len = io_pad_dots(out, len, (IO_RIGHT_COL_DOTS - bdots) / 2u, IO_LINE_MAX - blen - 1);
         for (i = 0; i < blen && len < IO_LINE_MAX - 1; i++)
             out[len++] = badge[i];
