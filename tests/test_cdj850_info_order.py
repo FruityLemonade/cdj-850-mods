@@ -429,7 +429,7 @@ def test_flush_dividers_scrolling_key_match_nudge_and_sync_badge():
     mem.write(payloadbuild.lookup(p.symbols, "phase_peer_at"), struct.pack(">I", 100))
 
     # Nudge meter sits on row 2 left (outside the BPM/SYNC box): x (on beat), > (forward), < (back)
-    for peer_phase, expect_meter in ((0, "x"), (40, ">\xad"), (216, "<\xad")):
+    for peer_phase, expect_meter in ((0, "x"), (200, ">\xad"), (824, "<\xad")):
         mem.write(payloadbuild.lookup(p.symbols, "phase_peer"), struct.pack(">I", (peer_phase << 16) | 500))
         _call(p, mem, "info_order_pass")
         _, r0 = _row(mem, 0)
@@ -440,7 +440,7 @@ def test_flush_dividers_scrolling_key_match_nudge_and_sync_badge():
 
     # Big-font SYNC in the right box under BPM, nudge meter stays on the left, divider flush at col 65
     mem.write(payloadbuild.lookup(p.symbols, "usbb_tempo_state"), struct.pack(">I", 2))
-    mem.write(payloadbuild.lookup(p.symbols, "phase_peer"), struct.pack(">I", (40 << 16) | 500))
+    mem.write(payloadbuild.lookup(p.symbols, "phase_peer"), struct.pack(">I", (200 << 16) | 500))
     _call(p, mem, "info_order_pass")
     _, r1_sync = _row(mem, 1)
     assert _dots_before_last_pipe(r1_sync) == 65

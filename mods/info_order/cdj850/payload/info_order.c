@@ -609,18 +609,18 @@ static int io_mini_phase(u8 *out)
     peer = usbb_phase_peer();
     if (!local || !peer)
         return 0;
-    delta = (s32)((peer >> 16) & 255u) - (s32)((local >> 16) & 255u);
-    if (delta >= 128)
-        delta -= 256;
-    else if (delta < -128)
-        delta += 256;
+    delta = (s32)((peer >> 16) & 1023u) - (s32)((local >> 16) & 1023u);
+    if (delta >= 512)
+        delta -= 1024;
+    else if (delta < -512)
+        delta += 1024;
 
-    if (delta < -12) {
+    if (delta < -48) {
         out[0] = '<';
         out[1] = IO_BLANK1;
         return 2;
     }
-    if (delta <= 12) {
+    if (delta <= 48) {
         out[0] = 'x';
         return 1;
     }
