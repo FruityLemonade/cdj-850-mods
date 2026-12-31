@@ -298,7 +298,8 @@ u32 usbb_beat_clock(void)
     return 0;
 }
 
-enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8 };
+enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8, CENTER_COL = 50 };
+#define PM_BLANK1      0xADu
 #define TX_FRAME(i) ((volatile u8 *)(0x0C9D07D0u + (i) * 16u))
 #define TX_LAST        C850_U32(0x0C9D0AC0)
 #define TX_TEXT_LAST   C850_U8(0x0C9D0B15)
@@ -311,6 +312,14 @@ static u32 pm_local, pm_peer;
 int usbb_phase_active(void)
 {
     return pm_open;
+}
+
+static unsigned pm_column(u32 clock, unsigned beat)
+{
+    unsigned span = DISPLAY_BEATS * PHASE_BEAT;
+    unsigned distance = (span + beat * PHASE_BEAT - (clock >> 16)) % span;
+
+    return (CENTER_COL + distance * COLUMNS / span) % COLUMNS;
 }
 
 static void pm_row(int r, u8 type, const char *text)
@@ -328,6 +337,80 @@ static void pm_row(int r, u8 type, const char *text)
     }
     source[n] = 0;
     row[4] = (u8)n;
+}
+
+/* Draw master/peer beats on a text row: 'T' for downbeats (width 6, stem at +2),
+ * '|' for beats (width 2), plus a '|' center marker at CENTER_COL. */
+static void pm_row_beats(int r, u32 clock)
+{
+    u8 m_left[DISPLAY_BEATS + 1], m_ch[DISPLAY_BEATS + 1], m_width[DISPLAY_BEATS + 1];
+    unsigned count = 0, i, j, x = 0, n = 0;
+    int center_covered = 0;
+    char buf[96];
+
+    if (clock) {
+        for (i = 0; i < DISPLAY_BEATS; i++) {
+            unsigned col = pm_column(clock, i);
+            int downbeat = i % (PHASE_BAR / PHASE_BEAT) == 0;
+            u8 left, ch, width;
+
+            if (downbeat && col >= 2u && col <= 96u) {
+                left = (u8)(col - 2u);
+                ch = 'T';
+                width = 6u;
+            } else if (col <= 98u) {
+                left = (u8)col;
+                ch = '|';
+                width = 2u;
+            } else {
+                continue;
+            }
+            if (left <= CENTER_COL && left + width > CENTER_COL)
+                center_covered = 1;
+            m_left[count] = left;
+            m_ch[count] = ch;
+            m_width[count] = width;
+            count++;
+        }
+    }
+    if (!center_covered) {
+        m_left[count] = CENTER_COL;
+        m_ch[count] = '|';
+        m_width[count] = 2u;
+        count++;
+    }
+    for (i = 1; i < count; i++) {
+        u8 left = m_left[i], ch = m_ch[i], width = m_width[i];
+        for (j = i; j > 0 && m_left[j - 1] > left; j--) {
+            m_left[j] = m_left[j - 1];
+            m_ch[j] = m_ch[j - 1];
+            m_width[j] = m_width[j - 1];
+        }
+        m_left[j] = left;
+        m_ch[j] = ch;
+        m_width[j] = width;
+    }
+    for (i = 0; i < count && n + 2u < sizeof(buf); i++) {
+        unsigned gap;
+
+        if (m_left[i] < x)
+            continue;
+        gap = m_left[i] - x;
+        while (gap >= 3u && n + 2u < sizeof(buf)) {
+            buf[n++] = ' ';
+            gap -= 3u;
+            x += 3u;
+        }
+        while (gap > 0u && n + 2u < sizeof(buf)) {
+            buf[n++] = (char)PM_BLANK1;
+            gap--;
+            x++;
+        }
+        buf[n++] = (char)m_ch[i];
+        x += m_width[i];
+    }
+    buf[n] = 0;
+    pm_row(r, 0, buf);
 }
 
 static const char *pm_utility_value(void)
@@ -380,10 +463,10 @@ void usbb_phase_display(u32 *regs, u32 *sp)
     status = usbb_tempo_status();
     if (!status)
         status = !pm_local ? "NO BEAT GRID" : !pm_peer ? "NO PLAYING PEER" : "YOU / PEER";
-    pm_row(0, 0x02, "PHASE METER");
-    pm_row(1, 0x0D, status);
+    pm_row(0, 0, status);
+    pm_row_beats(1, pm_peer);
     pm_row(2, 0, "");
-    /* Title mode gives the bottom five matrix pixels to the overview packets. */
+    /* Title mode gives the bottom matrix row to the 100-column strip packets. */
     C850_DISPLAY_MODE = MODE_TITLE;
     C850_U8(0x0C9D0AFCu) = C850_U8(0x0C9D0AFDu) = 0;
     C850_U16(0x0C9D0AFEu) = C850_U16(0x0C9D0B00u) = 0;
@@ -395,14 +478,6 @@ leave:
         C850_WAVEFORM_CHANGED = 1u;
         RED_DIRTY = 1u;
     }
-}
-
-static unsigned pm_column(u32 clock, unsigned beat)
-{
-    unsigned span = DISPLAY_BEATS * PHASE_BEAT;
-    unsigned distance = (span + beat * PHASE_BEAT - (clock >> 16)) % span;
-
-    return (COLUMNS / 2 + distance * COLUMNS / span) % COLUMNS;
 }
 
 /* Emit the two auxiliary displays just before MAIN publishes the TX length.
@@ -417,18 +492,30 @@ void usbb_phase_tx(void)
         return;
 
     for (i = 0; i < COLUMNS; i++)
-        local[i] = pm_local ? 3u : 0;
+        local[i] = 0;
     if (pm_local) {
         for (beat = 0; beat < DISPLAY_BEATS; beat++) {
             unsigned col = pm_column(pm_local, beat);
             int downbeat = beat % (PHASE_BAR / PHASE_BEAT) == 0;
-            local[col] = downbeat ? 15u : 9u;
-            if (downbeat)
-                local[(col + 1u) % COLUMNS] = 15u;
+
+            if (downbeat) {
+                /* Inverted 'T' (bottom bar + tall stem) mirroring row 2's 'T'. */
+                if (col >= 2u && local[col - 2u] < 1u)
+                    local[col - 2u] = 1u;
+                if (col >= 1u && local[col - 1u] < 1u)
+                    local[col - 1u] = 1u;
+                local[col] = 15u;
+                if (col + 1u < COLUMNS && local[col + 1u] < 1u)
+                    local[col + 1u] = 1u;
+                if (col + 2u < COLUMNS && local[col + 2u] < 1u)
+                    local[col + 2u] = 1u;
+            } else if (local[col] < 14u) {
+                local[col] = 14u;
+            }
         }
-        if (local[COLUMNS / 2] < 6u)
-            local[COLUMNS / 2] = 6u;
     }
+    /* Center marker on row 3, aligned with row 2 and the red strip below. */
+    local[CENTER_COL] = 15u;
     i = 0;
     for (beat = 0; beat < 8; beat++) {
         unsigned b = beat == 0 ? 3u : 1u;
@@ -447,15 +534,7 @@ void usbb_phase_tx(void)
     frame[1] = ++RED_SEQUENCE;
     for (i = 2; i < 15; i++)
         frame[i] = 0;
-    if (pm_peer) {
-        for (beat = 0; beat < DISPLAY_BEATS; beat++) {
-            unsigned col = pm_column(pm_peer, beat);
-            frame[2 + col / 8] |= (u8)(0x80u >> (col % 8u));
-            if (beat % (PHASE_BAR / PHASE_BEAT) == 0) {
-                col = (col + 1u) % COLUMNS;
-                frame[2 + col / 8] |= (u8)(0x80u >> (col % 8u));
-            }
-        }
-    }
+    /* Center marker on the red strip. */
+    frame[2 + CENTER_COL / 8u] |= (u8)(0x80u >> (CENTER_COL % 8u));
     TX_LAST = last;
 }
