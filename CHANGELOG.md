@@ -10,7 +10,7 @@ What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj
 ## 1.76 Normal build, 2026-12-31
 
 - Nudging the jog on the sync master now switches playing Beat Sync followers to Tempo Sync instead of pulling their phase along with the master. Needs USBdjLink 0.4.1 and this build (or development 1.77) on both decks.
-- INFO screen page 1 removes the left note icon and gap so both rows start flush left, puts the scrolling title and BPM on row 1, and shows rating (`5★`), Camelot key in small capitals (with `!` when it mixes with the master on link), next-cue `bars:beats` countdown, and the link mini nudge meter (`<<`/`<`/`><`/`>`/`>>`) on the left of row 2, with `SYNC` or `MASTR` in its own box directly under the BPM.
+- INFO screen page 1 removes the left note icon and gap so both rows start flush left, puts the scrolling title and BPM on row 1, and shows rating (`5★`), Camelot key in small capitals (with `!` when it mixes with the master on link), next-cue `bars:beats` countdown, and the link mini nudge meter (`<`/`x`/`>`) on the left of row 2, with `SYNC` or `MASTR` in its own box directly under the BPM.
 - Turning the rotary selector one click past the closest waveform zoom now opens the Phase Meter directly instead of stepping through the second row first.
 - Phase Meter now uses a Type 2 layout: sync status on row 1, master beats (`T` downbeat, `|` beat) on row 2, mirrored local beats on row 3 with no horizontal line, and a center marker aligned across all three strips.
 - This has only been tried in the emulator so far.
