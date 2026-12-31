@@ -362,6 +362,7 @@ extern int usbb_phase_active(void) __attribute__((weak));
 extern u32 usbb_master_key(void) __attribute__((weak));
 extern u32 usbb_grid_clock(void) __attribute__((weak));
 extern u32 usbb_phase_peer(void) __attribute__((weak));
+extern const char *usbb_tempo_status(void) __attribute__((weak));
 
 #define IO_ROW_DOTS         99u
 #define IO_BLANK1           0xADu
@@ -656,12 +657,39 @@ static int io_append_sep(u8 *out, int len, u32 *used)
     return len;
 }
 
-/* Build row 1: "[5*] | [!12A] | [88:8]" in 62 dots, then flush "|    >>" in 33 dots. */
+/* Small-capital sync badge for row 1 right column:
+ * "MASTR" (19 dots) or "SYNC" (16 dots), or 0 when neither is active. */
+static int io_sync_badge(u8 *out, u32 *dots)
+{
+    static const u8 mastr[5] = { 0x8Du, 0x81u, 0x93u, 0x94u, 0x92u }; /* MASTR */
+    static const u8 sync[4]  = { 0x93u, 0x99u, 0x8Eu, 0x83u };        /* SYNC */
+    const char *st;
+    int i;
+
+    *dots = 0;
+    if (!usbb_tempo_status)
+        return 0;
+    st = usbb_tempo_status();
+    if (!st || st[0] == 'M')            /* NULL or "MATCH FADER" */
+        return 0;
+    if (st[0] == 'S' && st[5] == 'M') { /* "SYNC MASTER" */
+        for (i = 0; i < 5; i++)
+            out[i] = mastr[i];
+        *dots = 19u;
+        return 5;
+    }
+    for (i = 0; i < 4; i++)
+        out[i] = sync[i];
+    *dots = 16u;
+    return 4;
+}
+
+/* Build row 1: "[5*] | [!12A] | [88:8]" in 62 dots, then flush "| [SYNC/MASTR] [>>]" in 33 dots. */
 static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, int stars, u32 beats)
 {
-    u8 key_cell[12], pm[4];
-    int len = 0, klen, pmlen, i;
-    u32 kdots = 0, used = 0;
+    u8 key_cell[12], badge[6], pm[4];
+    int len = 0, klen, blen, pmlen, i;
+    u32 kdots = 0, bdots = 0, used = 0;
 
     if (stars > 0 && stars <= C850_INFO_RATING_MAX) {
         out[len++] = (u8)('0' + stars);
@@ -685,17 +713,30 @@ static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, 
         for (i = start; i < len; i++)
             used += io_advance(out[i]);
     }
+    blen = io_sync_badge(badge, &bdots);
     pmlen = io_mini_phase(pm);
-    if (pmlen) {
+    if (blen || pmlen) {
         if (used < IO_LEFT_COL_DOTS)
-            len = io_pad_dots(out, len, IO_LEFT_COL_DOTS - used, IO_LINE_MAX - 24);
+            len = io_pad_dots(out, len, IO_LEFT_COL_DOTS - used, IO_LINE_MAX - 28);
         out[len++] = IO_BLANK1;
         out[len++] = '|';
         out[len++] = IO_BLANK1;
-        /* Center the 10-dot mini phase meter in the 33-dot right column. */
-        len = io_pad_dots(out, len, (IO_RIGHT_COL_DOTS - 10u) / 2u, IO_LINE_MAX - pmlen - 1);
-        for (i = 0; i < pmlen && len < IO_LINE_MAX - 1; i++)
-            out[len++] = pm[i];
+        if (blen && pmlen) {
+            /* Badge flush-left, 10-dot nudge meter flush-right in the 33-dot box. */
+            for (i = 0; i < blen && len < IO_LINE_MAX - 16; i++)
+                out[len++] = badge[i];
+            len = io_pad_dots(out, len, IO_RIGHT_COL_DOTS - bdots - 10u, IO_LINE_MAX - pmlen - 1);
+            for (i = 0; i < pmlen && len < IO_LINE_MAX - 1; i++)
+                out[len++] = pm[i];
+        } else if (blen) {
+            len = io_pad_dots(out, len, (IO_RIGHT_COL_DOTS - bdots) / 2u, IO_LINE_MAX - blen - 1);
+            for (i = 0; i < blen && len < IO_LINE_MAX - 1; i++)
+                out[len++] = badge[i];
+        } else {
+            len = io_pad_dots(out, len, (IO_RIGHT_COL_DOTS - 10u) / 2u, IO_LINE_MAX - pmlen - 1);
+            for (i = 0; i < pmlen && len < IO_LINE_MAX - 1; i++)
+                out[len++] = pm[i];
+        }
     }
     out[len] = 0;
     return len;

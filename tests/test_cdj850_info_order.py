@@ -447,6 +447,28 @@ def test_flush_dividers_scrolling_key_match_and_mini_phase_meter():
     _, r0_scroll = _row(mem, 0)
     assert r0_scroll.startswith("BCD") and _dots_before_last_pipe(r0_scroll) == 63
 
+    # SYNC badge + nudge meter in the 33-dot right column
+    mem.write(payloadbuild.lookup(p.symbols, "usbb_tempo_state"), struct.pack(">I", 2))  # TEMPO_FOLLOWING
+    mem.write(payloadbuild.lookup(p.symbols, "phase_peer"), struct.pack(">I", (80 << 16) | 500))
+    _call(p, mem, "info_order_pass")
+    _, r1_sync = _row(mem, 1)
+    assert _dots_before_last_pipe(r1_sync) == 63
+    assert "\xad|\xad\x93\x99\x8e\x83" in r1_sync and r1_sync.endswith(">>")
+
+    # MASTR badge + nudge meter in the 33-dot right column
+    mem.write(payloadbuild.lookup(p.symbols, "usbb_sync_master"), struct.pack(">I", 1))
+    _call(p, mem, "info_order_pass")
+    _, r1_mastr = _row(mem, 1)
+    assert _dots_before_last_pipe(r1_mastr) == 63
+    assert "\xad|\xad\x8d\x81\x93\x94\x92" in r1_mastr and r1_mastr.endswith(">>")
+
+    # MASTR badge alone when no peer is playing
+    mem.write(payloadbuild.lookup(p.symbols, "phase_peer"), struct.pack(">I", 0))
+    _call(p, mem, "info_order_pass")
+    _, r1_mastr_only = _row(mem, 1)
+    assert _dots_before_last_pipe(r1_mastr_only) == 63
+    assert r1_mastr_only.endswith("\x8d\x81\x93\x94\x92")
+
 
 # ---- live ----
 
