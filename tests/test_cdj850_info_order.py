@@ -451,7 +451,18 @@ def test_flush_dividers_scrolling_key_match_nudge_and_sync_badge():
         _, r1 = _row(mem, 1)
         assert r0.startswith("ABC") and r0.endswith("|128.00")
         assert _dots_before_last_pipe(r0) == 64
-        assert r1 == f"5\x04|!12\x81|4:0|{expect_meter}".rstrip("\xad")
+        # sync is off: OFF in the right box under BPM
+        assert _dots_before_last_pipe(r1) == 64 and _dots(r1) <= 99
+        assert r1.startswith(f"5\x04|!12\x81|4:0|{expect_meter}") and r1.endswith("OFF")
+
+    # also while the deck holds the speed sync left ("MATCH FADER"), but not outside link mode
+    mem.write(payloadbuild.lookup(p.symbols, "usbb_tempo_state"), struct.pack(">I", 3))
+    _call(p, mem, "info_order_pass")
+    assert _row(mem, 1)[1].endswith("OFF")
+    mem.write(payloadbuild.lookup(p.symbols, "usbb_link_status"), struct.pack(">I", 1))  # OFF
+    _call(p, mem, "info_order_pass")
+    assert "OFF" not in _row(mem, 1)[1]
+    mem.write(payloadbuild.lookup(p.symbols, "usbb_link_status"), struct.pack(">I", 0))
 
     # Big-font SYNC in the right box under BPM, nudge meter stays on the left, divider flush at col 64
     mem.write(payloadbuild.lookup(p.symbols, "usbb_tempo_state"), struct.pack(">I", 2))

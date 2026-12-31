@@ -363,6 +363,7 @@ extern u32 usbb_master_key(void) __attribute__((weak));
 extern u32 usbb_grid_clock(void) __attribute__((weak));
 extern u32 usbb_phase_peer(void) __attribute__((weak));
 extern const char *usbb_tempo_status(void) __attribute__((weak));
+extern int usbb_link_mode(void) __attribute__((weak));
 
 /* With a track loaded the panel starts text at column 1 and drops a character that
  * does not fit in the remaining 99 dots, its gap included (photo of a CDJ-850). */
@@ -654,7 +655,7 @@ static int io_append_sep(u8 *out, int len, u32 *used)
 }
 
 /* Normal-font sync badge for row 1 right column (33-dot box under BPM):
- * "MASTR" (30 dots) or "SYNC" (24 dots), or 0 when neither is active. */
+ * "MASTR" (30 dots), "SYNC" (24 dots) or "OFF" (18 dots), or 0 outside link mode. */
 static int io_sync_badge(u8 *out, u32 *dots)
 {
     const char *st;
@@ -663,8 +664,13 @@ static int io_sync_badge(u8 *out, u32 *dots)
     if (!usbb_tempo_status)
         return 0;
     st = usbb_tempo_status();
-    if (!st || st[0] == 'M')            /* NULL or "MATCH FADER" */
-        return 0;
+    if (!st || st[0] == 'M') {          /* NULL or "MATCH FADER" */
+        if (!usbb_link_mode || !usbb_link_mode())
+            return 0;
+        out[0] = 'O'; out[1] = 'F'; out[2] = 'F';
+        *dots = 18u;
+        return 3;
+    }
     if (st[0] == 'S' && st[5] == 'M') { /* "SYNC MASTER" */
         out[0] = 'M'; out[1] = 'A'; out[2] = 'S'; out[3] = 'T'; out[4] = 'R';
         *dots = 30u;
@@ -675,7 +681,7 @@ static int io_sync_badge(u8 *out, u32 *dots)
     return 4;
 }
 
-/* Build row 1: "[5*]|[!12A]|[88:3]|[>/<|x]" in 64 dots, then flush "|SYNC/MASTR" in 33 dots. */
+/* Build row 1: "[5*]|[!12A]|[88:3]|[>/<|x]" in 64 dots, then flush "|SYNC/MASTR/OFF" in 33 dots. */
 static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, int stars, u32 beats)
 {
     u8 key_cell[12], badge[6], pm[2];

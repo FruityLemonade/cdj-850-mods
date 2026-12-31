@@ -32,7 +32,7 @@ The [patcher](https://fruitylemonade.github.io/cdj-850-mods/) guides you through
 
 1. **Choose a build**, normal or development (see below).
 2. **Add the original firmware**: Pioneer's CDJ-850 **v1.13** update file, `C850MAIN.UPD`. The patcher checks that it is the unmodified v1.13 update.
-3. **Patch it.** The update carries the version number of its build, now `1.82` for normal and `1.83` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
+3. **Patch it.** The update carries the version number of its build, now `1.84` for normal and `1.85` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
 4. **Install it.** Copy the downloaded `C850MAIN.UPD` to the root of a FAT32 USB stick. Power on the deck while holding **USB SELECT + RELOOP**. Insert the stick when prompted. Once the display shows **COMPLETE!**, turn the deck off and back on.
 
 Your firmware file never leaves your computer. All the patching happens in the browser.
@@ -41,8 +41,8 @@ Your firmware file never leaves your computer. All the patching happens in the b
 
 | Build | What you get |
 |---|---|
-| **Normal** (1.82) | The mods that are ready to play out with, all tested on a CDJ-850: FLAC, exFAT sticks, 96/88.2 kHz files, the zoomed waveform, quantized loops and more, plus the USB link (USBdjLink). Two small limits are known: with the highest sample rates, such as 96 kHz at 24 bit, the buffer can run short, and the USB link's phase meter sometimes [flickers for a moment](https://github.com/FruityLemonade/cdj-850-mods/issues/56). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Development** (1.77) | Everything in the normal build, plus Hot cues, Slip mode, Beat Jump, the CDJ-400's jog effects and a loop-on-load fix, all tested on a CDJ-850 but with kinks to iron out, and the BPM and key in track lists, with key matches marked on the USB link, which have only run in the emulator so far. What changed in each version is in the [changelog](CHANGELOG.md). |
+| **Normal** (1.84) | The mods that are ready to play out with, all tested on a CDJ-850: FLAC, exFAT sticks, 96/88.2 kHz files, the zoomed waveform, quantized loops and more, plus the USB link (USBdjLink). Two small limits are known: with the highest sample rates, such as 96 kHz at 24 bit, the buffer can run short, and the USB link's phase meter sometimes [flickers for a moment](https://github.com/FruityLemonade/cdj-850-mods/issues/56). The core mods are always on; the optional ones are switched on or off on the deck. |
+| **Development** (1.85) | Everything in the normal build, plus Hot cues, Slip mode, Beat Jump, the CDJ-400's jog effects, a loop-on-load fix, and the BPM and key in track lists, with key matches marked on the USB link, all tested on a CDJ-850 but with kinks to iron out. What changed in each version is in the [changelog](CHANGELOG.md). |
 
 ### Switching mods on the deck
 
@@ -56,7 +56,7 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
 
 | Mod | What it does | How to use it on the deck |
 |---|---|---|
-| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 1.82 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
+| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 1.84 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
 | **BPM up to 999** | Raises the BPM limit from 180 to 999, for both rekordbox beat grids and the BPM display. Useful for very fast genres. | Nothing to do. Fast tracks show and play with their real BPM. |
 | **USB FLAC playback** | Plays stereo FLAC from USB at 16 or 24 bits and 44.1 or 48 kHz (88.2 and 96 kHz too, see the next row). The deck resamples 48 kHz audio to 44.1 kHz and uses the upper 16 bits of 24-bit audio, as it does for WAV. | Load and seek through a FLAC track as you would any other track. |
 | **96 and 88.2 kHz playback** | Loads 96 kHz and 88.2 kHz WAV, AIFF and FLAC files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. With the highest combinations, such as 96 kHz at 24 bit, the buffer can run short, which you hear as a dropout. 16-bit WAV files play cleanly on a real deck. 24-bit ones dropped out in the last measured runs; since then 88.2 kHz has worked well on a deck at 16 and 24 bit, and 96 kHz/24-bit WAV and FLAC files have played with a shorter buffer that fills more slowly ([#24](https://github.com/FruityLemonade/cdj-850-mods/issues/24)). | Load the track as you would any other track. |
