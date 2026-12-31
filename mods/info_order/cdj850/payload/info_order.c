@@ -359,6 +359,180 @@ static u32 io_shown_record(void)
 }
 
 extern int usbb_phase_active(void) __attribute__((weak));
+extern u32 usbb_master_key(void) __attribute__((weak));
+
+#define IO_ROW_DOTS         99u
+#define IO_BLANK1           0xADu
+#define IO_SCROLL_STEP_MS   160u
+#define IO_SCROLL_END_MS    1000u
+#define IO_LINE_MAX         112
+
+/* Panel glyph advance in dots (matches track_list.c). */
+static u32 io_advance(u8 c)
+{
+    static const u8 capitals[] = {      /* 0x80..0x9F, small capitals */
+        6, 4, 4, 4, 4, 3, 3, 4, 4, 2, 5, 4, 4, 4, 5, 4,
+        4, 5, 4, 3, 4, 4, 4, 4, 4, 4, 4, 3, 3, 0, 0, 0,
+    };
+
+    if (c >= 0x80u && c < 0xA0u)
+        return capitals[c - 0x80u];
+    if (c >= 0xE0u && c < 0xF0u)
+        c = (u8)(c - 0x20u);
+    switch (c) {
+    case 0xA9: case 0xAD: case 0xAE: case 0xB6: case 0xBC: case 0xBE:
+        return 1;
+    case '!': case '|': case 0xA1: case 0xA6:
+        return 2;
+    case ' ': case '\'': case ',': case '.': case ':': case ';': case 0xB7: case 0xCC: case 0xCD:
+        return 3;
+    case '"': case '(': case ')': case 'I': case '[': case ']': case '`': case 'i': case 'l':
+    case '{': case '}': case 0xB0: case 0xB2: case 0xB3: case 0xB4: case 0xB8: case 0xB9:
+    case 0xCE: case 0xCF:
+        return 4;
+    case 0x06: case 0x07: case '<': case '>': case 'c': case 'j': case 'k': case '~':
+        return 5;
+    }
+    return c >= 0x0Fu && c < 0x20u ? 0 : 6;
+}
+
+static int io_pad_dots(u8 *out, int pos, u32 dots, int limit)
+{
+    while (dots >= 3u && pos < limit) {
+        out[pos++] = ' ';
+        dots -= 3u;
+    }
+    while (dots > 0u && pos < limit) {
+        out[pos++] = IO_BLANK1;
+        dots--;
+    }
+    return pos;
+}
+
+static int io_keys_fit(u32 a, u32 b)
+{
+    u32 d;
+
+    if (a < 2u || b < 2u || a > 25u || b > 25u)
+        return 0;
+    if (a / 2u == b / 2u)
+        return 1;
+    d = (a / 2u + 12u - b / 2u) % 12u;
+    return (a & 1u) == (b & 1u) && (d == 1u || d == 11u);
+}
+
+/* Format the right-hand key cell for row 0: "[! ]12A" with small A/B. */
+static int io_format_key(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, u32 *dots)
+{
+    int len = 0, minor = 0, n, i;
+    u32 d = 0;
+
+    if (!key[0]) {
+        *dots = 0;
+        return 0;
+    }
+    n = info_order_camelot(key, &minor);
+    if (n) {
+        u32 rank;
+
+        if (!mt_on)
+            n = info_order_camelot_shift(n, info_order_semitones(pitch));
+        rank = (u32)n * 2u + (minor ? 0u : 1u);
+        if (usbb_master_key && io_keys_fit(rank, usbb_master_key())) {
+            out[len++] = '!';
+            out[len++] = IO_BLANK1;
+        }
+        len += io_put_u(out + len, (u32)n);
+        out[len++] = minor ? 0x81u : 0x82u;
+    } else {
+        for (i = 0; i < 4 && key[i]; i++)
+            out[len++] = key[i];
+    }
+    for (i = 0; i < len; i++)
+        d += io_advance(out[i]);
+    *dots = d;
+    return len;
+}
+
+static int io_title_fits(const u8 *title, int tlen, int from, u32 max_dots)
+{
+    u32 used = 0;
+    int i;
+
+    for (i = from; i < tlen; i++) {
+        used += io_advance(title[i]);
+        if (used > max_dots)
+            return 0;
+    }
+    return 1;
+}
+
+/* Build row 0: scrolling title on the left, "| [! ]Key" pinned on the right. */
+static int io_build_row0(u8 *out, u32 rec, int mt_on, s32 pitch)
+{
+    static s16 scroll_track = -1;
+    static u32 scroll_from, scroll_since;
+    static u8 scroll_at_end;
+    const volatile u8 *src = (const volatile u8 *)C850_DB_RECORD_TITLE(rec);
+    u8 title[96], key_cell[12];
+    int tlen = 0, klen, len = 0, i;
+    u32 kdots = 0, title_dots, used = 0, now = C850_TICK_MS;
+
+    if (!src[0])
+        src = (const volatile u8 *)IO_ROW_SOURCE(0);
+    while (tlen < (int)sizeof(title) - 1 && src[tlen]) {
+        title[tlen] = src[tlen];
+        tlen++;
+    }
+    title[tlen] = 0;
+
+    klen = io_format_key(key_cell, (const volatile u8 *)IO_REC_KEY(rec), mt_on, pitch, &kdots);
+    title_dots = klen ? IO_ROW_DOTS - (4u + kdots) : IO_ROW_DOTS;
+
+    if (IO_TRACK != scroll_track || io_title_fits(title, tlen, 0, title_dots)) {
+        scroll_track = IO_TRACK;
+        scroll_from = 0;
+        scroll_since = now;
+        scroll_at_end = 0;
+    } else if (scroll_from == 0 && !scroll_at_end) {
+        if (now - scroll_since >= IO_SCROLL_END_MS) {
+            scroll_from = 1u;
+            scroll_since = now;
+            if (io_title_fits(title, tlen, (int)scroll_from, title_dots))
+                scroll_at_end = 1;
+        }
+    } else if (scroll_at_end) {
+        if (now - scroll_since >= IO_SCROLL_END_MS) {
+            scroll_from = 0;
+            scroll_since = now;
+            scroll_at_end = 0;
+        }
+    } else if (now - scroll_since >= IO_SCROLL_STEP_MS) {
+        scroll_since = now;
+        if ((int)scroll_from + 1 < tlen)
+            scroll_from++;
+        if (io_title_fits(title, tlen, (int)scroll_from, title_dots))
+            scroll_at_end = 1;
+    }
+
+    for (i = (int)scroll_from; i < tlen && len < IO_LINE_MAX - 16; i++) {
+        u32 w = io_advance(title[i]);
+        if (used + w > title_dots)
+            break;
+        out[len++] = title[i];
+        used += w;
+    }
+    if (klen) {
+        len = io_pad_dots(out, len, title_dots - used, IO_LINE_MAX - klen - 4);
+        out[len++] = IO_BLANK1;
+        out[len++] = '|';
+        out[len++] = IO_BLANK1;
+        for (i = 0; i < klen && len < IO_LINE_MAX - 1; i++)
+            out[len++] = key_cell[i];
+    }
+    out[len] = 0;
+    return len;
+}
 
 /* Beats remaining until the nearest upcoming memory cue or hot cue (1..399),
  * or 0 when none is ahead or BPM is unknown. */
@@ -411,16 +585,17 @@ static u32 io_next_cue_beats(u32 base_bpm100)
     return beats > 399u ? 399u : beats;
 }
 
-/* Title view: row 1 shows BPM, key, rating and next-cue countdown, flush left. */
+/* Title view: row 0 = "Scrolling title | [! ]Key", row 1 = metadata, flush left. */
 static void io_title_row(void)
 {
     volatile u8 *row0 = (volatile u8 *)C850_MATRIX_ROW(0);
     volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(1);
     volatile u8 *src = (volatile u8 *)IO_ROW_SOURCE(1);
-    u8 text[IO_TEXT_MAX];
+    u8 line0[IO_LINE_MAX], text[IO_TEXT_MAX];
     u32 rec, x100, beats;
     s32 pitch = c850_effective_pitch();
-    int i, len, same, bpm_ok;
+    int i, len0, len, same, bpm_ok;
+    static const u8 no_key[1] = { 0 };
 
     if (IO_DISPLAY_MODE != IO_MODE_TITLE || (usbb_phase_active && usbb_phase_active()) ||
         (row[1] != IO_CODE_ARTIST && row[1] != IO_CODE_BPM && row[1] != 0))
@@ -434,18 +609,22 @@ static void io_title_row(void)
         x100 = info_order_x100(IO_REC_TENTHS(rec), pitch);
     else
         bpm_ok = 1;
-    len = info_order_title_text(text, x100, bpm_ok, (const volatile u8 *)IO_REC_KEY(rec),
+    len0 = io_build_row0(line0, rec, C850_MASTER_TEMPO == 1, pitch);
+    len = info_order_title_text(text, x100, bpm_ok, no_key,
                                 C850_MASTER_TEMPO == 1, pitch, io_rating(rec));
     beats = bpm_ok ? io_next_cue_beats(IO_REC_TENTHS(rec)) : 0;
     if (beats && len + 6 < IO_TEXT_MAX) {
         if (len)
             text[len++] = ' ';
         len += io_put_u(text + len, beats / 4u);
-        text[len++] = '.';
+        text[len++] = ':';
         text[len++] = (u8)('0' + beats % 4u);
         text[len] = 0;
     }
-    same = row0[1] == 0 && row[1] == 0 && C850_U8(0x0C9D0AFD) == 0 && row[4] == (u8)len;
+    same = row0[1] == 0 && row[1] == 0 && C850_U8(0x0C9D0AFD) == 0 &&
+           row0[4] == (u8)len0 && row[4] == (u8)len;
+    for (i = 0; i < len0; i++)
+        same &= row0[5 + i] == line0[i];
     for (i = 0; i <= len; i++) {
         same &= i == len || row[5 + i] == text[i];
         src[i] = text[i];               /* NUL included */
@@ -455,6 +634,10 @@ static void io_title_row(void)
     row0[1] = 0;
     row[1] = 0;
     C850_U8(0x0C9D0AFD) = 0;            /* no icon column: both rows flush left */
+    C850_U8(0x0C9D0B14) &= (u8)~0x20u;  /* keep row 0 pinned while title scrolls */
+    for (i = 0; i < len0; i++)
+        row0[5 + i] = line0[i];
+    row0[4] = (u8)len0;
     for (i = 0; i < len; i++)
         row[5 + i] = text[i];
     row[4] = (u8)len;
