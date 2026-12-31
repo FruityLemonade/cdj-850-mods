@@ -4,111 +4,9 @@
 #include "phase_meter.h"
 #include "tempo_sync.h"
 
-#define PM_MAX_ITEMS    18
-#define PM_REC_COUNT(r) C850_U8((r) + 0x851u)
-#define PM_REC_TRACK(r) C850_S16((r) + 0x14u)
-#define PM_REC_VALID    3u
 #define PM_GRID_VALID   C850_U32(C850_GRID_CTX + 0x70u)
 #define DSP_SPEED_ONE  0x080000u
 #define DSP_SPEED_MASK 0x3FFFFFu /* SHI word 1 without Master Tempo */
-
-#define PM_CODE_0       0x13u
-#define PM_CODE_1       0x14u
-#define PM_CODE_2       0x15u
-
-static u8 pm_last_cursor;
-
-static int pm_page_index(const volatile u8 *list, int n)
-{
-    int i;
-
-    for (i = 2; i + 2 < n; i++) {
-        if (list[i] == PM_CODE_0 && list[i + 1] == PM_CODE_1 && list[i + 2] == PM_CODE_2)
-            return i;
-    }
-    return -1;
-}
-
-/* Insert {PM_CODE_0, PM_CODE_1, PM_CODE_2} at indices 2..4 of `list[0..n)`.
- * Returns the new count (<= PM_MAX_ITEMS), or 0 if unchanged. */
-static int pm_insert_items(volatile u8 *list, int n)
-{
-    int i, page, out_n;
-
-    if (n < 2 || n > PM_MAX_ITEMS)
-        return 0;
-    page = pm_page_index(list, n);
-    if (page == 2)
-        return 0;
-    /* INFO ORDER can move the placeholder run after the real metadata. */
-    if (page >= 0) {
-        for (i = page + 3; i < n; i++)
-            list[i - 3] = list[i];
-        n -= 3;
-    }
-
-    out_n = n + 3;
-    if (out_n > PM_MAX_ITEMS)
-        out_n = PM_MAX_ITEMS;
-    for (i = out_n - 1; i >= 5; i--)
-        list[i] = list[i - 3];
-    list[2] = PM_CODE_0;
-    list[3] = PM_CODE_1;
-    list[4] = PM_CODE_2;
-    return out_n;
-}
-
-static void pm_update_records(void)
-{
-    u32 rec = C850_DB_RECORDS;
-    int i;
-
-    for (i = 0; i < 3; i++, rec += C850_DB_RECORD_SIZE) {
-        int new_n;
-
-        if (C850_U32(rec) != PM_REC_VALID)
-            continue;
-        new_n = pm_insert_items((volatile u8 *)(rec + 0x852u), PM_REC_COUNT(rec));
-        if (new_n) {
-            PM_REC_COUNT(rec) = (u8)new_n;
-            if (PM_REC_TRACK(rec) == C850_INFO_TRACK)
-                C850_INFO_COUNT = (u8)new_n;
-        }
-    }
-}
-
-static void pm_strip_records(void)
-{
-    u32 rec = C850_DB_RECORDS;
-    int i;
-
-    for (i = 0; i < 3; i++, rec += C850_DB_RECORD_SIZE) {
-        volatile u8 *list = (volatile u8 *)(rec + 0x852u);
-        int n, k, page;
-
-        if (C850_U32(rec) != PM_REC_VALID)
-            continue;
-        n = (int)PM_REC_COUNT(rec);
-        if (n > PM_MAX_ITEMS)
-            continue;
-        page = pm_page_index(list, n);
-        if (page < 0)
-            continue;
-        for (k = page + 3; k < n; k++)
-            list[k - 3] = list[k];
-        n -= 3;
-        PM_REC_COUNT(rec) = (u8)n;
-        if (PM_REC_TRACK(rec) == C850_INFO_TRACK) {
-            C850_INFO_COUNT = (u8)n;
-            if (C850_INFO_CURSOR >= page + 3)     /* stay on the same item */
-                C850_INFO_CURSOR -= 3u;
-            else if (C850_INFO_CURSOR > page)
-                C850_INFO_CURSOR = (u8)page;
-            if (C850_INFO_CURSOR >= (u8)n)
-                C850_INFO_CURSOR = (u8)(n - 1);
-        }
-    }
-}
 
 /* Read the resident PQTZ window without paging it in from the USB volume. */
 static int pm_grid_position(u32 ms, u32 *window, u32 *count, u32 *index)
@@ -307,11 +205,33 @@ enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8, CENTER
 #define RED_DIRTY      C850_U32(0x0C9D1214)
 
 static u8 pm_open;
+static u8 pm_toggled;
 static u32 pm_local, pm_peer;
 
 int usbb_phase_active(void)
 {
     return pm_open;
+}
+
+int usbb_phase_available(void)
+{
+    return usbb_link_mode() && C850_IS_USB_MODE == 1 &&
+           !c850_ui_flag(C850_UI_FLAG_PHASE_METER_OFF);
+}
+
+void usbb_phase_toggle(void)
+{
+    if (!usbb_phase_available() || C850_DISPLAY_MODE != MODE_TITLE || C850_INFO_CURSOR >= 2u) {
+        pm_toggled = 0;
+        pm_open = 0;
+        return;
+    }
+    pm_toggled = !pm_toggled;
+    if (!pm_toggled) {
+        pm_open = 0;
+        C850_WAVEFORM_CHANGED = 1u;
+        RED_DIRTY = 1u;
+    }
 }
 
 static unsigned pm_column(u32 clock, unsigned beat)
@@ -432,30 +352,16 @@ C850_UI_UTILITY_ITEM(pm_utility_item);
 void usbb_phase_display(u32 *regs, u32 *sp)
 {
     const char *status;
-    u8 cursor;
     int was_open = pm_open;
 
     (void)regs;
     (void)sp;
     pm_open = 0;
-    /* The page is there in link mode only: a stick's INFO pages are the stock ones. */
-    if (!usbb_link_mode() || c850_ui_flag(C850_UI_FLAG_PHASE_METER_OFF)) {
-        if (C850_IS_USB_MODE == 1)
-            pm_strip_records();
+    if (!usbb_phase_available() || C850_DISPLAY_MODE != MODE_TITLE || C850_INFO_CURSOR >= 2u) {
+        pm_toggled = 0;
         goto leave;
     }
-    if (C850_IS_USB_MODE != 1)
-        goto leave;
-
-    pm_update_records();
-    if (C850_DISPLAY_MODE != MODE_INFO)
-        goto leave;
-    cursor = C850_INFO_CURSOR;
-    if (cursor == 3u || cursor == 4u) {
-        cursor = pm_last_cursor == 2u && C850_INFO_COUNT > 5u ? 5u : 2u;
-        C850_INFO_CURSOR = cursor;
-    }
-    if (cursor != 2u)
+    if (!pm_toggled)
         goto leave;
 
     pm_local = usbb_grid_clock();
@@ -473,7 +379,6 @@ void usbb_phase_display(u32 *regs, u32 *sp)
     C850_U8(0x0C9D0B14u) &= 0x1Fu;
     pm_open = 1;
 leave:
-    pm_last_cursor = C850_INFO_CURSOR;
     if (was_open && !pm_open) {
         C850_WAVEFORM_CHANGED = 1u;
         RED_DIRTY = 1u;

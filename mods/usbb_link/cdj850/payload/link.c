@@ -1657,6 +1657,12 @@ static void link_ui_tick(void)
             C850_K1 &= ~C850_K1_BACK;
             usbb_link_status = DETACHING;
         }
+        if (usbb_phase_available() && C850_DISPLAY_MODE == 10u && C850_INFO_CURSOR < 2u) {
+            if (enter)
+                SELECT_KEYS &= ~0x100u;
+            if (enter_edge)
+                usbb_phase_toggle();
+        }
         return;
     }
     phase_local = 0;

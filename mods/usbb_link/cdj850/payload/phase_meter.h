@@ -18,5 +18,8 @@ u32 usbb_grid_bpm100(void);
 int usbb_grid_snap_delta(u32 pos, u32 phase, s32 *delta);
 u32 usbb_phase_peer(void);
 int usbb_link_mode(void);
+int usbb_phase_active(void);
+int usbb_phase_available(void);
+void usbb_phase_toggle(void);
 
 #endif

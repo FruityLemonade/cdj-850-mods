@@ -1076,6 +1076,9 @@ static void wf_restore_overview(void)
     C850_WAVEFORM_CHANGED = 1u;
 }
 
+extern int usbb_phase_active(void) __attribute__((weak));
+extern int usbb_phase_available(void) __attribute__((weak));
+
 /* DisplayTask hook (50 Hz, shared display_stage_bpm tail). */
 void waveform_hook(u32 *regs, u32 *sp)
 {
@@ -1102,9 +1105,10 @@ void waveform_hook(u32 *regs, u32 *sp)
         return;
     }
 
-    if (C850_DISPLAY_MODE != WF_MODE_TITLE) {
+    if (C850_DISPLAY_MODE != WF_MODE_TITLE || (usbb_phase_active && usbb_phase_active())) {
         wf_was_mode10 = 0;
-        c850_ui_utility_draw();
+        if (C850_DISPLAY_MODE != WF_MODE_TITLE)
+            c850_ui_utility_draw();
         return;
     }
 
@@ -1191,9 +1195,8 @@ void waveform_hook(u32 *regs, u32 *sp)
 /* Rotary encoder hook in FUN_0C0E655C (0x0C0E782E, INFO screen branch).
  * sp + 0x1c holds cStack_54 (0 = CCW, 1 = CW).
  * At INFO cursor 0 on Page 1:
- *   CCW zooms out: closer (0) -> close (1, default) -> mid -> medium -> overview (4).
- *   CW zooms back in down to closer (consuming the CW click by setting dir = 0,
- *   so stock takes the CCW cursor-0 no-op path), then advances cursor normally. */
+ *   In Waveform view: CCW zooms out, CW zooms in (and stays on zoom when Phase Meter is available).
+ *   In Phase Meter view: CW scrolls down to the additional INFO details (cursor 2). */
 void waveform_rotary_hook(u32 *regs, u32 *sp)
 {
     u8 st;
@@ -1210,12 +1213,19 @@ void waveform_rotary_hook(u32 *regs, u32 *sp)
 
     dir_p = (volatile s8 *)((u8 *)sp + 0x1c);
     if (C850_INFO_CURSOR == 2u && *dir_p == 0 && C850_INFO_COUNT > 2u) {
-        /* One CCW click from INFO page 2 (Phase Meter) back to page 1 row 0. */
+        /* One CCW click from INFO details back to page 1 row 0. */
         C850_INFO_CURSOR = 1u;
         return;
     }
     if (C850_INFO_CURSOR != 0u)
         return;
+
+    if (usbb_phase_active && usbb_phase_active()) {
+        /* Scrolling down on Phase Meter leads to the additional INFO details. */
+        if (*dir_p != 0 && C850_INFO_COUNT > 2u)
+            C850_INFO_CURSOR = 1u;
+        return;
+    }
 
     if (*dir_p == 0) {
         if (waveform_zoom < WF_ZOOM_OVERVIEW) {
@@ -1229,9 +1239,9 @@ void waveform_rotary_hook(u32 *regs, u32 *sp)
             wf_force_redraw = 1;
             waveform_rotary_events++;
             *dir_p = 0;
-        } else if (C850_INFO_COUNT > 2u) {
-            /* Skip row 2 on page 1 so one CW click reaches page 2 (Phase Meter). */
-            C850_INFO_CURSOR = 1u;
+        } else if (usbb_phase_available && usbb_phase_available()) {
+            /* Turning the knob on waveform only changes zoom. */
+            *dir_p = 0;
         }
     }
 }

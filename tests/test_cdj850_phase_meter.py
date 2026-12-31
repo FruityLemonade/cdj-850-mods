@@ -27,8 +27,11 @@ class Meter:
         self.mem = Memory()
         self.mem.add(0x0DE00020, self.p.blob)
         self.mem.add(0x0DDFF000, bytes(0x1000))
-        for base in (0x0C9D0000, 0x0C9D1000, 0x0C9D4000, 0x0C9D5000, 0x0CE6D000):
+        for base in (0x0C7F6000, 0x0C9D0000, 0x0C9D1000, 0x0C9D2000, 0x0C9D3000,
+                     0x0C9D4000, 0x0C9D5000, 0x0CE49000, 0x0CE6D000):
             self.mem.add(base, bytes(0x1000))
+        self.mem.add(0x0C0C688A, struct.pack(">HH", 0x000B, 0xE000))
+        self.mem.add(0x0C0C6894, struct.pack(">HH", 0x000B, 0x0009))
         self.mem.write(RECORD, struct.pack(">I", 3))
         self.mem.write(RECORD + 0x14, struct.pack(">H", 7))
         self.mem.write(INFO_TRACK, struct.pack(">H", 7))
@@ -60,23 +63,26 @@ class Meter:
 
 @needs_toolchain
 @pytest.mark.parametrize("linked", [MOUNTED, LIST])
-def test_page_only_in_link_mode(linked):
+def test_toggle_only_in_link_mode_and_info_list_untouched(linked):
     m = Meter()
-    assert m.show(OFF) == ITEMS
-    assert m.show(linked) == ITEMS[:2] + PAGE + ITEMS[2:]
+    m.mem.write(0x0C9D0AF8, struct.pack(">I", 10))            # MODE_TITLE
+    m.mem.write(INFO_CURSOR, b"\x00")
+    # Off link: toggle does nothing, INFO items stay stock
+    m.mem.write(m.sym("usbb_link_status"), struct.pack(">I", OFF))
+    m.call("usbb_phase_toggle")
+    assert m.show(OFF) == ITEMS and m.call("usbb_phase_active") == 0
+    # On link: toggle opens Phase Meter without mutating INFO items
+    m.mem.write(m.sym("usbb_link_status"), struct.pack(">I", linked))
+    m.call("usbb_phase_toggle")
+    assert m.show(linked) == ITEMS and m.call("usbb_phase_active") == 1
+    # Second toggle returns to waveform
+    m.call("usbb_phase_toggle")
+    assert m.show(linked) == ITEMS and m.call("usbb_phase_active") == 0
+    # Leaving link mode closes an open Phase Meter
+    m.call("usbb_phase_toggle")
+    assert m.show(linked) == ITEMS and m.call("usbb_phase_active") == 1
     for status in (EXITING, VIA_HOST, OFF):
         assert m.show(status) == ITEMS and m.call("usbb_phase_active") == 0
-        assert m.show(linked) == ITEMS[:2] + PAGE + ITEMS[2:]
-
-
-@needs_toolchain
-@pytest.mark.parametrize("cursor, after", [(1, 1), (2, 2), (5, 2), (7, 4)])
-def test_the_cursor_stays_on_its_item(cursor, after):
-    m = Meter()
-    m.show(LIST)
-    m.mem.write(INFO_CURSOR, bytes([cursor]))
-    m.show(OFF)
-    assert m.mem.read(INFO_CURSOR, 1)[0] == after
 
 
 def _row_text(mem, r):
@@ -100,14 +106,8 @@ def _advance_positions(text):
 @needs_toolchain
 def test_type2_phase_meter_layout():
     m = Meter()
-    # Map extra RAM needed by usbb_grid_clock / usbb_phase_display / usbb_phase_tx
-    for base in (0x0C7F6000, 0x0C9D2000, 0x0C9D3000, 0x0CE49000):
-        m.mem.add(base, bytes(0x1000))
-    # Stub c850_irq_save (rts; mov #0, r0) and c850_irq_restore (rts; nop)
-    m.mem.add(0x0C0C688A, struct.pack(">HH", 0x000B, 0xE000))
-    m.mem.add(0x0C0C6894, struct.pack(">HH", 0x000B, 0x0009))
-    m.mem.write(0x0C9D0AF8, struct.pack(">I", 11))            # C850_DISPLAY_MODE = MODE_INFO
-    m.mem.write(INFO_CURSOR, b"\x02")                         # Phase Meter page
+    m.mem.write(0x0C9D0AF8, struct.pack(">I", 10))            # C850_DISPLAY_MODE = MODE_TITLE
+    m.mem.write(INFO_CURSOR, b"\x00")                         # Waveform view (cursor 0)
     m.mem.write(0x0C9D0AFD, b"\x01")                          # icon column initially set
     # Set a 120 BPM beat grid (500 ms/beat) with playhead at beat 1 (ms = 0)
     m.mem.write(0x0C9D24FC + 0x70, struct.pack(">I", 1))      # PM_GRID_VALID = 1
@@ -117,6 +117,8 @@ def test_type2_phase_meter_layout():
         m.mem.write(entry, struct.pack(">HHI", (i % 4) + 1, 12000, i * 500))
     m.mem.write(0x0C7F647C, struct.pack(">I", 0))             # PLAY_FRAME = 0 -> ms = 0
 
+    m.mem.write(m.sym("usbb_link_status"), struct.pack(">I", LIST))
+    m.call("usbb_phase_toggle")
     m.show(LIST)
     assert m.call("usbb_phase_active") == 1
     assert struct.unpack(">I", m.mem.read(0x0C9D0AF8, 4))[0] == 10  # MODE_TITLE
@@ -133,7 +135,6 @@ def test_type2_phase_meter_layout():
     assert total_x <= 99
 
     # Now drive a playing peer at phase 0 (downbeat at col 50) through usbb_phase_display
-    m.mem.write(0x0C9D0AF8, struct.pack(">I", 11))            # back to MODE_INFO for next tick
     m.mem.write(m.sym("host_ready"), struct.pack(">I", 1))
     m.mem.write(m.sym("phase_peer"), struct.pack(">I", 500))  # phase=0, period=500
     m.mem.write(m.sym("phase_peer_at"), struct.pack(">I", 0))
@@ -171,4 +172,9 @@ def test_type2_phase_meter_layout():
     expected = bytearray(13)
     expected[50 // 8] = 0x80 >> (50 % 8)
     assert bytes(red[2:15]) == bytes(expected)
+
+    # Scrolling down to INFO details (MODE_INFO) automatically exits Phase Meter
+    m.mem.write(0x0C9D0AF8, struct.pack(">I", 11))            # MODE_INFO
+    m.show(MOUNTED)
+    assert m.call("usbb_phase_active") == 0
 
