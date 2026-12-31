@@ -2,6 +2,17 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.83 Development build, 2026-12-31
+
+- Everything in normal build 1.82.
+- The new range switching has not been tried in the emulator or on a deck yet.
+
+## 1.82 Normal build, 2026-12-31
+
+- **Turning sync on picks the tempo range.** The deck you sync switches to the smallest range that reaches the master's tempo: ±6%, ±10%, ±16% or WIDE. If the master's tempo leaves that range later, the deck switches to a larger one instead of dropping out of sync. After sync, the range stays where it is.
+- The key marks and keys in the track list count every tempo sync can reach, not only the range that is set.
+- The new range switching has not been tried in the emulator or on a deck yet.
+
 ## 1.81 Development build, 2026-12-31
 
 - Everything in normal build 1.80.

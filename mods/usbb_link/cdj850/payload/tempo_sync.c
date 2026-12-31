@@ -19,6 +19,8 @@ enum { TEMPO_OFF, TEMPO_ARMED, TEMPO_FOLLOWING, TEMPO_PICKUP };
  * Limit both the correction and its slew. */
 #define BEAT_MAX_BEND 400
 #define BEAT_BEND_STEP 12
+/* Room a tempo range keeps beyond the master's tempo when sync picks it. */
+#define RANGE_ROOM 50
 #define BEAT_DEADBAND 16
 #define BEAT_LOCK_WINDOW 40
 #define BEAT_UNLOCK_WINDOW 64
@@ -339,12 +341,43 @@ static void arm(int beat, int automatic)
     reference_at = armed_at = C850_TICK_MS;
 }
 
+#define RANGE_WIDE 4u
+static const s32 range_limits[] = {0, 600, 1000, 1600, 10000};
+
 static s32 pitch_limit(void)
 {
-    static const s32 ranges[] = {0, 600, 1000, 1600, 10000};
     u32 range = C850_TEMPO_RANGE;
 
-    return range < 5u ? ranges[range] : 0;
+    return range <= RANGE_WIDE ? range_limits[range] : 0;
+}
+
+/* The smallest tempo range that reaches this pitch with some room left for the
+ * phase correction. Close to the end of WIDE there is no room to ask for. */
+static u32 fitting_range(s32 pitch)
+{
+    u32 range = 1;
+
+    if (pitch < 0)
+        pitch = -pitch;
+    while (range < RANGE_WIDE && pitch + RANGE_ROOM > range_limits[range])
+        range++;
+    return range;
+}
+
+/* What the TEMPO key does (0x0C0D8E0A, with the leaf 0x0C0E4E52): the range and
+ * the fader's scale. Stock takes the fader's pitch from these on every pass. */
+static void set_range(u32 range)
+{
+    static const u16 scales[] = {0, 300, 200, 320, 200};
+    u32 sr;
+
+    if (range == C850_TEMPO_RANGE)
+        return;
+    sr = c850_irq_save();
+    C850_TEMPO_RANGE = (u8)range;
+    C850_PITCH_WIDE = range == RANGE_WIDE;
+    C850_PITCH_SCALE = scales[range];
+    c850_irq_restore(sr);
 }
 
 static s32 clamp(s32 value, s32 low, s32 high)
@@ -484,15 +517,14 @@ static int auto_wait(int playing, const char *reason)
     return 1;
 }
 
-/* The pitch that matches the master; 0 if it is out of the tempo range. */
+/* The pitch that matches the master; 0 if not even WIDE reaches it. */
 static int master_pitch(u32 peer_bpm, u32 base, s32 *pitch)
 {
-    s32 limit = pitch_limit();
     /* Peer tempo is BPM x 25 and the local grid gives BPM x 100. */
     s32 target = (s32)((peer_bpm * 40000u + base / 2u) / base) - 10000;
 
     *pitch = target;
-    return limit && target > -10000 && target >= -limit && target <= limit;
+    return target > -10000 && target <= range_limits[RANGE_WIDE];
 }
 
 /* With sync on here, the master's tempo (BPM x 25) the next track will follow,
@@ -505,7 +537,7 @@ u32 usbb_sync_bpm(void)
 }
 
 /* The pitch at which a track of this BPM (x 100) follows the master, in
- * 1/100 %. 0: sync is off, or the tempo range does not reach. */
+ * 1/100 %. 0: sync is off, or no tempo range reaches. */
 int usbb_sync_pitch(u32 bpm100, s32 *pitch)
 {
     u32 bpm = usbb_sync_bpm();
@@ -554,7 +586,7 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
     int master_key = master_pending;
     int playing = transport_playing(state);
     s32 limit, target;
-    u32 base;
+    u32 base, range;
 
     toggle_pending = 0;
     master_pending = 0;
@@ -743,7 +775,6 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
             apply_beat_bend(0, 0, pitch_limit());
         return;
     }
-    limit = pitch_limit();
     if (!master_pitch(peer_bpm, base, &target)) {
         if (auto_wait(playing, "OUT OF RANGE"))
             return;
@@ -751,6 +782,13 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
         return;
     }
     reference_at = now;
+    /* Turning sync on picks the range. After that it only grows, when the
+     * master's tempo leaves it. */
+    range = C850_TEMPO_RANGE;
+    limit = pitch_limit();
+    if (usbb_tempo_state == TEMPO_ARMED || target < -limit || target > limit)
+        range = fitting_range(target);
+    limit = range_limits[range];
     if (usbb_tempo_state == TEMPO_ARMED) {
         c850_ui_flash(beat_enabled ? "BEAT ALIGN" : "TEMPO SYNC ON");
         if (!auto_armed)
@@ -780,6 +818,8 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
         usbb_tempo_applied_pitch = target;
     }
     usbb_tempo_state = TEMPO_FOLLOWING;
+    /* Last: from here on the fader's pitch, which jumps with it, is not used. */
+    set_range(range);
 }
 
 const char *usbb_tempo_status(void)

@@ -473,8 +473,8 @@ def test_marks_go_by_the_key_you_would_hear():
     mem.put32(sym("sync_bpm"), 3200)
     mem.write(TEMPO_RANGE, b"\4")
     assert marked() == {20} and title(21) == "|135|2A|T"  # 21 goes down a semitone, 22 up four
-    mem.write(TEMPO_RANGE, b"\1")                       # 100 BPM can't follow within 6 %
-    assert marked() == {20, 22}
+    mem.write(TEMPO_RANGE, b"\1")                       # sync picks the range, so today's doesn't count
+    assert marked() == {20}
     mem.write(MASTER_TEMPO, b"\1")
     assert marked() == {20, 21, 22} and title(21) == "|=135|9A|T"
 
