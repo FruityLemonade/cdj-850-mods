@@ -1,6 +1,6 @@
 # track_list (CDJ-850 MAIN 1.13): BPM, key and key matches in the track lists
 
-> Only run in the emulator so far.
+In both patcher builds. Tested on real CDJ-850s with USBdjLink 0.4.1.
 
 Needs `browse`, and `info_order` for the keys. On USB tracks from a rekordbox export:
 

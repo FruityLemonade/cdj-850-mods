@@ -4,11 +4,23 @@ Default off. USB tracks only; CD and tracks without a BPM entry stay stock.
 
 | Screen (jog) | Stock | With info_order |
 |---|---|---|
-| 1 (title view, the playing track's screen) | Track, Artist, waveform | Track, **`128.23 12A *****`**, waveform |
+| 1 (title view, the playing track's screen) | Track, Artist, waveform | Scrolling title and **BPM**, then **rating, key, countdown to the next cue** and sync status, waveform |
 | 2 | Album, BPM, Comment | Artist, Rating, Key |
 | 3 | Key, Rating | Album, Comment, then any other item the track has |
 
-**`128.23 12A *****`** shows the actual BPM, Camelot key and rekordbox rating.
+The first page, 99 dots wide, with `|` between the parts:
+
+```
+Title that scrolls |128.23
+5★|!12A|12:3|<     |SYNC
+```
+
+- Left: the title on row 1; on row 2 the rating, the key, the bars and beats to the next memory
+  or hot cue, and the nudge meter. Each part of row 2 is left out when the track has nothing for it.
+- Right: the BPM on row 1. On the USB link, row 2 shows `SYNC`, `MASTR` (this deck is the
+  master) or `OFF` there.
+- `!`: the key mixes with the track on the master deck (USB link, going by the Camelot wheel).
+- Nudge meter (USB link): `x` when the beats line up with the other deck, `<` or `>` when they don't.
 
 - BPM: with [`bpm_decimals`](../bpm_decimals/README.md) in the build and a beat grid that gave the
   tempo, the grid BPM at the current beat times the pitch (the same value `bpm_decimals` shows);
@@ -17,10 +29,7 @@ Default off. USB tracks only; CD and tracks without a BPM entry stay stock.
   `1m`), shown as Camelot. **MASTER TEMPO off:** the key moves with the pitch, to the nearest
   semitone (+2.94 % is one semitone up, -2.85 % one down; +1 semitone = +7 on the Camelot wheel,
   so Am `8A` at +3.35 % reads `3A`). MASTER TEMPO on: the key as analysed.
-- The rating uses one asterisk per star. A one-star track shows `128.23 12A *`, and an unrated track shows
-  `128.23 12A`. The longest BPM and Camelot combination with five stars takes 16 characters.
-- Each part is optional. A key outside the supported formats is shown as supplied, with its text
-  shortened on a rated track if needed to fit the stars on the same row.
+- Rating: the number of stars and one star. An unrated track shows none.
 
 The second screen's Key item is the stock text (no Camelot, no pitch).
 
