@@ -1,6 +1,6 @@
 # CDJ-850 Firmware Patcher
 
-
+Custom firmware for the Pioneer CDJ-850: FLAC, a zoomed waveform, quantized loops, BPM and key in the track lists, jog effects, hot cues, slip mode and more. With [USBdjLink](#play-from-a-computer-usbdjlink), the deck also plays a rekordbox library straight from a computer. Pick a build on the patcher page, add Pioneer's firmware file, and download an update that's ready to install.
 
 <p align="center">
   <picture>
@@ -9,7 +9,7 @@
   </picture>
 </p>
 <p align="center">
-  [Open the patcher](https://fruitylemonade.github.io/cdj-850-mods/)
+  <a href="https://fruitylemonade.github.io/cdj-850-mods/"><b>Open the patcher</b></a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/FruityLemonade/cdj-850-mods/issues">Issues</a>
 </p>
 <p align="center">
   <picture>
@@ -22,81 +22,127 @@
   </picture>
 </p>
 
-CDJ-850 in the [emulator](https://github.com/FruityLemonade/cdj-850-emulator). Left: the phase meter with a second deck linked over [USBdjLink](#play-from-a-computer-usbdjlink). Right: the zoomed waveform.
-
-Custom firmware for the Pioneer CDJ-850: FLAC playback, BPM decimals, quantized loops, hot cues, a zoomed waveform, slip mode and more, plus [USBdjLink](#play-from-a-computer-usbdjlink), which lets the deck play a rekordbox library straight from a computer. Choose a build in the browser and download a ready-to-install update file. The patcher runs entirely in your browser. See the [changelog](CHANGELOG.md) for what changed in 1.69 / 1.70.
+Left: the phase meter, with a second deck linked over USBdjLink. Right: the zoomed waveform. All pictures here come from the [emulator](https://github.com/FruityLemonade/cdj-850-emulator).
 
 > [!WARNING]
-> The main risk of custom firmware is a crash during playback. If anything goes wrong, you can install Pioneer's original update again. Overall, the risk is similar to any firmware update. Every mod in the normal build, including the USB link, has been tested on a CDJ-850 (with [USBdjLink 0.4.1](https://github.com/FruityLemonade/USBdjLink)). The mods the development build adds still have kinks to iron out. Keep the original Pioneer v1.13 update for recovery.
+> The main risk of custom firmware is a crash during playback. If anything goes wrong, you can install Pioneer's original update again, so keep that file. Overall, the risk is similar to any firmware update. Try a new build at home before you play out with it.
 
-## How to use it
-
-The [patcher](https://fruitylemonade.github.io/cdj-850-mods/) guides you through four steps:
-
-1. **Choose a build**, normal or development (see below).
-2. **Add the original firmware**: Pioneer's CDJ-850 **v1.13** update file, `C850MAIN.UPD`. The patcher checks that it is the unmodified v1.13 update.
-3. **Patch it.** The update carries the version number of its build, now `1.69` for normal and `1.70` for development. It installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
-4. **Install it.** Copy the downloaded `C850MAIN.UPD` to the root of a FAT32 USB stick. Power on the deck while holding **USB SELECT + RELOOP**. Insert the stick when prompted. Once the display shows **COMPLETE!**, turn the deck off and back on.
-
-Your firmware file never leaves your computer. All the patching happens in the browser.
+**On this page:** [Builds](#builds) · [Install](#install) · [Mods](#mods) · [USBdjLink](#play-from-a-computer-usbdjlink) · [exFAT](#exfat-usb-support) · [Back to stock](#going-back-to-stock-firmware) · [Feedback](#feedback) · [Development](#development) · [Related projects](#related-projects)
 
 ## Builds
 
 | Build | What you get |
 |---|---|
-| **Normal** (1.69) | The mods that are ready to play out with, all tested on a CDJ-850: FLAC, exFAT sticks, 96/88.2 kHz files, the zoomed waveform, quantized loops, BPM and key in track lists, the CDJ-400's jog effects and more, plus the USB link (USBdjLink). Two small limits are known: with the highest sample rates, such as 96 kHz at 24 bit, the buffer can run short, and the USB link's phase meter sometimes [flickers for a moment](https://github.com/FruityLemonade/cdj-850-mods/issues/56). The core mods are always on; the optional ones are switched on or off on the deck. |
-| **Development** (1.70) | Everything in the normal build, plus Hot cues, Slip mode and Beat Jump, all tested on a CDJ-850 but with kinks to iron out. What changed in each version is in the [changelog](CHANGELOG.md). |
+| **Normal** (1.69) | For playing out. Every mod in it has been tested on a real CDJ-850, including the USB link with [USBdjLink 0.4.1](https://github.com/FruityLemonade/USBdjLink). |
+| **Development** (1.70) | Everything in the normal build, plus **hot cues**, **slip mode** and **Beat Jump**. They run on a real CDJ-850 too, but still have rough edges. |
 
-### Switching mods on the deck
+Known limits:
 
-All optional mods appear in the **UTILITY** menu after **VERSION No.** Hold **MENU/UTILITY**, turn the rotary selector to the item and press it to change the value. Optional mods start **ON**.
+- With the highest sample rates, such as 96 kHz at 24 bit, the buffer can run short, which you hear as a dropout ([#24](https://github.com/FruityLemonade/cdj-850-mods/issues/24)).
+- The phase meter sometimes flickers for a moment ([#56](https://github.com/FruityLemonade/cdj-850-mods/issues/56)).
+- exFAT sticks with clusters over 64 KB, common above 32 GB, have only been tried in the emulator so far.
+- Development only: Beat Jump runs out of buffer on bigger jumps.
 
-Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stick (or flash), so they travel with the stick. **BEAT SELECT** performance combos (Quantize, Hot cues, Slip mode) toggle only in RAM without writing to the USB stick mid-playback; setting a mod to **OFF** in **UTILITY** disables it and its combo cannot arm it.
+## Install
+
+The [patcher](https://fruitylemonade.github.io/cdj-850-mods/) guides you through four steps:
+
+1. **Choose a build.**
+2. **Add the original firmware:** Pioneer's CDJ-850 **v1.13** update, `C850MAIN.UPD`. The patcher checks that it's the unmodified file. It never leaves your computer.
+3. **Patch it** and download the new `C850MAIN.UPD`.
+4. **Install it.** Copy the file to the top level of a FAT32 USB stick. Turn the deck on while holding **USB SELECT + RELOOP**, and insert the stick when the display asks for it. When it shows **COMPLETE!**, turn the deck off and on again.
+
+To check, open **UTILITY** and turn to **VERSION No.** It shows the number of your build, then the firmware it's based on: `Ver. 1.69 (1.13)`.
+
+The update installs over stock, over the other build and over earlier releases. The deck skips an update with the number it already runs.
 
 ## Mods
 
-### Always on (both builds)
+Both builds have every mod below, unless it says **development only**. The patcher page also makes a cheat sheet of all the buttons to print.
 
-| Mod | What it does | How to use it on the deck |
+### Switch mods on and off
+
+Mods with a menu item are listed in **UTILITY**, after **VERSION No.** Hold **MENU/UTILITY**, turn the rotary selector to the item and press it to change the value. The mods start **ON**. **WAVEFORM**, **QUANTIZE** and the rest are saved in `PIONEER/MODSET.DAT` on your USB stick, so they travel with it. **BEAT GRID** is saved on the deck, because displays differ.
+
+Quantize, jog effects, hot cues and slip mode also have a **BEAT SELECT** shortcut. It isn't saved. Quantize, hot cues and slip mode need their **UTILITY** item **ON** for it to work.
+
+### Loops and performance
+
+| Mod | What it does | On the deck |
 |---|---|---|
-| **Version display** | **VERSION No.** shows the custom version followed by the base firmware, for example `Ver. 1.69 (1.13)`. | Open **UTILITY** and turn to **VERSION No.** |
-| **BPM up to 999** | Raises the BPM limit from 180 to 999, for both rekordbox beat grids and the BPM display. Useful for very fast genres. | Nothing to do. Fast tracks show and play with their real BPM. |
-| **USB FLAC playback** | Plays stereo FLAC from USB at 16 or 24 bits and 44.1 or 48 kHz (88.2 and 96 kHz too, see the next row). The deck resamples 48 kHz audio to 44.1 kHz and uses the upper 16 bits of 24-bit audio, as it does for WAV. | Load and seek through a FLAC track as you would any other track. |
-| **96 and 88.2 kHz playback** | Loads 96 kHz and 88.2 kHz WAV, AIFF and FLAC files from USB, which stock firmware refuses with **Not Loaded**. The deck filters 96 kHz audio down to 48 kHz and then resamples it to 44.1 kHz as it does for a 48 kHz file; 88.2 kHz audio is filtered straight down to 44.1 kHz. Either way, content above 20 kHz does not fold back into the audible range. Title and tags show as for other files. 176.4/192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs are still refused. With the highest combinations, such as 96 kHz at 24 bit, the buffer can run short, which you hear as a dropout. 16-bit WAV files play cleanly on a real deck. 24-bit ones dropped out in the last measured runs; since then 88.2 kHz has worked well on a deck at 16 and 24 bit, and 96 kHz/24-bit WAV and FLAC files have played with a shorter buffer that fills more slowly ([#24](https://github.com/FruityLemonade/cdj-850-mods/issues/24)). | Load the track as you would any other track. |
-| **USB WIDE tempo** | Gives you ±100% tempo for USB tracks. | Press **TEMPO** to step through ±6%, ±10%, ±16% and **WIDE**, the same cycle as on a CD. |
-| **Loop resize** | Halves or doubles a playing loop, following the beat grid when the track has one. Doubling (`CALL ▶`) and first-half halving continue smoothly without jumping back to Loop-In; halving past the new out wraps immediately to Loop-In. | While a loop plays, press **CUE/LOOP CALL ◀** to halve it or **CALL ▶** to double it. Outside a loop the buttons work as normal. |
-| **Auto standby** | Lets you choose a standby timeout of 20, 40, 60 or 120 minutes instead of 4 hours. Also works on USB with a stick mounted (stock firmware never goes to standby there): idle time counts while browsing, paused or cued, and any key, rotary or tempo fader move restarts it. Playing or looping a track keeps the deck awake. | Turn on **AUTO STANDBY** in **UTILITY**, then set **STANDBY TIME** (default 20 MIN). |
-| **exFAT USB sticks** | Mounts exFAT sticks (MBR, GPT or unpartitioned) for browsing, the rekordbox database, playback and the deck's own writes (hot cues, settings), as on FAT. Development build 1.51 and older froze a real deck; that is fixed. Includes support for clusters over 64 KB (common on sticks above 32 GB). Those larger sticks have only been tried in the emulator so far. See [exFAT USB support](#exfat-usb-support). | Insert the stick. Firmware updates still need FAT32. |
-| **Faster USB WAV decode** | Byte-swaps only the PCM the USB WAV decoder produced, and decodes each block in one pass. Decoded audio is unchanged. | Nothing to do. |
-| **Faster USB decode buffering** | The USB decoders write their output through the cached address of the decode buffer, and at 44.1 kHz the decoded block goes straight into the PCM ring (one copy less). Decoded audio is unchanged. See [cached_decode_buf](mods/cached_decode_buf/README.md) and [pcm_zero_copy](mods/pcm_zero_copy/README.md). | Nothing to do. |
-| **Shorter MEMORY CALL prefill** | After a USB MEMORY CALL (and hot-cue or Beat Jump restarts) playback resumes once 2.4 s are buffered instead of 5.3 s. See the [mod README](mods/fast_prefill/README.md). | Nothing to do. |
-| **Jog effects** | The CDJ-400's jog effects, played by the CDJ-850's own DSP program: **JET** or **BUBBLE**, **WAH**, and **TRANS** or **ROLL** (USB), with **HOLD**. Full range takes about two turns of the jog wheel. In CDJ jog mode a touch engages JET or WAH and the jog sets the depth, which fades after you let go; the pitch bend still works when no effect is engaged. In VINYL jog mode BUBBLE, WAH and TRANS sound while the platter is held (or on HOLD), and the platter scratches as usual. ROLL loops a quarter beat while you touch the jog, faster or slower as you turn it, and slips back on release. The BEAT LEDs show the effect and HOLD. FX mode and hot-cue mode switch each other off. See the [mod README](mods/jog_fx/README.md). | Press **BEAT SELECT + VINYL** to arm FX mode (`JOG FX ON`). Then **BEAT 1** is JET (CDJ mode) or BUBBLE (VINYL mode), **BEAT 2** WAH, **BEAT 4** ROLL (CDJ mode) or TRANS (VINYL mode), **BEAT 8** HOLD; press the lit key again to turn the effect off. |
-| **Loop cleared on track load** | Stock fix: loading a track clears the previous track's loop, so RELOOP/EXIT and the BEAT LEDs start clean. See the [mod README](mods/loop_load_reset/README.md). | Nothing to do. |
-| **BPM and key in track lists** | USB track lists show each track's BPM and heard key in columns at the right edge, with no note icon in front of the title, and a long title scrolls under the cursor. With two decks on the USB link, a `!` in front of the key marks the tracks whose key mixes with the master deck's on the Camelot wheel; that needs USBdjLink 0.4.1. Played tracks get a star instead of `*`, and keys sort around the Camelot wheel. See the [mod README](mods/track_list/README.md). | Tap **MENU** in **BROWSE** to change the order. The marks show by themselves. |
-| **USB link ([USBdjLink](https://github.com/FruityLemonade/USBdjLink))** | Lets the rear USB-B port export a computer's rekordbox library as the deck's USB source, with Tempo Sync and Beat Sync between two decks and a phase meter, shown only in USB link mode. The first **INFO** page shows `SYNC`, `MASTR` or `OFF` below the BPM. The first deck that plays becomes the master. Needs [USBdjLink 0.4.1](https://github.com/FruityLemonade/USBdjLink) or later on the computer; see [below](#play-from-a-computer-usbdjlink). | **BEAT SELECT + TEMPO** switches Beat Sync on and off, as SYNC does on a CDJ-2000NXS2, and picks the smallest tempo range that reaches the master. Nudging the jog drops to Tempo Sync, on the master too. Sync stays on for the next track until you switch it off or turn the deck off; after that the tempo holds until the fader meets it. **BEAT SELECT + MASTER TEMPO** makes a playing deck the sync master. In USB link mode the master lights **PC** as well as **USB**, and the other deck only **USB**. Press the rotary selector on the first **INFO** page to open the phase meter, and again to go back to the waveform; it has a **PHASE METER** item in **UTILITY**. |
+| **[Quantized loops](mods/quant_loops/README.md)** | LOOP IN, LOOP OUT and auto beat loops snap to the nearest point of the rekordbox grid. Loops never drift, however long they run. | **BEAT SELECT + LOOP IN** turns it off and on again. **UTILITY: QUANTIZE**, and **QUANTIZE SIZE** for 1, 1/2 or 1/4 beat. |
+| **[Loop resize](mods/loop_resize/README.md)** | Halves or doubles a playing USB loop, from 1/16 beat to 32 beats, on the grid when the track has one. | While a loop plays, **CUE/LOOP CALL ◀** halves it and **▶** doubles it. |
+| **[Jog effects](mods/jog_fx/README.md)** | The CDJ-400's JET, BUBBLE, WAH, TRANS and ROLL on the jog wheel. | **BEAT SELECT + VINYL**, then a BEAT key. See [below](#jog-effects). |
+| **[Hot cues](mods/hot_cues/README.md)**<br>development only | Three hot cues, A, B and C. Reads the ones set in rekordbox and saves new ones to the stick. | **BEAT SELECT + RELOOP**, then a BEAT key. See [below](#hot-cues-development-only). |
+| **[Slip mode](mods/loop_roll/README.md)**<br>development only | The track keeps running underneath a loop roll, reverse, scratch or pause, then picks up where it would have been. | **BEAT SELECT + LOOP OUT**. See [below](#slip-mode-development-only). |
+| **[Beat Jump](mods/beat_jump/README.md)**<br>development only | Jumps 1 to 32 beats on the grid. In a loop, it moves the loop. | **BEAT SELECT + TRACK SEARCH** jumps. **BEAT SELECT + BEAT 1/2/4/8** sets the size; press 8 again for 16 and 32. |
 
-### Switchable (both builds)
+### Display and track lists
 
-| Mod | UTILITY item | What it does | How to use it on the deck |
-|---|---|---|---|
-| **Quantized loops** | **QUANTIZE**, **QUANTIZE SIZE** | Makes auto beat loops, LOOP IN and LOOP OUT snap to the nearest quantize point of the rekordbox grid, behind or ahead. Loops wrap on the deck's 1.9 ms audio blocks taken straight from the grid, so every pass is within a block of the grid length and loops never drift, however many times they repeat. RELOOP, memory and hot-cue loops get the same. Needs USB tracks analysed in rekordbox. | Enable or disable **QUANTIZE** (`ON`/`OFF`, saved) and choose **1 BEAT**, **1/2 BEAT** or **1/4 BEAT** in **UTILITY > QUANTIZE SIZE**. Temporarily arm or disarm quantize in RAM with **BEAT SELECT + LOOP IN** (`QUANTIZE ON`/`OFF`). |
-| **BPM decimals** | **BPM DECIMALS** | Shows the actual BPM to two decimal places, for example `132.25`, in place of the rekordbox BPM. | Open the **INFO** view on a track with a beat grid. |
-| **INFO screen order** | **INFO ORDER** | A new first page for USB tracks: the scrolling title with the exact BPM beside it, and below them the rating (`5★`), the Camelot key and a countdown to the next memory cue in bars and beats, such as `12:3`. With **MASTER TEMPO** off, the key follows the pitch to the nearest semitone. With two decks on the USB link, a `!` marks a key that mixes with the master's track, `<`, `x` or `>` shows how the beats line up, and `SYNC`, `MASTR` or `OFF` stands below the BPM. | Press **INFO** on a USB track. The first page shows the title, the combined row and the waveform. Artist, Rating and Key, then Album and Comment, are on the next pages. |
-| **Browse history &amp; sort** | **BROWSE MODS** | Marks rekordbox USB tracks played for more than a minute with a star in **BROWSE** (up to 1,024 tracks per stick, cleared when the stick is stopped or removed, or the deck is switched off), and sorts the **TRACK** list by BPM or key. | Tap **MENU** in **BROWSE** to cycle **BPM**, **Key** and **Default**, then open the **TRACK** category. |
-| **Waveform** | **WAVEFORM**, **WAVE PLAYHEAD**, **BEAT GRID** | Replaces the **INFO** page 1 waveform strip with a live zoomed waveform drawn from rekordbox's own analysis where the stick has it. In close/medium zoom, clears the whole-track bottom cue bar to show only the zoomed active cue, and draws memory cues/loops, hot cues A–C, pending Loop-In red markers, and active loops on the top red strip. | On **INFO** page 1, turn the rotary selector counter-clockwise to zoom out: 4 s, 8 s, 16 s, whole track. Turn clockwise to zoom back in, down to 2.7 s. **WAVE PLAYHEAD** places the playhead at **LEFT 1/3** (default), **CENTER** or **LEFT**. **BEAT GRID** draws the beats as ticks on the red strip (**OFF**, the default), or the beats and the playhead as the tallest bars in the waveform. Displays differ between decks: try **DECK A** first, and **DECK B** if its bars show gaps. The deck remembers **BEAT GRID** itself, not the stick. **WAVEFORM** set to **OFF** brings back the stock waveform. |
-
-### Development only: switchable, kinks left to iron out
-
-| Mod | UTILITY item | What it does | How to use it on the deck |
-|---|---|---|---|
-| **Hot cues** | **HOT CUES** | Turns **BEAT 1**, **2** and **4** into hot cues A, B and C. Reads the hot cues set in rekordbox and saves new ones to the USB stick. Lit beat LEDs mark set slots, blinking ones empty slots, and **BEAT 8** blinks while active. Triggering a hot cue auto-plays immediately even from pause or cue. With quantize on, a new cue lands on the nearest beat, and a pad pressed up to a quarter of **QUANTIZE SIZE** late lands that much into the cue, so the track stays on the beat. Jumps are instant from anywhere in the track, even on the first press: after a track loads, the first 1.92 seconds of each hot cue are decoded into memory in the background while it plays. Until a cue is ready (the first seconds after loading) a jump prefills 2.4 s instead of 5.3 s. | Enable in **UTILITY > HOT CUES**. Press **BEAT SELECT + RELOOP** to arm or disarm hot cues in RAM (`HOT CUE ON`/`OFF`). Press a pad to jump and play, or set an empty slot. Hold **BEAT 8** and press a pad to delete its cue. |
-| **Slip mode** | **SLIP MODE** | Keeps a shadow playhead running at the tempo-fader speed during held beat-button loop rolls, **REV** reverse, **VINYL** scratch/backspin, and pause, then jumps back to where the track would have been. With quantize on it lands on the next quantize point, or at once if you let go up to a quarter of **QUANTIZE SIZE** late. The jog **VINYL** indicator blinks while slip mode is active. Holding **REV** for 0.75 s triggers momentary slip-reverse until released even when slip mode isn't armed; normal **REV** presses stay stock unless armed. | Enable in **UTILITY > SLIP MODE**. Press **BEAT SELECT + LOOP OUT** to arm/disarm slip mode in RAM (`SLIP ON`/`SLIP OFF`). Hold **BEAT 1**, **2**, **4** or **8** to roll, hold **REV** for 0.75 s for momentary slip-reverse, or use **REV**, jog touch (**VINYL**), or **PLAY/PAUSE** while armed. |
-
-### Development only: always on, kinks left to iron out
-
-| Mod | What it does | How to use it on the deck |
+| Mod | What it does | On the deck |
 |---|---|---|
-| **Beat Jump (prototype)** | **BEAT SELECT + TRACK SEARCH** jumps forward or back by the beat-loop size on the rekordbox grid; while a loop plays it moves the loop. See the [mod README](mods/beat_jump/README.md). | Hold **BEAT SELECT** and press **TRACK SEARCH**. |
+| **[Waveform](mods/waveform/README.md)** | A live zoomed waveform, drawn from rekordbox's analysis when the track has one, with the loop and the beats. | Turn the rotary selector on the first **INFO** page. See [below](#waveform). |
+| **[INFO screen](mods/info_order/README.md)** | A new first page: scrolling title, BPM with two decimals, rating, Camelot key and a countdown to the next memory cue in bars and beats, such as `12:3`. The key is the one you hear: with **MASTER TEMPO** off it follows the tempo. Hot cues don't count in the countdown yet. | Press **INFO** on a USB track. **UTILITY: INFO ORDER**, **BPM DECIMALS** |
+| **[BPM and key in track lists](mods/track_list/README.md)** | BPM and the key you hear, in columns at the right edge. Long titles scroll under the cursor. With two decks linked, `!` marks tracks whose key mixes with the master's. | Nothing to do. |
+| **[Sort and played marks](mods/browse/README.md)** | Sorts track lists by BPM, or by key around the Camelot wheel. Tracks you've played for 60 seconds get a star, until you stop the stick or turn the deck off. | Tap **MENU** in **BROWSE** for **BPM**, **Key** or **Default**. **UTILITY: BROWSE MODS** |
+| **[BPM up to 999](mods/bpm999/README.md)** | Raises the BPM limit from 180, for beat grids and the display. | Nothing to do. |
+
+### Files, playback and small fixes
+
+| Mod | What it does | On the deck |
+|---|---|---|
+| **[USB link](#play-from-a-computer-usbdjlink)** | Plays your computer's rekordbox library, and links decks with Beat Sync and a phase meter. | Press **USB** and **PC** together. |
+| **[FLAC](mods/flac/README.md)** | Plays stereo FLAC from USB, 16 or 24 bit, at 44.1, 48, 88.2 or 96 kHz. | Load it like any other track. |
+| **[96 and 88.2 kHz files](mods/hires/README.md)** | Plays WAV, AIFF and FLAC files that stock refuses with **Not Loaded**. 176.4 and 192 kHz files and WAVE_FORMAT_EXTENSIBLE WAVs still don't load. | Load it like any other track. |
+| **[exFAT sticks](mods/exfat/README.md)** | Browses, plays from and saves to exFAT sticks. See [exFAT USB support](#exfat-usb-support). | Insert the stick. |
+| **WIDE tempo** | ±100% tempo for USB tracks, as on CD. | **TEMPO** steps through ±6%, ±10%, ±16% and **WIDE**. |
+| **[Auto standby](mods/auto_standby/README.md)** | Standby after 20, 40, 60 or 120 minutes instead of 4 hours, even with a stick inserted. A playing track keeps the deck awake. | Turn on **AUTO STANDBY** in **UTILITY**, then set **STANDBY TIME**. |
+| **[Faster start from cues](mods/fast_prefill/README.md)** | After a memory cue, playback starts once 2.4 seconds are loaded instead of 5.3. | Nothing to do. |
+| **Lighter USB playback** | Leaves the processor less to do, with the same sound: [wav_swap_half](mods/wav_swap_half/README.md), [wav_one_pass](mods/wav_one_pass/README.md), [cached_decode_buf](mods/cached_decode_buf/README.md), [pcm_zero_copy](mods/pcm_zero_copy/README.md). | Nothing to do. |
+| **[No leftover loops](mods/loop_load_reset/README.md)** | RELOOP/EXIT no longer starts the previous track's loop on a new track. | Nothing to do. |
+
+Quantize, hot cues on the beat, Beat Jump, sorting and the BPM and key columns need USB tracks analysed in rekordbox.
+
+### Waveform
+
+- **Zoom:** on the first **INFO** page, turn the rotary selector counterclockwise to zoom out from 4 seconds to 8, 16 and the whole track. Clockwise zooms back in, down to 2.7 seconds.
+- **Zoomed in,** the red strip above the waveform shows the playing loop, the playhead and, with **BEAT GRID** off, the beats. The bar at the bottom shows the current cue point. All memory cues are in the whole-track view.
+- **UTILITY: WAVE PLAYHEAD** puts the playhead at **LEFT 1/3**, **CENTER** or **LEFT**.
+- **UTILITY: BEAT GRID** draws the beats and the playhead as the tallest bars in the waveform. Try **DECK A** first, and **DECK B** if the bars show gaps. **OFF** is the default.
+- **UTILITY: WAVEFORM** set to **OFF** brings back the stock waveform.
+
+### Jog effects
+
+**BEAT SELECT + VINYL** turns effect mode on and off (`JOG FX ON`). Press a lit key again to turn its effect off.
+
+| Key | CDJ jog mode | VINYL jog mode |
+|---|---|---|
+| **BEAT 1** | JET | BUBBLE |
+| **BEAT 2** | WAH | WAH |
+| **BEAT 4** | ROLL, a quarter beat (USB only) | TRANS |
+| **BEAT 8** | HOLD | HOLD |
+
+In CDJ mode, touch the jog to start the effect and turn it to set the depth, about two turns from one end to the other. In VINYL mode, the effect sounds while you hold the platter, and you can scratch as usual. HOLD keeps it running after you let go. Effect mode and hot cues switch each other off.
+
+### Hot cues (development only)
+
+**BEAT SELECT + RELOOP** turns them on and off (`HOT CUE ON`). **BEAT 1**, **2** and **4** are then hot cues A, B and C.
+
+- **Lit key:** jump there and play, also from pause.
+- **Blinking key:** set a hot cue. With quantize on, it lands on the nearest beat.
+- **BEAT 8 + key:** delete that hot cue from the stick.
+- **Late presses:** with quantize on, a press up to a quarter of **QUANTIZE SIZE** late still keeps the track on the beat.
+- **Speed:** jumps are instant once the deck has read the cues, a few seconds after loading.
+
+### Slip mode (development only)
+
+**BEAT SELECT + LOOP OUT** turns it on and off (`SLIP ON`). The **VINYL** mark in the jog display blinks while it's on.
+
+- **Loop roll:** hold **BEAT 1**, **2**, **4** or **8**.
+- **Reverse, scratch, pause:** use **REV**, the jog in VINYL mode or **PLAY/PAUSE** as usual.
+- **Slip reverse:** hold **REV** for 0.75 seconds. This works without turning slip mode on.
+
+When you let go, the track lands where it would have been. With quantize on, it lands on the next quantize point.
 
 ### See them on the display
 
@@ -153,29 +199,50 @@ Recorded in the emulator with demo tracks.
 
 ## Play from a computer: USBdjLink
 
-Both builds include the firmware half of [USBdjLink](https://github.com/FruityLemonade/USBdjLink). The other half is a small bridge app for macOS, Linux and Windows. Together they let the deck browse and play rekordbox exports on a computer through its rear **USB-B** port, as if a stick were plugged into the top.
+Both builds include the firmware half of [USBdjLink](https://github.com/FruityLemonade/USBdjLink). The other half is a small bridge app for macOS, Linux and Windows. Together they let the deck browse and play rekordbox exports on a computer through its rear **USB-B** port, as if a stick were plugged into the top. It has been tested on real CDJ-850s.
 
-1. Build and start the bridge on the computer: `cdj850-bridge link-usb` ([quick start](https://github.com/FruityLemonade/USBdjLink#quick-start)). Plug a rekordbox USB stick into the computer, or name an export folder or image.
+1. Get USBdjLink 0.4.1 or later and start it on the computer: `cdj850-bridge link-usb` ([quick start](https://github.com/FruityLemonade/USBdjLink#quick-start)). Plug a rekordbox stick into the computer, or name an export folder or disk image.
 2. Connect the deck's rear USB-B port to the computer with a USB A-to-B cable.
-3. Press **USB** and **PC** together. The deck lists the bridge's drives.
-4. Turn and push the rotary selector to open one in the normal rekordbox browser. **BACK** at its top menu returns to the list; **USB** alone returns to the top USB port.
-5. With the bridge on Linux, such as a Raspberry Pi, hold **USB STOP** for about two seconds before pulling a stick, and wait for `SAFE TO REMOVE` ([messages](https://github.com/FruityLemonade/USBdjLink#eject-a-stick)).
+3. Press **USB** and **PC** together. The deck lists the computer's drives.
+4. Turn and press the rotary selector to open one. **BACK** at its top menu returns to the list, and **USB** alone returns to the top USB port.
+5. With the bridge on Linux, such as a Raspberry Pi, hold **USB STOP** for 1.5 seconds before you pull a stick, and wait for `SAFE TO REMOVE` ([messages](https://github.com/FruityLemonade/USBdjLink#eject-a-stick)).
 
-**How it works.** On **USB+PC** the mod switches the deck's single USB controller to the rear port while keeping the deck a player, and adds a vendor interface the bridge talks to. The deck mounts the selected drive as its normal USB drive, and every sector its stock file system reads is sent to the bridge as a block request and answered from the computer. With `--lan`, the bridge also lists the USB and SD media of Pro DJ Link players on the same network, such as a CDJ-2000 or XDJ-1000 ([LAN players](https://github.com/FruityLemonade/USBdjLink#browse-a-lan-players-stick); tested only with a simulated player so far). With several decks on one bridge, memory cues, the Tag List and History are shared, the phase meter shows the other deck's beats above yours, **BEAT SELECT + TEMPO** syncs beats and tempo and switches to the smallest tempo range that reaches the master, and **BEAT SELECT + MASTER TEMPO** picks the master. With Beat Sync and Quantize on, **PLAY** waits for the next matching beat, and a press up to a quarter beat late starts at once, on the beat. For the closest sync, install the same build on both decks. The full explanation is in [How USBdjLink works](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md); the firmware side is described in [docs/usbb-link-firmware.md](docs/usbb-link-firmware.md).
+### Two decks on one computer
 
-USBdjLink has been tested on real CDJ-850s.
+Install the same build on both decks. They share memory cues, the Tag List, History and played marks, and they can sync:
+
+| Press | What happens |
+|---|---|
+| **BEAT SELECT + TEMPO** | Beat Sync on or off. The deck picks the smallest tempo range that reaches the master, and sync stays on for the next track. After you switch it off, the tempo holds until the fader meets it. |
+| Nudge the jog | Drops to Tempo Sync, which matches only the tempo. Nudging the master does the same to the decks that follow it. |
+| **BEAT SELECT + MASTER TEMPO** | Makes a playing deck the master. Until then, it's the first deck that plays. The master lights **PC** as well as **USB**. |
+| **PLAY**, with Beat Sync and quantize on | Starts on the next matching beat. A press up to a quarter beat late starts at once, on the beat. |
+| Rotary selector on the first **INFO** page | Opens the phase meter, the other deck's beats above yours. Press again for the waveform. **UTILITY: PHASE METER** turns it off. |
+
+While linked, the first **INFO** page shows `SYNC`, `MASTR` or `OFF` below the BPM, a `!` when the key mixes with the master's track, and `<`, `x` or `>` for how the beats line up.
+
+### Pro DJ Link players
+
+With `--lan`, the drive list also shows the USB sticks and SD cards in Pro DJ Link players on the same network, such as a CDJ-2000 or XDJ-1000 ([setup](https://github.com/FruityLemonade/USBdjLink#browse-a-lan-players-stick)). This has only been tested with a simulated player so far.
+
+[How USBdjLink works](https://github.com/FruityLemonade/USBdjLink/blob/main/docs/how-it-works.md) explains the whole path, and [docs/usbb-link-firmware.md](docs/usbb-link-firmware.md) the firmware side.
 
 ## exFAT USB support
 
-This repository includes an [exFAT mod](mods/exfat/README.md) for browsing, playing and writing to exFAT media. Normal builds since **1.61** and development builds since **1.60** include it, with support for clusters over 64 KB (common above 32 GB) and the fix for the freeze in development 1.51. Those larger sticks have only been tried in the emulator so far. The mod is also available through the emulator project’s CLI. Install firmware updates from a FAT32 stick.
+Both builds browse, play from and save to exFAT sticks (MBR, GPT or unpartitioned), as on FAT32. Two things to know:
+
+- **Firmware updates still need a FAT32 stick.**
+- **Large sticks:** clusters over 64 KB, common above 32 GB, are supported but have only been tried in the emulator so far. If you use one, [tell us how it goes](https://github.com/FruityLemonade/cdj-850-mods/issues/new).
+
+Development build 1.51 and older could freeze the deck with an exFAT stick. If you still run one of those, update first. Details are in the [mod README](mods/exfat/README.md).
 
 ## Going back to stock firmware
 
-Install Pioneer's original v1.13 `C850MAIN.UPD` with the USB update procedure above. It installs over a patched deck as it is: there is nothing to patch, relabel or rename.
+Install Pioneer's original v1.13 `C850MAIN.UPD` the same way. It goes straight over a patched deck: there's nothing to patch or rename.
 
 ## Feedback
 
-Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-850-mods/issues/new). Reports from real decks are the most useful, above all for the parts marked as only run in the emulator: say what VERSION No. shows, the file type and the USB stick.
+Found a bug or missing a feature? [Open an issue](https://github.com/FruityLemonade/cdj-850-mods/issues/new) and say what **VERSION No.** shows, the file type and the USB stick. Reports from real decks help most, "works on my deck" included.
 
 ## How the patcher works
 
@@ -185,9 +252,15 @@ The browser checks the SHA-256 of your file to make sure it is the original v1.1
 
 Want to help? [CONTRIBUTING.md](CONTRIBUTING.md) explains where things go and what a pull request needs.
 
-This repository holds the mod sources for the CDJ-850 (`mods/`: one folder per mod, plus the patching framework `sigpatch.py`, `patch_main.py`, `patch_update.py`, `validate.py`, `payloadbuild.py`, the loader and the shared payload code), their tests (`tests/`), the design notes (`docs/`, start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md)) and the browser patcher (`patcher.py`, `build.py`, `web/`; the builds and the feature list the site shows are in `patcher.py`). CDJ-350 mods are no longer maintained here and now live in [FruityLemonade/cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods). The [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator) is where the mods are tried out; this repository needs it only for the live tests.
+| Path | What's in it |
+|---|---|
+| `mods/` | One folder per mod, plus the patching framework, the loader and the shared payload code |
+| `patcher.py`, `build.py`, `web/` | The browser patcher. The builds and the feature list the site shows are in `patcher.py` |
+| `tests/` | The tests, see [below](#tests) |
+| `docs/` | Design notes. Start with [docs/mods.md](docs/mods.md) and [docs/cdj850-modding.md](docs/cdj850-modding.md) |
+| `vendor/` | Emulator code the mods import. Don't edit it by hand: `sync_vendor.py` replaces it, and `vendor/UPSTREAM` names the emulator commit |
 
-`vendor/` holds copies of emulator code the mods import: `launcher/`, `models/` and `scripts/firmware/`. Do not edit it by hand: `sync_vendor.py` replaces it, and `vendor/UPSTREAM` names the emulator commit.
+The mods are tried out in the [CDJ-850 emulator](https://github.com/FruityLemonade/cdj-850-emulator). This repository needs it only for the live tests.
 
 ### Releasing a build
 
@@ -220,7 +293,7 @@ CDJ_EMULATOR=/path/to/cdj-850-emulator python3 -m pytest tests
 
 ### Building the patcher site
 
-Build the SH-2A toolchain once, or put the `sh-elf-*` tools on your PATH, or point `CDJ850_SH_ELF` at the toolchain prefix, for example `/opt/sh-elf/bin/sh-elf-`.
+Build the SH-2A toolchain once with the first command below. If you already have one, put its `sh-elf-*` tools on your PATH or point `CDJ850_SH_ELF` at the prefix, for example `/opt/sh-elf/bin/sh-elf-`.
 
 ```sh
 tools/sh_elf_toolchain.sh
@@ -231,7 +304,7 @@ python3 -m http.server 8000 --directory dist
 
 Open `http://localhost:8000/`. The build compiles the mod payloads for each build using the existing compiler driver. It needs no firmware file. `patcher.zip` keeps the layout the browser expects: `launcher/`, `models/`, `mods/` and `scripts/firmware/` side by side, with `mods/` taken from this repository and the rest from `vendor/`. GitHub Pages serves the static build from the `gh-pages` branch.
 
-The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour and commits any change to `vendor/`, then rebuilds the payloads (with the toolchain built from `tools/sh_elf_toolchain.sh`, cached) and publishes the site; a push to `main` rebuilds it as well. A CDJ-850 mod in `mods/` shows up as a warning in `sync_vendor.py` until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `LINK`, `KNOWN_ISSUES` or `UNTESTED`) in `patcher.py`, the browser adapter, or to `NOT_OFFERED` in `sync_vendor.py`. Give it an entry in `FEATURES` there too, which is what the site shows (or in `UNLISTED`); the [site guide](docs/site-guide.md) has the steps, the wording and the look. See [LICENSE](LICENSE). The site's typeface, [Archivo](https://github.com/Omnibus-Type/Archivo), is under the SIL Open Font License (`web/archivo-LICENSE.txt`).
+The [pages workflow](.github/workflows/pages.yml) checks the emulator's `main` branch every hour and commits any change to `vendor/`, then rebuilds the payloads (with the toolchain built from `tools/sh_elf_toolchain.sh`, cached) and publishes the site; a push to `main` rebuilds it as well. A CDJ-850 mod in `mods/` shows up as a warning in `sync_vendor.py` until it is added to one of the build lists (`ALWAYS_ON`, `SWITCHABLE`, `LINK`, `KNOWN_ISSUES` or `UNTESTED`) in `patcher.py`, the browser adapter, or to `NOT_OFFERED` in `sync_vendor.py`. Give it an entry in `FEATURES` there too, which is what the site shows (or in `UNLISTED`); the [site guide](docs/site-guide.md) has the steps, the wording and the look.
 
 ### USB link firmware
 
@@ -250,7 +323,13 @@ For local development, run `npx wrangler dev --config counter/wrangler.toml --va
 ## Related projects
 
 | Project | What it is |
-| --- | --- |
-| [USBdjLink](https://github.com/FruityLemonade/USBdjLink) | The computer-side bridge for the USB link: play rekordbox exports from a computer on CDJ-850s over the rear USB-B port |
-| [cdj-850-emulator](https://github.com/FruityLemonade/cdj-850-emulator) | Emulator for the CDJ-850, CDJ-350 and CDJ-400, where the mods are developed and tested |
-| [cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods) | The CDJ-350 mods and browser patcher (maintained separately; no longer kept in this repository) |
+|---|---|
+| [cdj-350-mods](https://github.com/FruityLemonade/cdj-350-mods) | The CDJ-350 mods and [their patcher](https://fruitylemonade.github.io/cdj-350-mods/), developed separately |
+| [USBdjLink](https://github.com/FruityLemonade/USBdjLink) | The computer app for the USB link |
+| [cdj-850-emulator](https://github.com/FruityLemonade/cdj-850-emulator) | Emulator for the CDJ-850, CDJ-350 and CDJ-400, where the mods are developed and tried out |
+
+## Credits and license
+
+Thanks to [irvingjrrr-debug](https://github.com/irvingjrrr-debug/cdjs-350-mod), whose CDJ-350 mods led to the fixes for sorting, loops and Beat Jump, and to the BPM, key and key matches in the track lists.
+
+Licensed under [GPL-2.0-or-later](LICENSE). The site's typeface, [Archivo](https://github.com/Omnibus-Type/Archivo), is under the SIL Open Font License (`web/archivo-LICENSE.txt`).
