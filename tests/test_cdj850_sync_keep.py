@@ -149,7 +149,7 @@ def test_the_sync_combo_switches_off_and_on(deck, mode):
     deck.run(GRANTED | BPM)
     deck.fader(PITCH + 5)
     deck.run(LINK | BPM)
-    assert deck.state == OFF and text(deck) == "FADER ACTIVE"
+    assert deck.state == OFF and text(deck) == ""
 
 
 def test_a_playing_deck_left_with_sync_on_follows_on_a_press(deck):
@@ -167,7 +167,7 @@ def test_a_playing_deck_left_with_sync_on_follows_on_a_press(deck):
     assert deck.state == PICKUP
     deck.key(K1_TEMPO)
     deck.run(LINK)                          # nothing plays: off
-    assert not deck.wanted and text(deck) == "SYNC OFF"
+    assert not deck.wanted and text(deck) == ""
 
 
 @pytest.mark.parametrize("mode", [BEAT, TEMPO])
@@ -227,7 +227,7 @@ def test_a_track_that_cannot_sync_waits_and_the_next_one_can(deck, why):
         deck.mem.write(tq.BASE_TENTHS, b"\0\0")
     deck.cue()
     deck.run(GRANTED | far, 2000)
-    assert deck.state == ARMED and text(deck) == ("NO BEAT GRID" if why == "grid" else "OUT OF RANGE")
+    assert deck.state == ARMED and text(deck) == ""
     deck.play()
     deck.run(GRANTED | far, 2000)
     assert deck.state == PICKUP and deck.wanted
@@ -259,10 +259,10 @@ def test_the_master_follows_with_its_next_track(deck):
     follow(deck)
     deck.run(MASTER | BPM, 100)
     assert deck.get("usbb_sync_master") and deck.state == PICKUP and deck.wanted
-    for wanted, shown in ((0, "SYNC OFF"), (1, "BEAT SYNC ON")):
+    for wanted in (0, 1):
         deck.key(K1_TEMPO)                  # sets what the next track does
         deck.run(MASTER | BPM)
-        assert deck.wanted == wanted and text(deck) == shown
+        assert deck.wanted == wanted and text(deck) == ""
     deck.cue(LOADING)
     deck.track(2)
     deck.run(LINK | BPM, 600)
@@ -278,18 +278,18 @@ def test_claim_is_sent_until_the_role_arrives(deck):
     deck.run(GRANTED | BPM, 50)
     assert deck.flags & CLAIM
     deck.run(MASTER | BPM)
-    assert not deck.flags & CLAIM and text(deck) == "SYNC MASTER"
+    assert not deck.flags & CLAIM and text(deck) == ""
     assert deck.state == PICKUP and deck.pitch() == PITCH
 
 
 def test_claim_refusals(deck):
     deck.key(K1_MASTER_TEMPO)
     deck.run(LINK | BPM, 1100)              # an older bridge, or a master on the LAN
-    assert not deck.flags & CLAIM and text(deck) == "MASTER REFUSED"
+    assert not deck.flags & CLAIM and text(deck) == ""
     deck.cue()
     deck.key(K1_MASTER_TEMPO)
     deck.run(LINK | BPM)
-    assert not deck.flags & CLAIM and text(deck) == "NOT PLAYING"
+    assert not deck.flags & CLAIM and text(deck) == ""
 
 
 def test_the_combo_on_the_master_passes_the_role_on(deck):
@@ -302,7 +302,7 @@ def test_the_combo_on_the_master_passes_the_role_on(deck):
     deck.run(MASTER, 100)                   # nobody to pass it to
     deck.key(K1_MASTER_TEMPO)
     deck.run(MASTER, 1100)
-    assert not deck.flags & YIELD and text(deck) == "NO PLAYING PEER"
+    assert not deck.flags & YIELD and text(deck) == ""
 
 
 @pytest.mark.parametrize("mode", [BEAT, TEMPO])
@@ -360,4 +360,4 @@ def test_master_nudge_switches_playing_follower_to_tempo_sync(deck):
     assert deck.state == FOLLOWING and deck.beat
     deck.play()
     deck.run(GRANTED | BPM | MASTER_NUDGE, 20)
-    assert deck.state == FOLLOWING and not deck.beat and text(deck) == "TEMPO SYNC ON"
+    assert deck.state == FOLLOWING and not deck.beat and text(deck) == ""

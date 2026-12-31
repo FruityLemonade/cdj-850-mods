@@ -3,6 +3,9 @@
 #include "phase_meter.h"
 #include "tempo_sync.h"
 
+/* Sync status is shown permanently on INFO page 1; don't flash banners over it. */
+#define c850_ui_flash(msg) ((void)(msg))
+
 enum { TEMPO_OFF, TEMPO_ARMED, TEMPO_FOLLOWING, TEMPO_PICKUP };
 #define TEMPO_GRACE_MS 1500u
 /* Shorter gaps in playback (a Hot Cue that has to buffer) are not a stop. */
