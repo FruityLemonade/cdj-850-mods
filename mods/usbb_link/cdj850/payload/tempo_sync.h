@@ -13,6 +13,7 @@
 #define TEMPO_REF_BEAT_CONTROL 0x20000u
 #define TEMPO_REF_REVISION 0x40000u
 #define TEMPO_REF_OFFER_BEAT 0x80000u /* an offered follower role is Beat Sync */
+#define TEMPO_REF_MASTER_NUDGE 0x100000u /* master nudged its jog rim: drop to Tempo Sync */
 
 #define TEMPO_FLAGS_REQUESTED 1u
 #define TEMPO_FLAGS_BEAT_SYNC 2u
@@ -20,6 +21,7 @@
 #define TEMPO_FLAGS_PLAYING 8u
 #define TEMPO_FLAGS_CLAIM 16u /* BEAT SELECT + MASTER TEMPO: this deck wants to be the master */
 #define TEMPO_FLAGS_YIELD 32u /* the same on the master: another deck is to be the master */
+#define TEMPO_FLAGS_NUDGE 64u /* master jog rim nudged: followers drop to Tempo Sync */
 #define USBB_LOADED_TRACK C850_U16(0x0C7F6484) /* USB track number */
 
 void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase);

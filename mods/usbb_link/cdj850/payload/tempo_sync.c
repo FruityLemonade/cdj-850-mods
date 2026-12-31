@@ -68,14 +68,15 @@ volatile u32 usbb_beat_jumps;
  * jump leaves of it, so the next track starts in Beat Sync again. */
 volatile u32 usbb_sync_wanted;
 volatile u32 usbb_master_claims;
-static u8 master_pending, claiming, yielding, offer_ready;
+static u8 master_pending, claiming, yielding, offer_ready, master_nudged;
 /* TEMPO_ARMED by the kept setting, not by a key: it waits quietly while the
  * deck is stopped, and gives up rather than bend a track that is playing. */
 static u8 auto_armed, auto_told;
 static u8 pitch_held;                /* TEMPO_ARMED, still at the pitch sync left */
 static u8 track_changed;
 static u16 sync_track;
-static u32 claim_at, armed_at, requested_at, playing_at, stopped_at;
+static u32 claim_at, armed_at, requested_at, playing_at, stopped_at, master_nudge_at;
+#define TEMPO_NUDGE_HOLD_MS 250u
 
 /* Phase moved on purpose (snap, queued start, pause, new master). */
 static void forget_beat_anchor(void)
@@ -117,6 +118,8 @@ unsigned usbb_tempo_flags(void)
         flags |= TEMPO_FLAGS_CLAIM;
     if (yielding)
         flags |= TEMPO_FLAGS_YIELD;
+    if (usbb_sync_master && master_nudged)
+        flags |= TEMPO_FLAGS_NUDGE;
     return flags;
 }
 
@@ -572,7 +575,7 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
         usbb_sync_master = 0;
         set_beat_sync(0);
         usbb_beat_bend = 0;
-        pitch_held = auto_armed = claiming = yielding = offer_ready = 0;
+        pitch_held = auto_armed = claiming = yielding = offer_ready = master_nudged = 0;
         if (toggle || master_key)
             c850_ui_flash("BPM LOCK ACTIVE");
         return;
@@ -590,12 +593,19 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
             (TEMPO_REF_BEAT_CONTROL | TEMPO_REF_MASTER)) {
         if (!usbb_sync_master) {
             usbb_sync_master = 1;
+            master_nudged = 0;
             if (usbb_tempo_requested()) {
                 /* Hold the master's tempo, not a phase correction on top. */
                 if (usbb_tempo_state == TEMPO_FOLLOWING)
                     usbb_tempo_applied_pitch = nominal_pitch;
                 release_pitch("SYNC MASTER");
             }
+        }
+        if (jog_moved && !C850_JOG_TOUCHED && !C850_AUDIO_REVERSE) {
+            master_nudged = 1;
+            master_nudge_at = now;
+        } else if (master_nudged && now - master_nudge_at >= TEMPO_NUDGE_HOLD_MS) {
+            master_nudged = 0;
         }
         if (toggle) {
             /* How this deck follows once it is no longer the master. */
@@ -617,6 +627,7 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
     }
     usbb_sync_master = 0;
     yielding = 0;
+    master_nudged = 0;
     if (master_key || claiming)
         claim_tick(master_key, playing, reference);
     if (usbb_tempo_requested()) {
@@ -686,8 +697,9 @@ void usbb_tempo_tick(int mounted, u32 reference, u32 peer_phase)
         release_pitch("PEER SYNC ON");
         return;
     }
-    if (beat_enabled && usbb_tempo_state == TEMPO_FOLLOWING && jog_moved &&
-        playing && !C850_JOG_TOUCHED && !C850_AUDIO_REVERSE) {
+    if (beat_enabled && usbb_tempo_state == TEMPO_FOLLOWING && playing &&
+        ((reference & TEMPO_REF_MASTER_NUDGE) ||
+         (jog_moved && !C850_JOG_TOUCHED && !C850_AUDIO_REVERSE))) {
         /* Let the stock jog bend set the new phase while retaining live BPM sync. */
         leave_beat_sync();
     }

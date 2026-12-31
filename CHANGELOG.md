@@ -2,6 +2,16 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.77 Development build, 2026-12-31
+
+- Everything in normal build 1.76: nudging the jog on the sync master switches playing Beat Sync followers to Tempo Sync so they no longer chase the master's nudge. Needs USBdjLink 0.4.1 and this build on both decks.
+- This has only been tried in the emulator so far.
+
+## 1.76 Normal build, 2026-12-31
+
+- Nudging the jog on the sync master now switches playing Beat Sync followers to Tempo Sync instead of pulling their phase along with the master. Needs USBdjLink 0.4.1 and this build (or development 1.77) on both decks.
+- This has only been tried in the emulator so far.
+
 ## 1.75 Development build, 2026-12-30
 
 - Shorter pause at the start and end of scrolling track titles (1 s instead of 1.5 s).

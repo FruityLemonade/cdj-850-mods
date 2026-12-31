@@ -139,8 +139,9 @@ enum {
     REQ_HELLO = 0x5BC0, REQ_STATE = 0x5DC0, STATE_BYTES = 64, REQ_GET_DESCRIPTOR = 0x0680, REQ_GET_INTERFACE = 0x0A81,
     REQ_SET_INTERFACE = 0x0B01, REQ_CLEAR_EP_FEATURE = 0x0102,
     REQ_PHASE = 0x5EC0, PHASE_BYTES = 16, TEMPO_BYTES = 20, BEAT_CONTROL_BYTES = 24,
+    NUDGE_CONTROL_BYTES = 28,
     PHASE_CAPABILITY = 1, TEMPO_CAPABILITY = 2, BEAT_CONTROL_CAPABILITY = 4,
-    PERSIST_CAPABILITY = 8, KEY_CAPABILITY = 32,
+    PERSIST_CAPABILITY = 8, KEY_CAPABILITY = 32, NUDGE_CAPABILITY = 64,
     REQ_KEY = 0x60C0, KEY_BYTES = 16, KEY_HOLD_MS = 3000,
     HELLO_BYTES = 64, EP0_PACKET = 64,
     VALID = 0x0008, CTSQ_MASK = 7, DVSQ_MASK = 0x70, CONFIGURED = 0x30, VBUS_PRESENT = 0x80,
@@ -663,7 +664,7 @@ static void serve_hello(u32 session)
     p[5] = IN_EP;
     p[6] = OUT_EP;
     p[7] = PHASE_CAPABILITY | TEMPO_CAPABILITY | BEAT_CONTROL_CAPABILITY |
-           PERSIST_CAPABILITY | KEY_CAPABILITY;
+           PERSIST_CAPABILITY | KEY_CAPABILITY | NUDGE_CAPABILITY;
     usbb_link_hellos++;
     if (host_ready && host_session != session) {
         lost_host = 1;
@@ -720,7 +721,7 @@ static void ack(void)
 /* EP0 IN 0xC0/0x5D: the link's state for the computer's log, read when a
  * transfer stalls. Big-endian words; changes nothing. */
 static u8 state_pkt[STATE_BYTES] __attribute__((aligned(4)));
-static u8 phase_pkt[BEAT_CONTROL_BYTES] __attribute__((aligned(4)));
+static u8 phase_pkt[NUDGE_CONTROL_BYTES] __attribute__((aligned(4)));
 
 static void serve_phase(u32 value, u32 index, unsigned length)
 {
@@ -736,16 +737,20 @@ static void serve_phase(u32 value, u32 index, unsigned length)
         period = bpm ? (1500000u + bpm / 2u) / bpm : 0;
         if (mounted)
             tempo_reference = TEMPO_REF_SUPPORTED | index;
-        if (length == BEAT_CONTROL_BYTES) {
+        if (length >= BEAT_CONTROL_BYTES) {
             if (mounted) {
                 tempo_reference |= TEMPO_REF_BEAT_CONTROL;
                 if (value & 0x1000u)
                     tempo_reference |= TEMPO_REF_REVISION;
                 if (value & 0x8000u)
                     tempo_reference |= TEMPO_REF_OFFER_BEAT;
+                if (length == NUDGE_CONTROL_BYTES && (value & 0x4000u))
+                    tempo_reference |= TEMPO_REF_MASTER_NUDGE;
             }
             flags = phase_local_flags;
             put32(phase_pkt + 20, mounted ? phase_local_track : 0);
+            if (length == NUDGE_CONTROL_BYTES)
+                put32(phase_pkt + 24, 0);
         }
         put32(phase_pkt + 16, mounted ? flags << 16 | phase_local_bpm : 0);
     }
@@ -804,7 +809,8 @@ u32 usbb_tempo_reference(u32 *peer_phase)
     if (age > PHASE_MAX_AGE_MS)
         /* A missed poll invalidates timing. The role lasts until the next
          * control report or detach. Legacy replies used a single lease. */
-        return reference & TEMPO_REF_BEAT_CONTROL ? reference & ~TEMPO_REF_BPM_MASK : 0;
+        return reference & TEMPO_REF_BEAT_CONTROL ?
+               reference & ~(TEMPO_REF_BPM_MASK | TEMPO_REF_MASTER_NUDGE) : 0;
     if (clock) {
         u32 period = clock & 0xFFFFu;
         u32 phase = ((clock >> 16) + age * PHASE_BEAT / period) & PHASE_MASK;
@@ -894,7 +900,8 @@ static int link_setup(int configured)
     if (request == REQ_PHASE && link_active()) {
         INTSTS0 = (u16)~(CTRT | VALID);
         if (configured && host_ready &&
-            (length == PHASE_BYTES || length == TEMPO_BYTES || length == BEAT_CONTROL_BYTES))
+            (length == PHASE_BYTES || length == TEMPO_BYTES ||
+             length == BEAT_CONTROL_BYTES || length == NUDGE_CONTROL_BYTES))
             serve_phase(value, index, length);
         else
             DCPCTR = PID_STALL;

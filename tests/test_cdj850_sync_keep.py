@@ -339,3 +339,25 @@ def test_the_pc_led_marks_the_master(deck, reference, playing, link, lit):
         deck.mem.write(0x0C9D0AE9, bytes([stock]))
         assert tq._call(deck.p, deck.mem, "c850_ui_leds") == 7
         assert deck.mem.read(0x0C9D0AE9, 1)[0] == stock | (4 if lit else 0)
+
+
+def test_master_nudge_switches_playing_follower_to_tempo_sync(deck):
+    NUDGE_FLAG, MASTER_NUDGE = 64, 0x100000
+    deck.run(MASTER | BPM, 50)
+    assert not deck.flags & NUDGE_FLAG
+    deck.mem.write(0x0CE6C988, struct.pack(">H", deck.mem.u16(0x0CE6C988) + 64))
+    deck.run(MASTER | BPM, 20)
+    assert deck.flags & NUDGE_FLAG
+    deck.run(MASTER | BPM, 300)
+    assert not deck.flags & NUDGE_FLAG
+
+    # A cued follower keeps Beat Sync; a playing one drops to Tempo Sync.
+    deck.cue()
+    deck.key(K1_TEMPO)
+    deck.run(GRANTED | BPM, 50)
+    assert deck.state == FOLLOWING and deck.beat
+    deck.run(GRANTED | BPM | MASTER_NUDGE, 20)
+    assert deck.state == FOLLOWING and deck.beat
+    deck.play()
+    deck.run(GRANTED | BPM | MASTER_NUDGE, 20)
+    assert deck.state == FOLLOWING and not deck.beat and text(deck) == "TEMPO SYNC ON"
