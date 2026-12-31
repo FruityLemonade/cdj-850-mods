@@ -1208,10 +1208,15 @@ void waveform_rotary_hook(u32 *regs, u32 *sp)
     if (st < 2u || st >= 10u)
         return;
 
+    dir_p = (volatile s8 *)((u8 *)sp + 0x1c);
+    if (C850_INFO_CURSOR == 2u && *dir_p == 0 && C850_INFO_COUNT > 2u) {
+        /* One CCW click from INFO page 2 (Phase Meter) back to page 1 row 0. */
+        C850_INFO_CURSOR = 1u;
+        return;
+    }
     if (C850_INFO_CURSOR != 0u)
         return;
 
-    dir_p = (volatile s8 *)((u8 *)sp + 0x1c);
     if (*dir_p == 0) {
         if (waveform_zoom < WF_ZOOM_OVERVIEW) {
             waveform_zoom++;
@@ -1224,6 +1229,9 @@ void waveform_rotary_hook(u32 *regs, u32 *sp)
             wf_force_redraw = 1;
             waveform_rotary_events++;
             *dir_p = 0;
+        } else if (C850_INFO_COUNT > 2u) {
+            /* Skip row 2 on page 1 so one CW click reaches page 2 (Phase Meter). */
+            C850_INFO_CURSOR = 1u;
         }
     }
 }
