@@ -198,6 +198,9 @@ u32 usbb_beat_clock(void)
 
 enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8, CENTER_COL = 50 };
 #define PM_BLANK1      0xADu
+/* The panel starts a text row at column 8 of the title view, and at 1 without
+ * the icon column. The strips below start at 0 (panel_probe video). */
+#define TEXT_START     1u
 #define TX_FRAME(i) ((volatile u8 *)(0x0C9D07D0u + (i) * 16u))
 #define TX_LAST        C850_U32(0x0C9D0AC0)
 #define TX_TEXT_LAST   C850_U8(0x0C9D0B15)
@@ -259,12 +262,12 @@ static void pm_row(int r, u8 type, const char *text)
     row[4] = (u8)n;
 }
 
-/* Draw master/peer beats on a text row: 'T' for downbeats (width 6, stem at +2),
+/* Draw master/peer beats on a text row, in the strips' columns: 'T' for downbeats (width 6, stem at +2),
  * '|' for beats (width 2), plus a '|' center marker at CENTER_COL. */
 static void pm_row_beats(int r, u32 clock)
 {
     u8 m_left[DISPLAY_BEATS + 1], m_ch[DISPLAY_BEATS + 1], m_width[DISPLAY_BEATS + 1];
-    unsigned count = 0, i, j, x = 0, n = 0;
+    unsigned count = 0, i, j, x = TEXT_START, n = 0;
     int center_covered = 0;
     char buf[96];
 
@@ -274,11 +277,11 @@ static void pm_row_beats(int r, u32 clock)
             int downbeat = i % (PHASE_BAR / PHASE_BEAT) == 0;
             u8 left, ch, width;
 
-            if (downbeat && col >= 2u && col <= 96u) {
+            if (downbeat && col >= TEXT_START + 2u && col <= 96u) {
                 left = (u8)(col - 2u);
                 ch = 'T';
                 width = 6u;
-            } else if (col <= 98u) {
+            } else if (col >= TEXT_START && col <= 98u) {
                 left = (u8)col;
                 ch = '|';
                 width = 2u;
