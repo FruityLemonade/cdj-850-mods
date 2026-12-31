@@ -11,7 +11,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="web/phase-still.webp">
-    <img src="web/phase.webp" alt="Deck display with the phase meter: this deck's beats scroll along the bottom row, the linked deck's beats on the red strip below it" width="400">
+    <img src="web/phase.webp" alt="Deck display with the phase meter: the linked deck's beats scroll above this deck's, past a mark in the center" width="400">
   </picture>
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-zoom-still.webp">
@@ -132,9 +132,9 @@ Only **UTILITY** menu settings are saved to `PIONEER/MODSET.DAT` on the USB stic
     <td valign="top" width="33%">
       <picture>
         <source media="(prefers-reduced-motion: reduce)" srcset="web/clip-sort-still.webp">
-        <img src="web/clip-sort.webp" alt="Deck display with the track list, first sorted by BPM and then by key, and a star in front of the track that was played" width="280">
+        <img src="web/clip-sort.webp" alt="Deck display with the track list and its BPM and key columns, sorted by BPM and then by key, with a star in front of the track that was played" width="280">
       </picture><br>
-      <b>Sorted tracks.</b> By BPM or key. The star marks what you've played.
+      <b>Track lists.</b> BPM and key at the right, sorted by either. The star marks what you've played.
     </td>
     <td valign="top" width="33%">
       <picture>

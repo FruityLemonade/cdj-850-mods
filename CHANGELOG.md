@@ -29,7 +29,7 @@ INFO screen and phase meter:
 - New layout: the title scrolls, with the exact BPM beside it. Below are the rating, the key (with a `!` when it mixes with the master's track), and a countdown to the next memory cue in bars and beats.
 - In USB link mode, the space below the BPM shows SYNC, MASTR or OFF, and a small meter shows which way you're off the other deck. The sync messages that covered the screen are gone.
 - Press the rotary selector in the waveform view to open the phase meter, and press it again to go back. Turning it only changes the zoom.
-- New phase meter: the master's beats above yours, with a center mark through all rows.
+- New phase meter: the other deck's beats above yours, with a center mark through all rows.
 
 Two decks on the USB link, with USBdjLink 0.4.1 and this build (or development 1.66) on both:
 
