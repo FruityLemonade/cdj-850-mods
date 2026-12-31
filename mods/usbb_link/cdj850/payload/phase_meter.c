@@ -198,9 +198,9 @@ u32 usbb_beat_clock(void)
 
 enum { MODE_TITLE = 10, MODE_INFO = 11, COLUMNS = 100, DISPLAY_BEATS = 8, CENTER_COL = 50 };
 #define PM_BLANK1      0xADu
-/* The panel starts a text row at column 8 of the title view, and at 1 without
- * the icon column. The strips below start at 0 (panel_probe video). */
-#define TEXT_START     1u
+/* Without the icon column the panel centers a text row of the title view: a row
+ * of 32 dots starts at column 34 (photo of a CDJ-850). Only one that fills all
+ * 100 dots starts at column 0, where the strips below start. */
 #define TX_FRAME(i) ((volatile u8 *)(0x0C9D07D0u + (i) * 16u))
 #define TX_LAST        C850_U32(0x0C9D0AC0)
 #define TX_TEXT_LAST   C850_U8(0x0C9D0B15)
@@ -267,7 +267,7 @@ static void pm_row(int r, u8 type, const char *text)
 static void pm_row_beats(int r, u32 clock)
 {
     u8 m_left[DISPLAY_BEATS + 1], m_ch[DISPLAY_BEATS + 1], m_width[DISPLAY_BEATS + 1];
-    unsigned count = 0, i, j, x = TEXT_START, n = 0;
+    unsigned count = 0, i, j, x = 0, n = 0;
     int center_covered = 0;
     char buf[96];
 
@@ -277,11 +277,11 @@ static void pm_row_beats(int r, u32 clock)
             int downbeat = i % (PHASE_BAR / PHASE_BEAT) == 0;
             u8 left, ch, width;
 
-            if (downbeat && col >= TEXT_START + 2u && col <= 96u) {
+            if (downbeat && col >= 2u && col <= 96u) {
                 left = (u8)(col - 2u);
                 ch = 'T';
                 width = 6u;
-            } else if (col >= TEXT_START && col <= 98u) {
+            } else if (col <= 98u) {
                 left = (u8)col;
                 ch = '|';
                 width = 2u;
@@ -332,6 +332,11 @@ static void pm_row_beats(int r, u32 clock)
         buf[n++] = (char)m_ch[i];
         x += m_width[i];
     }
+    /* Fill the row, ending in a character of its own and not in a space. */
+    for (; x + 3u < COLUMNS && n + 2u < sizeof(buf); x += 3u)
+        buf[n++] = ' ';
+    for (; x < COLUMNS && n + 2u < sizeof(buf); x++)
+        buf[n++] = (char)PM_BLANK1;
     buf[n] = 0;
     pm_row(r, 0, buf);
 }

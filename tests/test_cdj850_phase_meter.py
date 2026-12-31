@@ -93,9 +93,10 @@ def _row_text(mem, r):
 
 def _advance_positions(text):
     """Return list of (x, byte) for non-space glyphs using CDJ-850 font advances.
-    x is the strips' column: without the icon column the panel starts text at 1."""
+    x is the strips' column, as long as the row fills all 100 dots: the panel
+    centers a shorter one."""
     widths = {ord(" "): 3, 0xAD: 1, ord("|"): 2, ord("T"): 6}
-    x = 1
+    x = 0
     marks = []
     for b in text:
         if b not in (ord(" "), 0xAD):
@@ -133,7 +134,7 @@ def test_type2_phase_meter_layout():
     # Row 1 has only the center '|' marker at col 50 when no peer is playing
     marks, total_x = _advance_positions(_row_text(m.mem, 1))
     assert marks == [(50, ord("|"))]
-    assert total_x <= 99
+    assert total_x == 100
 
     # Now drive a playing peer at phase 0 (downbeat at col 50) through usbb_phase_display
     m.mem.write(m.sym("host_ready"), struct.pack(">I", 1))
@@ -142,7 +143,7 @@ def test_type2_phase_meter_layout():
     m.show(MOUNTED)
     assert _row_text(m.mem, 0).decode("ascii") == "YOU / PEER"
     marks, total_x = _advance_positions(_row_text(m.mem, 1))
-    assert total_x <= 99
+    assert total_x == 100
     # Downbeat at col 50 is 'T' (left=48, stem at 50); regular beats are '|'
     assert (48, ord("T")) in marks
     assert any(b == ord("|") for _, b in marks)

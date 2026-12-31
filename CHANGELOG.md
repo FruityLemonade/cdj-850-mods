@@ -2,6 +2,18 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.81 Development build, 2026-12-31
+
+- Everything in normal build 1.80.
+- This has only been tried in the emulator so far.
+
+## 1.80 Normal build, 2026-12-31
+
+- The phase meter's top row was still off center: the display centers a row that doesn't fill it, and this one didn't. It is now always full, so its beats and center mark stand above those of the row below. This replaces the attempt in 1.78.
+- The second row of the INFO screen starts at the left edge again. While a track without `SYNC` or `MASTR` was loaded, it sat in the middle.
+- Tracks that would not load over the USB link with `E-8306` need a newer USBdjLink, not this build.
+- This has only been tried in the emulator so far.
+
 ## 1.79 Development build, 2026-12-31
 
 - Everything in normal build 1.78.

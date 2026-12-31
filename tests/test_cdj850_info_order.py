@@ -290,17 +290,26 @@ def _screen_mem(p, items, mode=10, key="Am", bpm100=12823, bpm_ok=1, pitch=0,
     return mem
 
 
+def _filled(text):
+    """A row without the blanks that fill it up. They must fill all 100 dots:
+    the panel centers a shorter row."""
+    if text.endswith("\xad"):
+        assert _dots(text) == 100, repr(text)
+        return text.rstrip(" \xad")
+    return text
+
+
 def _row(mem, r):
-    rec = mem.read(ROWS + r * 0x105, 0x50)
-    return rec[1], rec[5:5 + rec[4]].decode("latin-1")
+    rec = mem.read(ROWS + r * 0x105, 0x70)
+    return rec[1], _filled(rec[5:5 + rec[4]].decode("latin-1"))
 
 
 def _src(mem, r):
-    return mem.read(SOURCES + r * 0x100, 0x40).split(b"\0")[0].decode("latin-1")
+    return _filled(mem.read(SOURCES + r * 0x100, 0x70).split(b"\0")[0].decode("latin-1"))
 
 
-def _dots_before_last_pipe(s):
-    """Dot offset of the rightmost '|' in a panel-encoded row string."""
+def _dots(s):
+    """Width of a panel-encoded string in dots."""
     cap = [6, 4, 4, 4, 4, 3, 3, 4, 4, 2, 5, 4, 4, 4, 5, 4,
            4, 5, 4, 3, 4, 4, 4, 4, 4, 4, 4, 3, 3, 0, 0, 0]
     def adv(c):
@@ -318,9 +327,14 @@ def _dots_before_last_pipe(s):
         if c in (ord("<"), ord(">"), ord("c"), ord("j"), ord("k"), ord("~"), 0x06, 0x07):
             return 5
         return 6
+    return sum(adv(ord(ch)) for ch in s)
+
+
+def _dots_before_last_pipe(s):
+    """Dot offset of the rightmost '|' in a panel-encoded row string."""
     idx = s.rfind("|")
     assert idx >= 0, s
-    return sum(adv(ord(ch)) for ch in s[:idx])
+    return _dots(s[:idx])
 
 
 @needs_toolchain
@@ -335,6 +349,7 @@ def test_pass_reorders_and_writes_the_title_row():
     assert attr0 == 0x00 and r0.startswith("GRID128") and r0.endswith("|132.08")
     assert _dots_before_last_pipe(r0) == 65
     assert _row(mem, 1) == (0x00, "3\x81") and _src(mem, 1) == "3\x81"   # Am + 1
+    assert _dots(r0) == 100 and mem.read(ROWS + 0x105 + 4, 1)[0] > 2       # both rows fill the panel
     assert _row(mem, 2) == (0x00, "")
     assert mem.read(0x0C9D0AFD, 1)[0] == 0
     assert (mem.u32(rows), mem.u32(lists)) == (1, 1)
@@ -436,7 +451,7 @@ def test_flush_dividers_scrolling_key_match_nudge_and_sync_badge():
         _, r1 = _row(mem, 1)
         assert r0.startswith("ABC") and r0.endswith("|128.00")
         assert _dots_before_last_pipe(r0) == 65
-        assert r1 == f"5\x04|!12\x81|4:0|{expect_meter}"
+        assert r1 == f"5\x04|!12\x81|4:0|{expect_meter}".rstrip("\xad")
 
     # Big-font SYNC in the right box under BPM, nudge meter stays on the left, divider flush at col 65
     mem.write(payloadbuild.lookup(p.symbols, "usbb_tempo_state"), struct.pack(">I", 2))
@@ -532,8 +547,8 @@ def test_live_info_screens(tmp_path):
         d.q("stop")
         v = {"mode": d.rw(MODE), "list": list(d.dump(RECORDS + 0x851, 8)), "mt": d.rb(MASTER_TEMPO)}
         for r in range(3):
-            rec = d.dump(ROWS + r * 0x105, 0x30)
-            v["r%d" % r] = (rec[1], rec[5:5 + rec[4]].decode("latin1"))
+            rec = d.dump(ROWS + r * 0x105, 0x70)
+            v["r%d" % r] = (rec[1], _filled(rec[5:5 + rec[4]].decode("latin1")))
         d.q("cont")
         return v
 

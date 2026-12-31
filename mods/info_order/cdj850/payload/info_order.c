@@ -412,6 +412,17 @@ static int io_pad_dots(u8 *out, int pos, u32 dots, int limit)
     return pos;
 }
 
+/* Fill a row up to its 100 dots: the panel centers a shorter one. The last blank
+ * is a character of its own, in case the panel drops spaces at the end. */
+static int io_fill_row(u8 *out, int pos, u32 used)
+{
+    if (!pos || used >= IO_ROW_DOTS)
+        return pos;
+    pos = io_pad_dots(out, pos, IO_ROW_DOTS - 1u - used, IO_LINE_MAX - 2);
+    out[pos++] = IO_BLANK1;
+    return pos;
+}
+
 static int io_keys_fit(u32 a, u32 b)
 {
     u32 d;
@@ -540,6 +551,8 @@ static int io_build_row0(u8 *out, u32 rec, u32 x100, int bpm_ok)
             len = io_pad_dots(out, len, IO_RIGHT_COL_DOTS - bdots, IO_LINE_MAX - blen - 1);
         for (i = 0; i < blen && len < IO_LINE_MAX - 1; i++)
             out[len++] = bpm_cell[i];
+    } else {
+        len = io_fill_row(out, len, used);
     }
     out[len] = 0;
     return len;
@@ -705,7 +718,9 @@ static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, 
         len = io_pad_dots(out, len, (IO_RIGHT_COL_DOTS - bdots) / 2u, IO_LINE_MAX - blen - 1);
         for (i = 0; i < blen && len < IO_LINE_MAX - 1; i++)
             out[len++] = badge[i];
+        used = IO_LEFT_COL_DOTS + 2u + (IO_RIGHT_COL_DOTS - bdots) / 2u + bdots;
     }
+    len = io_fill_row(out, len, used);
     out[len] = 0;
     return len;
 }
