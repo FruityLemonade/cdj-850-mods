@@ -2,6 +2,18 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.79 Development build, 2026-12-31
+
+- Everything in normal build 1.78.
+- This has only been tried in the emulator so far.
+
+## 1.78 Normal build, 2026-12-31
+
+- The phase meter's top row was one dot too far right. Its beats and center mark now stand exactly above those of the row below and the red marker.
+- If reading from the computer fails once, the deck asks up to twice more before it gives up on a track with `E-8305`.
+- **HISTORY** no longer shows the same tracks twice on the USB link. A deck uses the shared `HISTORY` that is already on the drive instead of starting its own. Needs USBdjLink 0.4.1.
+- This has only been tried in the emulator so far.
+
 ## 1.77 Development build, 2026-12-31
 
 - Everything in normal build 1.76: master jog nudge drops playing Beat Sync followers to Tempo Sync (needs USBdjLink 0.4.1 on both decks), no more sync status flash banners, rearranged flush-left INFO screen with scrolling title + BPM on row 1 and rating, key (`!` match on link), next-cue `bars:beats`, mini nudge meter (`<`/`x`/`>`), and `SYNC`/`MASTR` under the BPM on row 2, rotary knob press in waveform view toggles the Type 2 Phase Meter (preserving zoom), and scrolling down on Phase Meter opens additional track details.

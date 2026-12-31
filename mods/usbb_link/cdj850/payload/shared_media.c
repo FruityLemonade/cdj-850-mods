@@ -40,6 +40,7 @@ static union {
         u32 count, played[PLAYED_PAGE], revision;
         struct cue_list cues;
         u32 tag_count, tags[TAG_PAGE]; /* track, or track | TAG_REMOVED */
+        u32 history; /* the bridge's HISTORY playlist, 0 while it has none */
     } response;
     u8 bytes[SHARED_MEDIA_BYTES];
 } wire;
@@ -96,6 +97,8 @@ static volatile u32 tag_pending; /* the inbox event being applied */
 /* Only the player task calls the native save/delete handlers. */
 static struct cue_list before, after;
 static int bridge_saves_cue;
+/* The bridge's HISTORY playlist as this deck mounted the drive; -1 not told yet. */
+static volatile u32 mounted_history;
 
 void shared_media_reset(int active)
 {
@@ -112,6 +115,7 @@ void shared_media_reset(int active)
     tag_cursor = tag_in_head = tag_in_tail = tag_tries = tag_wait = 0;
     tagged_count = 0;
     tag_pending = 0;
+    mounted_history = 0xFFFFFFFFu;
     irq_restore(sr);
     if (active) {
         for (i = 0; i < PLAYED_CAPACITY; i++)
@@ -214,6 +218,8 @@ void shared_media_received(void)
         wire.response.tag_count > TAG_PAGE)
         return;
     sr = irq_save();
+    if (mounted_history == 0xFFFFFFFFu)
+        mounted_history = wire.response.history;
     if (count) {
         for (i = 0; i < count; i++) {
             u32 track = wire.response.played[i];
@@ -515,13 +521,31 @@ int usbb_remove_legacy_cue(u32 ctx, u32 path, u32 record)
     return C850_FN(0x0C0BD260, int, (u32, u32, u32))(ctx, path, record);
 }
 
-/* The stock player has just added a play to its own History in the export.
- * That write stays in this deck's overlay; the bridge appends the play to
- * one History for every linked deck and saves it in export.pdb. */
+/* DB message 0x3001, before the first play of a mount: the stock player begins a
+ * HISTORY nnn of its own. Where the bridge's History was on the drive already,
+ * that would be a second one with the same tracks, so the deck uses the
+ * bridge's instead. A deck that mounted before the bridge began one creates it
+ * with the same number and ID: both take the next free ones. */
+u32 usbb_create_history(u32 db, u32 medium)
+{
+    u32 playlist = mounted_history;
+
+    if (medium != HISTORY_USB || !enabled || !playlist || playlist == 0xFFFFFFFFu)
+        return C850_FN(0x0C04F0E4, u32, (u32, u32))(db, medium);
+    C850_U32(db + 0x27ECu + medium * 4u) = playlist;
+    return 0;
+}
+
+/* The bridge appends each play to one History for every linked deck and saves it
+ * in export.pdb. A deck that uses that playlist reads the new row from the drive,
+ * so a row of its own would show the track twice. In a playlist this deck made,
+ * the stock player adds the row, which stays in this deck's overlay. */
 u32 usbb_record_history(u32 playlist, u32 track, u32 medium)
 {
-    u32 result = C850_FN(0x0C085618, u32, (u32, u32, u32))(playlist, track, medium);
+    u32 result = 0;
 
+    if (medium != HISTORY_USB || !enabled || playlist != mounted_history)
+        result = C850_FN(0x0C085618, u32, (u32, u32, u32))(playlist, track, medium);
     if (medium == HISTORY_USB && track && track != 0xFFFFFFFFu)
         enqueue(RECORD_HISTORY, track, 0);
     return result;

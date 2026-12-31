@@ -170,6 +170,15 @@ MODS = {
                       index=3, literal=True),
         old=0x0C085618, routine='payload:usbb_record_history',
     ),
+    'usbb_create_history': PoolRedirect(
+        what='USBdjLink: add to the shared HISTORY instead of a second one',
+        target='main', fw_versions=('1.13',),
+        # The same handler first creates the deck's HISTORY nnn through pool
+        # 0x0C0534EC (r4 DB, r5 medium) while it has none, read nowhere else.
+        anchor=Anchor(sig=[0x00DE, 0x88FF, 0x8B05, 0x64A3, 0xD26E, 0x420B, 0x65B3],
+                      index=4, literal=True),
+        old=0x0C04F0E4, routine='payload:usbb_create_history',
+    ),
     'usbb_prepare_toggle': PoolRedirect(
         what='USBdjLink: share Tag List adds and removals with the bridge',
         target='main', fw_versions=('1.13',),
