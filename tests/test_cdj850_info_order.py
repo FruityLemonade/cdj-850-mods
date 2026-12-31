@@ -280,6 +280,9 @@ def _screen_mem(p, items, mode=10, key="Am", bpm100=12823, bpm_ok=1, pitch=0,
     mem.add(PITCH, struct.pack(">h", pitch))
     _pitch_cmd(mem, PITCH)
     mem.add(0x0CE649A0, bytes(0x20))
+    mem.add(0x0C7F647C, bytes(4))                              # C850_PLAY_FRAME
+    mem.add(0x0CE649D0, bytes(4 + 10 * 0x24))                  # ANLZ ctx + memcue list
+    mem.add(0x0CE65850, bytes(2))                              # memcue count
     mem.add(MASTER_TEMPO, bytes([mt]))
     mem.add(USB_MODE, bytes([usb]))
     return mem
@@ -348,6 +351,26 @@ def test_title_row_rating_on_the_interpreter(rating):
     assert _row(mem, 1) == (0x00, want)
     assert _src(mem, 1) == want
     assert len(want) <= 16
+
+
+@needs_toolchain
+def test_title_row_next_cue_countdown():
+    p = _payload()
+    # 120.00 BPM -> 500 ms per beat; playhead at 1000 ms (frame 75), mem cue at 3500 ms (frame 263) -> 5 beats = 1.1
+    mem = _screen_mem(p, STOCK + [0x0A], key="5B", bpm100=12000, rating=3)
+    mem.put32(0x0C7F647C, 75)
+    mem.write(0x0CE65850, struct.pack(">H", 1))
+    mem.put32(0x0CE649D4 + 12, 263)
+    _call(p, mem, "info_order_pass")
+    assert _row(mem, 1) == (0x00, "120.00 5\x82 \x043 1.1")
+    # Closer hot cue A at 2000 ms -> 2 beats = 0.2
+    ctx = 0x0CF00000
+    mem.add(ctx, bytes(0x1040))
+    mem.put32(0x0CE649D0, ctx)
+    mem.put32(ctx + 0xF90 + 0x1C, 1)
+    mem.put32(ctx + 0xF90 + 0x20, 2000)
+    _call(p, mem, "info_order_pass")
+    assert _row(mem, 1) == (0x00, "120.00 5\x82 \x043 0.2")
 
 
 # ---- live ----

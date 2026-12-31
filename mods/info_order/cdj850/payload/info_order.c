@@ -360,14 +360,65 @@ static u32 io_shown_record(void)
 
 extern int usbb_phase_active(void) __attribute__((weak));
 
-/* Title view: row 1 shows the BPM, key and rating, with both rows flush left. */
+/* Beats remaining until the nearest upcoming memory cue or hot cue (1..399),
+ * or 0 when none is ahead or BPM is unknown. */
+static u32 io_next_cue_beats(u32 base_bpm100)
+{
+    u32 now_ms, best_ms = 0, ctx, beat_ms, beats;
+    int found = 0;
+    unsigned i, count;
+
+    if (base_bpm100 < 2000u)
+        return 0;
+    now_ms = C850_PLAY_FRAME * 40u / 3u;
+    count = C850_MEMCUE_COUNT;
+    if (count > 10u)
+        count = 10u;
+    for (i = 0; i < count; i++) {
+        const volatile u32 *e = (const volatile u32 *)(C850_MEMCUE_LIST + i * 0x24u);
+        u32 ms;
+
+        if (e[0] == 0xFFFFFFFFu)
+            break;
+        ms = e[3] * 40u / 3u;
+        if (ms > now_ms && (!found || ms < best_ms)) {
+            best_ms = ms;
+            found = 1;
+        }
+    }
+    ctx = C850_ANLZ_CTX;
+    if (ctx >= 0x0C000000u && ctx < 0x0E000000u) {
+        static const u32 hc_off[3] = { 0xF90u, 0xFC8u, 0x1000u };
+        for (i = 0; i < 3u; i++) {
+            u32 rec = ctx + hc_off[i];
+            u32 type = C850_U32(rec + 0x1Cu);
+            u32 ms = C850_U32(rec + 0x20u);
+
+            if ((type == 1u || type == 2u) && ms > now_ms && (!found || ms < best_ms)) {
+                best_ms = ms;
+                found = 1;
+            }
+        }
+    }
+    if (!found)
+        return 0;
+    beat_ms = 6000000u / base_bpm100;
+    if (!beat_ms)
+        return 0;
+    beats = (best_ms - now_ms + beat_ms / 2u) / beat_ms;
+    if (!beats)
+        beats = 1u;
+    return beats > 399u ? 399u : beats;
+}
+
+/* Title view: row 1 shows BPM, key, rating and next-cue countdown, flush left. */
 static void io_title_row(void)
 {
     volatile u8 *row0 = (volatile u8 *)C850_MATRIX_ROW(0);
     volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(1);
     volatile u8 *src = (volatile u8 *)IO_ROW_SOURCE(1);
     u8 text[IO_TEXT_MAX];
-    u32 rec, x100;
+    u32 rec, x100, beats;
     s32 pitch = c850_effective_pitch();
     int i, len, same, bpm_ok;
 
@@ -385,6 +436,15 @@ static void io_title_row(void)
         bpm_ok = 1;
     len = info_order_title_text(text, x100, bpm_ok, (const volatile u8 *)IO_REC_KEY(rec),
                                 C850_MASTER_TEMPO == 1, pitch, io_rating(rec));
+    beats = bpm_ok ? io_next_cue_beats(IO_REC_TENTHS(rec)) : 0;
+    if (beats && len + 6 < IO_TEXT_MAX) {
+        if (len)
+            text[len++] = ' ';
+        len += io_put_u(text + len, beats / 4u);
+        text[len++] = '.';
+        text[len++] = (u8)('0' + beats % 4u);
+        text[len] = 0;
+    }
     same = row0[1] == 0 && row[1] == 0 && C850_U8(0x0C9D0AFD) == 0 && row[4] == (u8)len;
     for (i = 0; i <= len; i++) {
         same &= i == len || row[5 + i] == text[i];
