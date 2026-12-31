@@ -314,7 +314,7 @@ int info_order_title_text(u8 *out, u32 x100, int bpm_ok, const volatile u8 *key,
     if (stars < 0 || stars > C850_INFO_RATING_MAX)
         stars = 0;
     if (stars)
-        key_limit = IO_RATED_ROW_MAX - 1 - stars;
+        key_limit = IO_RATED_ROW_MAX - 3;
 
     if (bpm_ok) {
         len += io_put_u(out + len, x100 / 100u);
@@ -330,7 +330,7 @@ int info_order_title_text(u8 *out, u32 x100, int bpm_ok, const volatile u8 *key,
             if (!mt_on)
                 n = info_order_camelot_shift(n, info_order_semitones(pitch));
             len += io_put_u(out + len, (u32)n);
-            out[len++] = minor ? 'A' : 'B';
+            out[len++] = minor ? 0x81u : 0x82u; /* small capital A / B */
         } else {                               /* not a key we know: as it is */
             for (i = 0; i < IO_KEY_MAX && len < key_limit && key[i]; i++)
                 out[len++] = key[i];
@@ -339,8 +339,8 @@ int info_order_title_text(u8 *out, u32 x100, int bpm_ok, const volatile u8 *key,
     if (stars) {
         if (len)
             out[len++] = ' ';
-        for (i = 0; i < stars; i++)
-            out[len++] = '*';
+        out[len++] = 0x04u;                    /* filled star */
+        out[len++] = (u8)('0' + stars);
     }
     out[len] = 0;
     return len;
@@ -358,9 +358,12 @@ static u32 io_shown_record(void)
     return 0;
 }
 
-/* Title view: row 1 shows the BPM, key and rating. */
+extern int usbb_phase_active(void) __attribute__((weak));
+
+/* Title view: row 1 shows the BPM, key and rating, with both rows flush left. */
 static void io_title_row(void)
 {
+    volatile u8 *row0 = (volatile u8 *)C850_MATRIX_ROW(0);
     volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(1);
     volatile u8 *src = (volatile u8 *)IO_ROW_SOURCE(1);
     u8 text[IO_TEXT_MAX];
@@ -368,7 +371,8 @@ static void io_title_row(void)
     s32 pitch = c850_effective_pitch();
     int i, len, same, bpm_ok;
 
-    if (IO_DISPLAY_MODE != IO_MODE_TITLE || (row[1] != IO_CODE_ARTIST && row[1] != IO_CODE_BPM))
+    if (IO_DISPLAY_MODE != IO_MODE_TITLE || (usbb_phase_active && usbb_phase_active()) ||
+        (row[1] != IO_CODE_ARTIST && row[1] != IO_CODE_BPM && row[1] != 0))
         return;
     rec = io_shown_record();
     if (!rec || IO_REC_COUNT(rec) < 2 || IO_REC_ITEM(rec, 1) != IO_CODE_BPM)
@@ -381,14 +385,16 @@ static void io_title_row(void)
         bpm_ok = 1;
     len = info_order_title_text(text, x100, bpm_ok, (const volatile u8 *)IO_REC_KEY(rec),
                                 C850_MASTER_TEMPO == 1, pitch, io_rating(rec));
-    same = row[1] == IO_CODE_BPM && row[4] == (u8)len;
+    same = row0[1] == 0 && row[1] == 0 && C850_U8(0x0C9D0AFD) == 0 && row[4] == (u8)len;
     for (i = 0; i <= len; i++) {
         same &= i == len || row[5 + i] == text[i];
         src[i] = text[i];               /* NUL included */
     }
     if (same)
         return;
-    row[1] = IO_CODE_BPM;
+    row0[1] = 0;
+    row[1] = 0;
+    C850_U8(0x0C9D0AFD) = 0;            /* no icon column: both rows flush left */
     for (i = 0; i < len; i++)
         row[5 + i] = text[i];
     row[4] = (u8)len;

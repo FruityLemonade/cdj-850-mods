@@ -119,7 +119,7 @@ def ref_title(x100, bpm_ok, key, mt_on, pitch):
             n, minor = c
             if not mt_on:
                 n = ref_shift(n, ref_semitones(pitch))
-            parts.append("%d%s" % (n, "A" if minor else "B"))
+            parts.append("%d%s" % (n, "\x81" if minor else "\x82"))
         else:
             parts.append(key[:16])
     return " ".join(parts)
@@ -139,8 +139,8 @@ def test_reference_examples():
     assert ref_semitones(293) == 0 and ref_semitones(294) == 1 and ref_semitones(-285) == -1
     assert ref_semitones(600) == 1 and ref_semitones(1600) == 3 and ref_semitones(10000) == 12
     assert ref_shift(8, 1) == 3 and ref_shift(8, -1) == 1       # Am + 1 = Bbm (3A), - 1 = G#m (1A)
-    assert ref_title(12823, True, "Am", True, 300) == "128.23 8A"
-    assert ref_title(12823, True, "Am", False, 300) == "128.23 3A"
+    assert ref_title(12823, True, "Am", True, 300) == "128.23 8\x81"
+    assert ref_title(12823, True, "Am", False, 300) == "128.23 3\x81"
 
 
 # ---- static ----
@@ -250,7 +250,7 @@ def test_key_semitones_and_text_on_the_interpreter():
                                      (6000, 1, "Dbm", 0, -1600)):
         mem.write(SCRATCH, key.encode() + b"\0")
         n = _call(p, mem, "info_order_title_text", SCRATCH + 0x40, x100, ok, SCRATCH, mt, pitch, 0)
-        assert mem.read(SCRATCH + 0x40, n + 1) == ref_title(x100, ok, key, mt, pitch).encode() + b"\0"
+        assert mem.read(SCRATCH + 0x40, n + 1) == ref_title(x100, ok, key, mt, pitch).encode("latin-1") + b"\0"
     for bpm100, pitch in ((12800, 0), (12796, 327), (12800, -1600), (65535, 10000)):
         assert _call(p, mem, "info_order_x100", bpm100, pitch) == ref_x100(bpm100, pitch)
 
@@ -275,7 +275,7 @@ def _screen_mem(p, items, mode=10, key="Am", bpm100=12823, bpm_ok=1, pitch=0,
         src[r * 0x100:r * 0x100 + len(t)] = t
     mem.add(ROWS, rows)
     mem.add(SOURCES, src)
-    mem.add(MODE, struct.pack(">I", mode))
+    mem.add(MODE, struct.pack(">I", mode) + b"\x00\x01")
     mem.add(TRACK, struct.pack(">h", 7))
     mem.add(PITCH, struct.pack(">h", pitch))
     _pitch_cmd(mem, PITCH)
@@ -287,11 +287,11 @@ def _screen_mem(p, items, mode=10, key="Am", bpm100=12823, bpm_ok=1, pitch=0,
 
 def _row(mem, r):
     rec = mem.read(ROWS + r * 0x105, 0x30)
-    return rec[1], rec[5:5 + rec[4]].decode()
+    return rec[1], rec[5:5 + rec[4]].decode("latin-1")
 
 
 def _src(mem, r):
-    return mem.read(SOURCES + r * 0x100, 0x40).split(b"\0")[0].decode()
+    return mem.read(SOURCES + r * 0x100, 0x40).split(b"\0")[0].decode("latin-1")
 
 
 @needs_toolchain
@@ -302,14 +302,15 @@ def test_pass_reorders_and_writes_the_title_row():
     mem = _screen_mem(p, STOCK + [0x0A], pitch=300, mt=0)
     _call(p, mem, "info_order_pass")
     assert list(mem.read(RECORDS + 0x852, 7)) == [0x04, 0x0D, 0x07, 0x0A, 0x0F, 0x02, 0x23]
-    assert _row(mem, 1) == (0x0D, "132.08 3A") and _src(mem, 1) == "132.08 3A"   # 128.23 * 1.03, Am + 1
-    assert _row(mem, 0) == (0x04, "GRID128") and _row(mem, 2) == (0x00, "")
+    assert _row(mem, 1) == (0x00, "132.08 3\x81") and _src(mem, 1) == "132.08 3\x81"   # 128.23 * 1.03, Am + 1
+    assert _row(mem, 0) == (0x00, "GRID128") and _row(mem, 2) == (0x00, "")
+    assert mem.read(0x0C9D0AFD, 1)[0] == 0
     assert (mem.u32(rows), mem.u32(lists)) == (1, 1)
     _call(p, mem, "info_order_pass")                    # unchanged: nothing written again
     assert (mem.u32(rows), mem.u32(lists)) == (1, 1)
     mem.write(MASTER_TEMPO, b"\x01")                    # MASTER TEMPO on: the key as analysed
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 1) == (0x0D, "132.08 8A") and mem.u32(rows) == 2
+    assert _row(mem, 1) == (0x00, "132.08 8\x81") and mem.u32(rows) == 2
     # stock cases: the INFO list view, no USB, a list without a BPM entry
     for kw, want_list in ((dict(mode=11), [0x04, 0x0D]), (dict(usb=0), STOCK[:2]), (dict(items=[4, 7, 2]), [4, 7])):
         args = dict(items=STOCK, mode=10, usb=1)
@@ -322,19 +323,19 @@ def test_pass_reorders_and_writes_the_title_row():
     # no key: the BPM alone; no BPM in the record: the key alone
     mem = _screen_mem(p, STOCK, key="")
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 1) == (0x0D, "128.23")
+    assert _row(mem, 1) == (0x00, "128.23")
     mem = _screen_mem(p, STOCK, bpm_ok=0, key="F#m")
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 1) == (0x0D, "11A")
+    assert _row(mem, 1) == (0x00, "11\x81")
     # command 9 reports +60.00% (BPM Lock, tempo sync) with the fader at 0.00%: BPM and key shift follow it
     mem = _screen_mem(p, STOCK, bpm100=8000, key="Am", pitch=0, mt=0)
     mem.write(0x0CE649BC, struct.pack(">h", 6000))
     _pitch_from(mem, 0x0CE649BC)
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 1) == (0x0D, "128.00 4A") and _src(mem, 1) == "128.00 4A"
+    assert _row(mem, 1) == (0x00, "128.00 4\x81") and _src(mem, 1) == "128.00 4\x81"
     mem.write(MASTER_TEMPO, b"\x01")
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 1) == (0x0D, "128.00 8A")
+    assert _row(mem, 1) == (0x00, "128.00 8\x81")
 
 
 @needs_toolchain
@@ -343,8 +344,8 @@ def test_title_row_rating_on_the_interpreter(rating):
     p = _payload()
     mem = _screen_mem(p, STOCK + [0x0A], key="12A", bpm100=12345, rating=rating)
     _call(p, mem, "info_order_pass")
-    want = "123.45 12A" + (" " + "*" * rating if rating else "")
-    assert _row(mem, 1) == (0x0D, want)
+    want = "123.45 12\x81" + (f" \x04{rating}" if rating else "")
+    assert _row(mem, 1) == (0x00, want)
     assert _src(mem, 1) == want
     assert len(want) <= 16
 
