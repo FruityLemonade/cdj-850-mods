@@ -540,7 +540,7 @@ def test_live_info_screens(tmp_path):
     res = {}
     script = tr.LOAD_SCRIPT + ",13600:info:200,14200:rot+1,14800:rot+1"
     with tr.Deck(image, flash=flash, script=script) as d:
-        frame, _ = d.wait_line("mode=0x0a", "[KEYAM]", "[128.00 8A *****]", timeout=300)
+        frame, _ = d.wait_line("mode=0x0a", "[KEYAM ", "|128.00]", "|8", timeout=300)
         res["title"] = screen(d)
         frame, _ = d.wait_line("mode=0x0b", "[make_test_stick]", "[Am]", start=frame + 1)
         res["rot2"] = screen(d)
@@ -548,21 +548,21 @@ def test_live_info_screens(tmp_path):
         frame, _ = d.wait_line("mode=0x0b", "[Test stick]", start=frame + 1)
         res["rot5"] = screen(d)
         _jog_info(d, -4)
-        frame, _ = d.wait_line("mode=0x0a", "[KEYAM]", start=frame + 1)
+        frame, _ = d.wait_line("mode=0x0a", "[KEYAM ", start=frame + 1)
         _udp(d, "0x05:86:0:lvl")                    # pitch fader to about +3.35 %
         _udp(d, "0x06:0:0:lvl")
-        frame, _ = d.wait_line("mode=0x0a", " 3A *****]", start=frame + 1)
+        frame, _ = d.wait_line("mode=0x0a", "|3", start=frame + 1)
         res["pitch"] = screen(d)
         res["pitch"]["pitch"] = d.rh(PITCH)
         d.key("master_tempo")
-        d.wait_line("mode=0x0a", " 8A *****]", start=frame + 1)
+        d.wait_line("mode=0x0a", "|8", start=frame + 1)
         res["mt"] = screen(d)
     print("info_order live:", res)
     t = res["title"]
     n = t["list"][0]
     assert t["list"][1:1 + n] == [0x04, 0x0D, 0x07, 0x0A, 0x0F, 0x02, 0x23], t
-    assert t["mode"] == 10 and t["r0"] == (0x04, "KEYAM") and t["r2"][0] == 0x00, t
-    assert t["r1"] == (0x0D, "128.00 8A *****"), t                       # grid 128, Am, pitch 0
+    assert t["mode"] == 10 and t["r0"][1].startswith("KEYAM ") and t["r0"][1].endswith("|128.00"), t   # grid 128
+    assert t["r1"][1] == "5\x04|8\x81" and t["r2"][0] == 0x00, t             # 5 stars, Am, pitch 0
     r = res["rot2"]
     assert r["mode"] == 11 and [r["r0"][0], r["r1"][0], r["r2"][0]] == [0x07, 0x0A, 0x0F], r
     r = res["rot5"]
@@ -570,7 +570,7 @@ def test_live_info_screens(tmp_path):
     v = res["pitch"]
     pitch = v["pitch"] - 0x10000 if v["pitch"] & 0x8000 else v["pitch"]
     assert v["mode"] == 10 and v["mt"] == 0 and 294 <= pitch < 906, v          # one semitone up
-    assert v["r1"] == (0x0D, ref_title(ref_x100(12800, pitch), True, "Am", False, pitch) + " *****"), v
-    assert v["r1"][1].endswith(" 3A *****"), v                                        # Am + 1 = Bbm = 3A
+    assert v["r0"][1].endswith("|" + ref_title(ref_x100(12800, pitch), True, None, False, pitch)), v
+    assert v["r1"][1] == "5\x04|3\x81", v                                            # Am + 1 = Bbm = 3A
     v = res["mt"]
-    assert v["mt"] == 1 and v["r1"][1].endswith(" 8A *****"), v
+    assert v["mt"] == 1 and v["r1"][1] == "5\x04|8\x81", v

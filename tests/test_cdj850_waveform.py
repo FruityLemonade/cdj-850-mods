@@ -1274,7 +1274,7 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
             time.sleep(0.2)
 
     with tr.Deck(stick, flash=flash) as d:
-        d.wait_line("mode=0x0a", "[GRID128]", timeout=300)
+        d.wait_line("mode=0x0a", "[GRID128 ", timeout=300)
         time.sleep(1.5)
         if d.rb(PLAYER_STATE_BASE + 2) != 3:
             d.key("play")
@@ -1282,9 +1282,8 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
 
         mode, cur, zoom, seq1, upd1, pcm1, wf1, ov1, rows1 = snap(d)
         assert mode == 10 and cur == 0 and zoom == 1, (mode, cur, zoom)
-        # info_order Page 1 row 1 (BPM/key/stars) is intact
-        assert rows1[0][1] == "GRID128", rows1
-        assert rows1[1][0] == 0x0D and "128.00" in rows1[1][1], rows1
+        # info_order Page 1 row 1 (title and BPM) is intact
+        assert rows1[0][1].startswith("GRID128 ") and rows1[0][1].endswith("|128.00"), rows1
         # Live scrolling waveform uses PCM ring and only bars the panel can draw
         assert all(b in WF_DOTS for b in wf1) and any(b > 0 for b in wf1), list(wf1)
         assert upd1 > 0 and pcm1 > 0, (upd1, pcm1)
@@ -1383,6 +1382,6 @@ def test_live_waveform_zoom_and_info_order_coexistence(tmp_path):
 
     # DECK A is kept in the deck's flash: beats of 8 dots, the playhead (LEFT) 9.
     with tr.Deck(stick, flash=flash) as d:
-        d.wait_line("mode=0x0a", "[GRID128]", timeout=300)
+        d.wait_line("mode=0x0a", "[GRID128 ", timeout=300)
         wf_g = wait_for_snap(d, lambda s: s[6][0] == 126 and s[6].count(216) >= 6)[6]
         assert wf_g.count(126) == 1 and wf_g.count(216) <= 9, list(wf_g)
