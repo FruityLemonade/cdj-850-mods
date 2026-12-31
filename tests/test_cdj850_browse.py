@@ -272,10 +272,21 @@ def test_short_menu_press_refreshes_the_open_usb_playlist():
     mem.write(MATRIX + 1, b"\x04")             # a track inside the playlist
     menu(300)
     assert calls == [("queue", 12, 0)] and mem.read(sym("selected_sort"), 1) == b"\x01"
+    browser, level = 0x0DDE4000, 0x0DDE4000 + 40644 + 6432 + 2 * 536     # source 1, level 2 is open
+    mem.add(0x0C9A9460, browser.to_bytes(4, "big"))
+    mem.add(browser, bytes(0xC200))
+    mem.put32(browser + 4, 1)
+    mem.put32(browser + 11228 + 4, 2)
+    mem.put32(level + 8, 2)
     assert call("browse_sort_refresh", 0, 1) == 0  # ordinary encoder step
     assert call("browse_sort_refresh", 12, 0) == 0
     assert calls == [("queue", 12, 0), ("stock", 0, 1),
                      ("refresh", 0x709, b"\0\1\0\3\0\4" + bytes(34))]
+    assert mem.u32(level + 8) == 0             # a new order starts on row 1
+    mem.write(MATRIX, b"\x01")                 # the cursor is on row 3
+    mem.write(MATRIX + 2 * 0x105, b"\x27")
+    assert call("browse_sort_refresh", 12, 1) == 0
+    assert mem.u32(level + 8) == 2             # a redraw on its own keeps it there
 
 
 def test_a_pick_after_a_new_order_asks_for_the_list_anew():
@@ -305,7 +316,8 @@ def test_a_pick_after_a_new_order_asks_for_the_list_anew():
         return mem.read(copy + 0xA, 2) == b"\0\0", bool(call("browse_known_tracks", known, known, 16))
 
     assert next_tracks() == (False, False) and asked == [0]
-    mem.put32(0x0C9B0AA0, known)               # a track is loaded
+    mem.put32(0x0C9B0A9C, known)               # a track is loaded
+    mem.put32(0x0C9B0AA0, known)
     assert pick() == 0
     mem.write(sym("selected_sort"), b"\x01")
     assert next_tracks() == (False, False) and asked == [0, 0]
@@ -314,6 +326,12 @@ def test_a_pick_after_a_new_order_asks_for_the_list_anew():
     assert pick() == 0
     assert next_tracks() == (True, True) and asked[-1] == 1
     assert next_tracks() == (False, False) and asked[-1] == 1
+
+    # Nothing known yet, as after power on: the track that comes in after the loaded one must not drop it.
+    mem.put32(0x0C9B0A9C, 0)
+    mem.put32(0x0C9B0AA0, 0)
+    mem.write(sym("selected_sort"), b"\x02")
+    assert next_tracks() == (True, False) and asked[-1] == 2
 
 
 # ---- track_list: BPM, key and match marks ----
