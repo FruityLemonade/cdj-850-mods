@@ -2,13 +2,15 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
-## 1.68 Development build, 2026-12-31
+## 1.70 Development build, 2026-12-31
 
-- Loading the first track after sorting a list by BPM or key: the deck lost track of the song it had just loaded, which could freeze it. It now keeps it.
+- The deck no longer freezes when the first track you load comes from a list sorted by BPM or key.
+- When you go back to BROWSE, the cursor stays on the loaded track. It jumped to the first row.
 
-## 1.67 Normal build, 2026-12-31
+## 1.69 Normal build, 2026-12-31
 
-- Loading the first track after sorting a list by BPM or key: the deck lost track of the song it had just loaded, which could freeze it. It now keeps it.
+- The deck no longer freezes when the first track you load comes from a list sorted by BPM or key.
+- When you go back to BROWSE, the cursor stays on the loaded track. It jumped to the first row.
 
 ## 1.66 Development build, 2026-12-31
 

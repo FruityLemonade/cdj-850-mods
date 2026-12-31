@@ -225,24 +225,28 @@ void browse_mark_title(u32 *regs, u32 *sp)
 }
 
 enum sort_mode { SORT_DEFAULT, SORT_BPM, SORT_KEY };
-enum { BROWSE_REFRESH_SORT = 12 };
+enum { BROWSE_REFRESH_SORT = 12, KEEP_CURSOR = 1 };
 
 static volatile u8 selected_sort;
 static u8 request_sort;  /* database task, the order of the request being served */
 static u8 menu_held;
 static u32 menu_pressed;
 
+static u32 cursor_row(void)
+{
+    u32 r = 0;
+
+    while (r < 3 && !(*(const volatile u8 *)C850_MATRIX_ROW(r) & C850_MATRIX_ROW_CURSOR))
+        r++;
+    return r;
+}
+
 static u8 highlighted_item(void)
 {
-    unsigned r;
+    u32 r = cursor_row();
+    u8 item = r < 3 ? ((const volatile u8 *)C850_MATRIX_ROW(r))[1] : 0;
 
-    for (r = 0; r < 3; r++) {
-        const volatile u8 *row = (const volatile u8 *)C850_MATRIX_ROW(r);
-
-        if (row[0] & C850_MATRIX_ROW_CURSOR)
-            return row[1] ? row[1] : (u8)track_list_item(r);
-    }
-    return 0;
+    return item || r == 3 ? item : (u8)track_list_item(r);
 }
 
 static void browse_sort_menu(void)
@@ -289,7 +293,7 @@ static void browse_sort_menu(void)
          * BROWSE, where the titles stay as they are. */
         if (((revision && revision != displayed_shared_revision) || marks_outdated(&shown_marks, &marks) ||
              (came_back && plain_titles)) &&
-            C850_FN(0x0C039C4C, int, (u32, u32))(BROWSE_REFRESH_SORT, 0) == 0) {
+            C850_FN(0x0C039C4C, int, (u32, u32))(BROWSE_REFRESH_SORT, KEEP_CURSOR) == 0) {
             came_back = 0;
             displayed_shared_revision = revision;
             shown_marks = marks;
@@ -301,13 +305,18 @@ C850_UI_TICK_HOOK(browse_sort_menu);
 int browse_sort_refresh(u32 operation, u32 argument)
 {
     static const u16 request[20] = {1, 3, 4};
+    u32 row;
 
     if (operation != BROWSE_REFRESH_SORT)
         return C850_FN(0x0C03C938, int, (u32, u32))(operation, argument);
     if (!export_mounted || C850_SOURCE_INDEX != 2 || C850_NAV_VIEW != C850_NAV_BROWSE)
         return 9;
-    /* Submit the same request as opening a list, without a row selection.
-     * The browser rebuilds the current level and retains the position. */
+    /* Submit the same request as opening a list, without a row selection. The
+     * browser rebuilds the current level and retains the scroll position. Its
+     * cursor goes to the row stored for the level, which stock sets only when
+     * a deeper level is opened: it would jump to row 1. */
+    row = argument ? cursor_row() : 0;
+    C850_BROWSER_LEVEL_CURSOR(C850_BROWSER) = row < 3 ? row : 0;
     return C850_FN(0x0C036070, int, (u32, const u16 *))(0x709u, request) ? 0 : 9;
 }
 
@@ -503,6 +512,12 @@ static int content_values(u32 selection, const struct id_row *ids, u32 count, u3
 #define KEY_RANK_MAX 25u
 #define KEY_IDS 40u
 
+/* Work space of rank_keys and read_tags, which run one after the other in the database task. */
+static union {
+    struct seen_key { u32 id, rank; } seen[KEY_IDS];
+    u32 ids[KEY_IDS];
+} key_work;
+
 static u32 key_rank(const volatile u8 *text)
 {
     int minor = 0, n = info_order_camelot(text, &minor);
@@ -528,7 +543,7 @@ static u32 key_id_rank(u32 id)
  * Camelot key comes after those, by its ID; a track without one last. */
 static void rank_keys(u32 *key, u32 count)
 {
-    static struct { u32 id, rank; } seen[KEY_IDS];
+    struct seen_key *seen = key_work.seen;
     u32 used = 0, i, k;
 
     for (i = 0; i < count; i++) {
@@ -583,7 +598,7 @@ static void sort_tags(struct tag *v, u32 n)
 
 static void read_tags(u32 selection)
 {
-    static u32 key_ids[KEY_IDS];
+    u32 *key_ids = key_work.ids;
     void *(*alloc)(u32) = C850_FN(C850_DB_MALLOC, void *, (u32));
     void (*release)(void *) = C850_FN(C850_DB_FREE, void, (void *));
     u32 cursor, row, error = 0, n = 0, room = 0, keys = 1, i, k;

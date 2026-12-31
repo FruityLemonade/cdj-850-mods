@@ -123,6 +123,10 @@ static inline s32 c850_effective_pitch(void)
 #define C850_MEMCMP             0x0C11008Cu
 #define C850_BROWSE_KNOWN_LIST  C850_U32(0x0C9B0A9C)   /* first of the tracks around the loaded one; 0 none */
 #define C850_BROWSE_KNOWN_TRACKS C850_U32(0x0C9B0AA0)  /* the browser's tracks of the player's list, by row; 0 none */
+#define C850_BROWSER            C850_U32(0x0C9A9460)   /* the browser's lists: +4 the source shown, +11228 its open level */
+#define C850_BROWSER_LEVEL_CURSOR(b) \
+    C850_U32((b) + 40644u + 6432u * C850_U32((b) + 4u) + 536u * C850_U32((b) + 11228u + 4u * C850_U32((b) + 4u)) + 8u)
+                                                       /* cursor row (0-2) a redraw of the open level starts on [emu] */
 #define C850_BROWSE_PICK_RETURN 0x0C038B1Cu            /* after the list compare of a picked track */
 #define C850_DB_RESULTS_COUNT(results) C850_U16((results) + 2)
 #define C850_DB_RESULTS_SORT(results)  C850_U8((results) + 4)
