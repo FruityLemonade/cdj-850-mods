@@ -216,14 +216,14 @@ FEATURES = (
 BUILDS = {
     "normal": {
         "title": "Normal build",
-        "version": "1.65",
+        "version": "1.67",
         "badge": "Tested on a deck",
         "description": "For playing out. Every mod here has been tested on a real CDJ-850. One small issue is open: the phase meter can flicker.",
         "mods": ALWAYS_ON + SWITCHABLE + LINK,
     },
     "development": {
         "title": "Development build",
-        "version": "1.66",
+        "version": "1.68",
         "badge": "Work in progress",
         "description": (
             "For trying what's next. Everything in the normal build plus hot cues, slip mode and Beat Jump, which still have rough edges. "

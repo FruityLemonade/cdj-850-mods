@@ -121,6 +121,7 @@ static inline s32 c850_effective_pitch(void)
 #define C850_DB_PLAYER_COPY(cache, player) C850_U32((cache) + 4180u + 4u * (player))  /* the player's copy of a list */
 #define C850_DB_COPY_REQUEST(copy)     C850_U16((copy) + 0xA)
 #define C850_MEMCMP             0x0C11008Cu
+#define C850_BROWSE_KNOWN_LIST  C850_U32(0x0C9B0A9C)   /* first of the tracks around the loaded one; 0 none */
 #define C850_BROWSE_KNOWN_TRACKS C850_U32(0x0C9B0AA0)  /* the browser's tracks of the player's list, by row; 0 none */
 #define C850_BROWSE_PICK_RETURN 0x0C038B1Cu            /* after the list compare of a picked track */
 #define C850_DB_RESULTS_COUNT(results) C850_U16((results) + 2)

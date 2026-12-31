@@ -356,7 +356,9 @@ static void renew_copy(u32 cache, u32 selection, u8 order)
     if (player >= PLAYER_COPIES || copy_order[player] == order)
         return;
     copy_order[player] = order;
-    copies_renewed++;
+    if (C850_BROWSE_KNOWN_LIST)     /* empty: stock takes the loaded track without a compare, and the
+                                     * next one would then drop it (the first load after a sort) */
+        copies_renewed++;
     copy = C850_DB_PLAYER_COPY(cache, player);
     if (copy && !(copy & 3u))
         C850_DB_COPY_REQUEST(copy) = 0;  /* empty: stock makes it anew */

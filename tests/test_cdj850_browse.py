@@ -305,7 +305,8 @@ def test_a_pick_after_a_new_order_asks_for_the_list_anew():
         return mem.read(copy + 0xA, 2) == b"\0\0", bool(call("browse_known_tracks", known, known, 16))
 
     assert next_tracks() == (False, False) and asked == [0]
-    mem.put32(0x0C9B0AA0, known)               # a track is loaded
+    mem.put32(0x0C9B0A9C, known)               # a track is loaded
+    mem.put32(0x0C9B0AA0, known)
     assert pick() == 0
     mem.write(sym("selected_sort"), b"\x01")
     assert next_tracks() == (False, False) and asked == [0, 0]
@@ -314,6 +315,12 @@ def test_a_pick_after_a_new_order_asks_for_the_list_anew():
     assert pick() == 0
     assert next_tracks() == (True, True) and asked[-1] == 1
     assert next_tracks() == (False, False) and asked[-1] == 1
+
+    # Nothing known yet, as after power on: the track that comes in after the loaded one must not drop it.
+    mem.put32(0x0C9B0A9C, 0)
+    mem.put32(0x0C9B0AA0, 0)
+    mem.write(sym("selected_sort"), b"\x02")
+    assert next_tracks() == (True, False) and asked[-1] == 2
 
 
 # ---- track_list: BPM, key and match marks ----

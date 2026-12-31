@@ -2,6 +2,14 @@
 
 What changed in each build of the [patcher](https://fruitylemonade.github.io/cdj-850-mods/), newest first. The number is the one VERSION No. shows on the deck.
 
+## 1.68 Development build, 2026-12-31
+
+- Loading the first track after sorting a list by BPM or key: the deck lost track of the song it had just loaded, which could freeze it. It now keeps it.
+
+## 1.67 Normal build, 2026-12-31
+
+- Loading the first track after sorting a list by BPM or key: the deck lost track of the song it had just loaded, which could freeze it. It now keeps it.
+
 ## 1.66 Development build, 2026-12-31
 
 - Everything in normal build 1.65, plus the three mods that still have rough edges: hot cues, slip mode and Beat Jump.
