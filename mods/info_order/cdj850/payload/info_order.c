@@ -360,6 +360,8 @@ static u32 io_shown_record(void)
 
 extern int usbb_phase_active(void) __attribute__((weak));
 extern u32 usbb_master_key(void) __attribute__((weak));
+extern u32 usbb_grid_clock(void) __attribute__((weak));
+extern u32 usbb_phase_peer(void) __attribute__((weak));
 
 #define IO_ROW_DOTS         99u
 #define IO_BLANK1           0xADu
@@ -421,7 +423,7 @@ static int io_keys_fit(u32 a, u32 b)
     return (a & 1u) == (b & 1u) && (d == 1u || d == 11u);
 }
 
-/* Format the right-hand key cell for row 0: "[! ]12A" with small A/B. */
+/* Format key for row 1: "[!]12A" with small A/B (max 18 dots). */
 static int io_format_key(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, u32 *dots)
 {
     int len = 0, minor = 0, n, i;
@@ -438,14 +440,12 @@ static int io_format_key(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, 
         if (!mt_on)
             n = info_order_camelot_shift(n, info_order_semitones(pitch));
         rank = (u32)n * 2u + (minor ? 0u : 1u);
-        if (usbb_master_key && io_keys_fit(rank, usbb_master_key())) {
+        if (usbb_master_key && io_keys_fit(rank, usbb_master_key()))
             out[len++] = '!';
-            out[len++] = IO_BLANK1;
-        }
         len += io_put_u(out + len, (u32)n);
         out[len++] = minor ? 0x81u : 0x82u;
     } else {
-        for (i = 0; i < 4 && key[i]; i++)
+        for (i = 0; i < 3 && key[i]; i++)
             out[len++] = key[i];
     }
     for (i = 0; i < len; i++)
@@ -467,16 +467,19 @@ static int io_title_fits(const u8 *title, int tlen, int from, u32 max_dots)
     return 1;
 }
 
-/* Build row 0: scrolling title on the left, "| [! ]Key" pinned on the right. */
-static int io_build_row0(u8 *out, u32 rec, int mt_on, s32 pitch)
+#define IO_RIGHT_COL_DOTS   33u                 /* width of "128.00" */
+#define IO_LEFT_COL_DOTS    (IO_ROW_DOTS - 4u - IO_RIGHT_COL_DOTS) /* 62 dots; '|' sits at col 63 */
+
+/* Build row 0: scrolling title on the left (62 dots), "| 128.00" pinned on the right (33 dots). */
+static int io_build_row0(u8 *out, u32 rec, u32 x100, int bpm_ok)
 {
     static s16 scroll_track = -1;
     static u32 scroll_from, scroll_since;
     static u8 scroll_at_end;
     const volatile u8 *src = (const volatile u8 *)C850_DB_RECORD_TITLE(rec);
-    u8 title[96], key_cell[12];
-    int tlen = 0, klen, len = 0, i;
-    u32 kdots = 0, title_dots, used = 0, now = C850_TICK_MS;
+    u8 title[96], bpm_cell[12];
+    int tlen = 0, blen = 0, len = 0, i;
+    u32 bdots = 0, title_dots, used = 0, now = C850_TICK_MS;
 
     if (!src[0])
         src = (const volatile u8 *)IO_ROW_SOURCE(0);
@@ -486,8 +489,15 @@ static int io_build_row0(u8 *out, u32 rec, int mt_on, s32 pitch)
     }
     title[tlen] = 0;
 
-    klen = io_format_key(key_cell, (const volatile u8 *)IO_REC_KEY(rec), mt_on, pitch, &kdots);
-    title_dots = klen ? IO_ROW_DOTS - (4u + kdots) : IO_ROW_DOTS;
+    if (bpm_ok) {
+        blen += io_put_u(bpm_cell + blen, x100 / 100u);
+        bpm_cell[blen++] = '.';
+        bpm_cell[blen++] = (u8)('0' + x100 / 10u % 10u);
+        bpm_cell[blen++] = (u8)('0' + x100 % 10u);
+        for (i = 0; i < blen; i++)
+            bdots += io_advance(bpm_cell[i]);
+    }
+    title_dots = blen ? IO_LEFT_COL_DOTS : IO_ROW_DOTS;
 
     if (IO_TRACK != scroll_track || io_title_fits(title, tlen, 0, title_dots)) {
         scroll_track = IO_TRACK;
@@ -522,13 +532,15 @@ static int io_build_row0(u8 *out, u32 rec, int mt_on, s32 pitch)
         out[len++] = title[i];
         used += w;
     }
-    if (klen) {
-        len = io_pad_dots(out, len, title_dots - used, IO_LINE_MAX - klen - 4);
+    if (blen) {
+        len = io_pad_dots(out, len, title_dots - used, IO_LINE_MAX - blen - 12);
         out[len++] = IO_BLANK1;
         out[len++] = '|';
         out[len++] = IO_BLANK1;
-        for (i = 0; i < klen && len < IO_LINE_MAX - 1; i++)
-            out[len++] = key_cell[i];
+        if (bdots < IO_RIGHT_COL_DOTS)
+            len = io_pad_dots(out, len, IO_RIGHT_COL_DOTS - bdots, IO_LINE_MAX - blen - 1);
+        for (i = 0; i < blen && len < IO_LINE_MAX - 1; i++)
+            out[len++] = bpm_cell[i];
     }
     out[len] = 0;
     return len;
@@ -585,17 +597,121 @@ static u32 io_next_cue_beats(u32 base_bpm100)
     return beats > 399u ? 399u : beats;
 }
 
-/* Title view: row 0 = "Scrolling title | [! ]Key", row 1 = metadata, flush left. */
+/* Link mini phase meter (fixed 10 dots): "<<" / " <" (nudge back), "><" (on beat),
+ * "> " / ">>" (nudge forward). Returns 0 when not linked or no peer/local grid. */
+static int io_mini_phase(u8 *out)
+{
+    u32 local, peer;
+    s32 delta;
+
+    if (!usbb_grid_clock || !usbb_phase_peer)
+        return 0;
+    local = usbb_grid_clock();
+    peer = usbb_phase_peer();
+    if (!local || !peer)
+        return 0;
+    delta = (s32)((peer >> 16) & 255u) - (s32)((local >> 16) & 255u);
+    if (delta >= 128)
+        delta -= 256;
+    else if (delta < -128)
+        delta += 256;
+
+    if (delta < -48) {
+        out[0] = '<';
+        out[1] = '<';
+        return 2;
+    }
+    if (delta < -12) {
+        out[0] = ' ';
+        out[1] = IO_BLANK1;
+        out[2] = IO_BLANK1;
+        out[3] = '<';
+        return 4;
+    }
+    if (delta <= 12) {
+        out[0] = '>';
+        out[1] = '<';
+        return 2;
+    }
+    if (delta <= 48) {
+        out[0] = '>';
+        out[1] = ' ';
+        out[2] = IO_BLANK1;
+        out[3] = IO_BLANK1;
+        return 4;
+    }
+    out[0] = '>';
+    out[1] = '>';
+    return 2;
+}
+
+static int io_append_sep(u8 *out, int len, u32 *used)
+{
+    if (!len)
+        return 0;
+    out[len++] = IO_BLANK1;
+    out[len++] = '|';
+    out[len++] = IO_BLANK1;
+    *used += 4u;
+    return len;
+}
+
+/* Build row 1: "[5*] | [!12A] | [88:8]" in 62 dots, then flush "|    >>" in 33 dots. */
+static int io_build_row1(u8 *out, const volatile u8 *key, int mt_on, s32 pitch, int stars, u32 beats)
+{
+    u8 key_cell[12], pm[4];
+    int len = 0, klen, pmlen, i;
+    u32 kdots = 0, used = 0;
+
+    if (stars > 0 && stars <= C850_INFO_RATING_MAX) {
+        out[len++] = (u8)('0' + stars);
+        out[len++] = 0x04u;             /* filled star */
+        used += 12u;
+    }
+    klen = io_format_key(key_cell, key, mt_on, pitch, &kdots);
+    if (klen) {
+        len = io_append_sep(out, len, &used);
+        for (i = 0; i < klen; i++)
+            out[len++] = key_cell[i];
+        used += kdots;
+    }
+    if (beats) {
+        int start;
+        len = io_append_sep(out, len, &used);
+        start = len;
+        len += io_put_u(out + len, beats / 4u);
+        out[len++] = ':';
+        out[len++] = (u8)('0' + beats % 4u);
+        for (i = start; i < len; i++)
+            used += io_advance(out[i]);
+    }
+    pmlen = io_mini_phase(pm);
+    if (pmlen) {
+        if (used < IO_LEFT_COL_DOTS)
+            len = io_pad_dots(out, len, IO_LEFT_COL_DOTS - used, IO_LINE_MAX - 24);
+        out[len++] = IO_BLANK1;
+        out[len++] = '|';
+        out[len++] = IO_BLANK1;
+        /* Center the 10-dot mini phase meter in the 33-dot right column. */
+        len = io_pad_dots(out, len, (IO_RIGHT_COL_DOTS - 10u) / 2u, IO_LINE_MAX - pmlen - 1);
+        for (i = 0; i < pmlen && len < IO_LINE_MAX - 1; i++)
+            out[len++] = pm[i];
+    }
+    out[len] = 0;
+    return len;
+}
+
+/* Title view: row 0 = "Scrolling title | 128.00",
+ * row 1 = "[!12A] | [88:8] | [5*] | >>", with both right dividers flush at col 63. */
 static void io_title_row(void)
 {
     volatile u8 *row0 = (volatile u8 *)C850_MATRIX_ROW(0);
     volatile u8 *row = (volatile u8 *)C850_MATRIX_ROW(1);
     volatile u8 *src = (volatile u8 *)IO_ROW_SOURCE(1);
-    u8 line0[IO_LINE_MAX], text[IO_TEXT_MAX];
+    u8 line0[IO_LINE_MAX], text[IO_LINE_MAX];
     u32 rec, x100, beats;
     s32 pitch = c850_effective_pitch();
     int i, len0, len, same, bpm_ok;
-    static const u8 no_key[1] = { 0 };
 
     if (IO_DISPLAY_MODE != IO_MODE_TITLE || (usbb_phase_active && usbb_phase_active()) ||
         (row[1] != IO_CODE_ARTIST && row[1] != IO_CODE_BPM && row[1] != 0))
@@ -609,18 +725,10 @@ static void io_title_row(void)
         x100 = info_order_x100(IO_REC_TENTHS(rec), pitch);
     else
         bpm_ok = 1;
-    len0 = io_build_row0(line0, rec, C850_MASTER_TEMPO == 1, pitch);
-    len = info_order_title_text(text, x100, bpm_ok, no_key,
-                                C850_MASTER_TEMPO == 1, pitch, io_rating(rec));
     beats = bpm_ok ? io_next_cue_beats(IO_REC_TENTHS(rec)) : 0;
-    if (beats && len + 6 < IO_TEXT_MAX) {
-        if (len)
-            text[len++] = ' ';
-        len += io_put_u(text + len, beats / 4u);
-        text[len++] = ':';
-        text[len++] = (u8)('0' + beats % 4u);
-        text[len] = 0;
-    }
+    len0 = io_build_row0(line0, rec, x100, bpm_ok);
+    len = io_build_row1(text, (const volatile u8 *)IO_REC_KEY(rec),
+                        C850_MASTER_TEMPO == 1, pitch, io_rating(rec), beats);
     same = row0[1] == 0 && row[1] == 0 && C850_U8(0x0C9D0AFD) == 0 &&
            row0[4] == (u8)len0 && row[4] == (u8)len;
     for (i = 0; i < len0; i++)
@@ -634,7 +742,7 @@ static void io_title_row(void)
     row0[1] = 0;
     row[1] = 0;
     C850_U8(0x0C9D0AFD) = 0;            /* no icon column: both rows flush left */
-    C850_U8(0x0C9D0B14) &= (u8)~0x20u;  /* keep row 0 pinned while title scrolls */
+    C850_U8(0x0C9D0B14) &= (u8)~0x60u;  /* keep rows 0 and 1 pinned */
     for (i = 0; i < len0; i++)
         row0[5 + i] = line0[i];
     row0[4] = (u8)len0;

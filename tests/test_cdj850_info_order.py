@@ -299,6 +299,30 @@ def _src(mem, r):
     return mem.read(SOURCES + r * 0x100, 0x40).split(b"\0")[0].decode("latin-1")
 
 
+def _dots_before_last_pipe(s):
+    """Dot offset of the rightmost '|' in a panel-encoded row string."""
+    cap = [6, 4, 4, 4, 4, 3, 3, 4, 4, 2, 5, 4, 4, 4, 5, 4,
+           4, 5, 4, 3, 4, 4, 4, 4, 4, 4, 4, 3, 3, 0, 0, 0]
+    def adv(c):
+        if 0x80 <= c < 0xA0:
+            return cap[c - 0x80]
+        if c in (0xA9, 0xAD, 0xAE, 0xB6, 0xBC, 0xBE):
+            return 1
+        if c in (ord("!"), ord("|"), 0xA1, 0xA6):
+            return 2
+        if c in (ord(" "), ord("'"), ord(","), ord("."), ord(":"), ord(";"), 0xB7, 0xCC, 0xCD):
+            return 3
+        if c in (ord('"'), ord("("), ord(")"), ord("I"), ord("["), ord("]"), ord("`"),
+                 ord("i"), ord("l"), ord("{"), ord("}")):
+            return 4
+        if c in (ord("<"), ord(">"), ord("c"), ord("j"), ord("k"), ord("~"), 0x06, 0x07):
+            return 5
+        return 6
+    idx = s.rfind("|")
+    assert idx >= 0, s
+    return sum(adv(ord(ch)) for ch in s[:idx])
+
+
 @needs_toolchain
 def test_pass_reorders_and_writes_the_title_row():
     p = _payload()
@@ -307,9 +331,10 @@ def test_pass_reorders_and_writes_the_title_row():
     mem = _screen_mem(p, STOCK + [0x0A], pitch=300, mt=0)
     _call(p, mem, "info_order_pass")
     assert list(mem.read(RECORDS + 0x852, 7)) == [0x04, 0x0D, 0x07, 0x0A, 0x0F, 0x02, 0x23]
-    assert _row(mem, 1) == (0x00, "132.08") and _src(mem, 1) == "132.08"   # 128.23 * 1.03
     attr0, r0 = _row(mem, 0)
-    assert attr0 == 0x00 and r0.startswith("GRID128") and r0.endswith("\xad|\xad3\x81")  # Am + 1
+    assert attr0 == 0x00 and r0.startswith("GRID128") and r0.endswith("\xad|\xad132.08")
+    assert _dots_before_last_pipe(r0) == 63
+    assert _row(mem, 1) == (0x00, "3\x81") and _src(mem, 1) == "3\x81"   # Am + 1
     assert _row(mem, 2) == (0x00, "")
     assert mem.read(0x0C9D0AFD, 1)[0] == 0
     assert (mem.u32(rows), mem.u32(lists)) == (1, 1)
@@ -317,7 +342,7 @@ def test_pass_reorders_and_writes_the_title_row():
     assert (mem.u32(rows), mem.u32(lists)) == (1, 1)
     mem.write(MASTER_TEMPO, b"\x01")                    # MASTER TEMPO on: the key as analysed
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 0)[1].endswith("\xad|\xad8\x81") and mem.u32(rows) == 2
+    assert _row(mem, 1) == (0x00, "8\x81") and mem.u32(rows) == 2
     # stock cases: the INFO list view, no USB, a list without a BPM entry
     for kw, want_list in ((dict(mode=11), [0x04, 0x0D]), (dict(usb=0), STOCK[:2]), (dict(items=[4, 7, 2]), [4, 7])):
         args = dict(items=STOCK, mode=10, usb=1)
@@ -327,22 +352,22 @@ def test_pass_reorders_and_writes_the_title_row():
         _call(p, mem, "info_order_pass")
         assert _row(mem, 1) == (0x07, "make_test_stick"), kw
         assert list(mem.read(RECORDS + 0x852, 2)) == want_list, kw
-    # no key: no divider on row 0, BPM on row 1; no BPM: key on row 0, empty row 1
+    # no key: BPM on row 0, empty row 1; no BPM: title only on row 0, key on row 1
     mem = _screen_mem(p, STOCK, key="")
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 0) == (0x00, "GRID128") and _row(mem, 1) == (0x00, "128.23")
+    assert _row(mem, 0)[1].endswith("\xad|\xad128.23") and _row(mem, 1) == (0x00, "")
     mem = _screen_mem(p, STOCK, bpm_ok=0, key="F#m")
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 0)[1].endswith("\xad|\xad11\x81") and _row(mem, 1) == (0x00, "")
+    assert _row(mem, 0) == (0x00, "GRID128") and _row(mem, 1) == (0x00, "11\x81")
     # command 9 reports +60.00% (BPM Lock, tempo sync) with the fader at 0.00%: BPM and key shift follow it
     mem = _screen_mem(p, STOCK, bpm100=8000, key="Am", pitch=0, mt=0)
     mem.write(0x0CE649BC, struct.pack(">h", 6000))
     _pitch_from(mem, 0x0CE649BC)
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 0)[1].endswith("\xad|\xad4\x81") and _row(mem, 1) == (0x00, "128.00")
+    assert _row(mem, 0)[1].endswith("\xad|\xad128.00") and _row(mem, 1) == (0x00, "4\x81")
     mem.write(MASTER_TEMPO, b"\x01")
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 0)[1].endswith("\xad|\xad8\x81")
+    assert _row(mem, 1) == (0x00, "8\x81")
 
 
 @needs_toolchain
@@ -351,8 +376,8 @@ def test_title_row_rating_on_the_interpreter(rating):
     p = _payload()
     mem = _screen_mem(p, STOCK + [0x0A], key="12A", bpm100=12345, rating=rating)
     _call(p, mem, "info_order_pass")
-    want = "123.45" + (f" \x04{rating}" if rating else "")
-    assert _row(mem, 0)[1].endswith("\xad|\xad12\x81")
+    want = (f"{rating}\x04\xad|\xad" if rating else "") + "12\x81"
+    assert _row(mem, 0)[1].endswith("\xad|\xad123.45")
     assert _row(mem, 1) == (0x00, want)
     assert _src(mem, 1) == want
 
@@ -366,7 +391,7 @@ def test_title_row_next_cue_countdown():
     mem.write(0x0CE65850, struct.pack(">H", 1))
     mem.put32(0x0CE649D4 + 12, 263)
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 1) == (0x00, "120.00 \x043 1:1")
+    assert _row(mem, 1) == (0x00, "3\x04\xad|\xad5\x82\xad|\xad1:1")
     # Closer hot cue A at 2000 ms -> 2 beats = 0:2
     ctx = 0x0CF00000
     mem.add(ctx, bytes(0x1040))
@@ -374,31 +399,53 @@ def test_title_row_next_cue_countdown():
     mem.put32(ctx + 0xF90 + 0x1C, 1)
     mem.put32(ctx + 0xF90 + 0x20, 2000)
     _call(p, mem, "info_order_pass")
-    assert _row(mem, 1) == (0x00, "120.00 \x043 0:2")
+    assert _row(mem, 1) == (0x00, "3\x04\xad|\xad5\x82\xad|\xad0:2")
 
 
 @needs_toolchain
-def test_row0_scrolling_and_link_key_match():
+def test_flush_dividers_scrolling_key_match_and_mini_phase_meter():
     p = _payload(("info_order", "usbb_link"))
-    mem = _screen_mem(p, STOCK, key="12A", bpm100=12800)
-    # Stub irq_save/irq_restore for usbb_master_key()
+    mem = _screen_mem(p, STOCK + [0x0A], key="12A", bpm100=12800, rating=5)
+    # Map beat grid RAM, player state, and stub irq_save/irq_restore for usbb_link helpers
+    mem.add(0x0C9D2000, bytes(0x1000))
+    mem.add(0x0C9D3000, bytes(0x1000))
+    mem.add(0x0CE6D250, bytes(8))                             # C850_PLAYER_STATE (0x0CE6D252)
+    mem.add(0x0CE6D25B, bytes(16))                            # C850_AUDIO_STATE (0x0CE6D25D)
     mem.add(0x0C0C688A, struct.pack(">HH", 0x000B, 0xE000))
     mem.add(0x0C0C6894, struct.pack(">HH", 0x000B, 0x0009))
-    long_title = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ\0"
-    mem.write(RECORDS + 0x38, long_title)
-    # Master key = 11A (rank 22), harmonic match with 12A (rank 24)
-    mem.write(payloadbuild.lookup(p.symbols, "usbb_link_status"), struct.pack(">I", 0))  # MOUNTED
+    mem.write(RECORDS + 0x38, b"ABCDEFGHIJKLMNOPQRSTUVWXYZ\0")
+    # Set a 120 BPM beat grid (local phase = 0 at frame 0)
+    mem.put32(0x0C9D24FC + 0x70, 1)                           # PM_GRID_VALID
+    mem.put32(0x0C9D24FC + 0x74, 4)                           # BEAT_COUNT
+    for i in range(4):
+        mem.write(0x0C9D2578 + i * 8, struct.pack(">HHI", i + 1, 12000, i * 500))
+    # Upcoming cue: 16 beats -> 4:0
+    mem.write(0x0CE65850, struct.pack(">H", 1))
+    mem.put32(0x0CE649D4 + 12, 563)                           # ~7507 ms -> 16 beats at 128 BPM
+    # Link mounted, master key = 11A (rank 22, matches 12A)
+    mem.write(payloadbuild.lookup(p.symbols, "usbb_link_status"), struct.pack(">I", 0))
     mem.write(payloadbuild.lookup(p.symbols, "host_ready"), struct.pack(">I", 1))
     mem.write(payloadbuild.lookup(p.symbols, "master_key"), struct.pack(">I", 22))
     mem.put32(0x0CE49F54, 100)
-    _call(p, mem, "info_order_pass")
-    _, r0_start = _row(mem, 0)
-    assert r0_start.startswith("ABC") and r0_start.endswith("\xad|\xad!\xad12\x81")
-    # After 1 s pause, title advances by 1 char while key stays pinned
+    mem.write(payloadbuild.lookup(p.symbols, "phase_peer_at"), struct.pack(">I", 100))
+
+    # Check all 5 mini phase meter states and flush column-63 divider alignment
+    for peer_phase, expect_meter in ((0, "><"), (30, "> \xad\xad"), (80, ">>"), (226, " \xad\xad<"), (180, "<<")):
+        mem.write(payloadbuild.lookup(p.symbols, "phase_peer"), struct.pack(">I", (peer_phase << 16) | 500))
+        _call(p, mem, "info_order_pass")
+        _, r0 = _row(mem, 0)
+        _, r1 = _row(mem, 1)
+        assert r0.startswith("ABC") and r0.endswith("\xad|\xad128.00")
+        assert r1.startswith("5\x04\xad|\xad!12\x81\xad|\xad4:0") and r1.endswith(expect_meter), (peer_phase, r1)
+        assert _dots_before_last_pipe(r0) == 63
+        assert _dots_before_last_pipe(r1) == 63
+
+    # After 1 s pause, title scrolls while BPM divider stays pinned at col 63
     mem.put32(0x0CE49F54, 1100)
+    mem.write(payloadbuild.lookup(p.symbols, "phase_peer_at"), struct.pack(">I", 1100))
     _call(p, mem, "info_order_pass")
     _, r0_scroll = _row(mem, 0)
-    assert r0_scroll.startswith("BCD") and r0_scroll.endswith("\xad|\xad!\xad12\x81")
+    assert r0_scroll.startswith("BCD") and _dots_before_last_pipe(r0_scroll) == 63
 
 
 # ---- live ----
